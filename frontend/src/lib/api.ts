@@ -1,6 +1,6 @@
 export const API_BASE = import.meta.env.DEV
   ? ""
-  : import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000";
+  : (import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000");
 export const TOKEN_KEY = "conductor_access_token";
 export const USER_KEY = "conductor_user";
 

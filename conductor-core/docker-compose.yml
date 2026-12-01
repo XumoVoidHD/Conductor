@@ -69,8 +69,6 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-conductor}
       POSTGRES_DB: ${POSTGRES_DB:-conductor}
       REDIS_URL: redis://redis:6379/0
-    ports:
-      - "8000:8000"
     networks:
       - conductor-net
     labels:
@@ -121,7 +119,7 @@ services:
     image: conductor-frontend:latest
     container_name: conductor-frontend
     ports:
-      - "5500:5500"
+      - "100.65.166.61:5500:5500"
     networks:
       - conductor-net
     labels:
