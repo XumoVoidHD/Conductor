@@ -1,7 +1,7 @@
 # Frontend (Vite + React)
 
 ```bash
-npm install
+npm ci
 npm run dev      # http://127.0.0.1:5500 (proxies /api → backend :8000)
 npm run build
 ```
@@ -13,5 +13,3 @@ npm run build
 ```
 VITE_API_BASE=http://127.0.0.1:8000
 ```
-
-Legacy vanilla UI is in `legacy/`.

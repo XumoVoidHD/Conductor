@@ -1,6 +1,6 @@
 # Frontend (Vite + React)
 
-The dashboard lives in `frontend/`. Legacy vanilla HTML/JS is kept under `frontend/legacy/` for reference only.
+The dashboard lives in `frontend/`.
 
 ---
 
@@ -13,7 +13,7 @@ The dashboard lives in `frontend/`. Legacy vanilla HTML/JS is kept under `fronte
 | Styling | Tailwind CSS 3 (glassmorphism panels, black + green theme) |
 | Data | TanStack Query (polling) |
 | Components | Radix UI primitives, Lucide icons, Sonner toasts |
-| Auth | React context + JWT in `localStorage` |
+| Auth | React context + JWT in memory and HttpOnly refresh cookie |
 
 ---
 
@@ -21,8 +21,7 @@ The dashboard lives in `frontend/`. Legacy vanilla HTML/JS is kept under `fronte
 
 ```bash
 cd frontend
-npm install
-cp .env.example .env    # optional for production builds
+npm ci
 npm run dev             # dev server (default port 5500)
 npm run build           # dist/ for nginx Docker image
 ```
@@ -69,8 +68,7 @@ frontend/
 │   ├── main.tsx
 │   └── index.css                 # Design tokens + glass utilities
 ├── Dockerfile                    # npm build → nginx :5500
-├── vite.config.ts
-└── legacy/                       # Old static UI
+└── vite.config.ts
 ```
 
 ---
@@ -80,7 +78,7 @@ frontend/
 - **Polling:** nodes ~10s, strategies/trades ~15s — adjust in `DashboardPage.tsx` query `refetchInterval`.
 - **Toasts:** use `sonner`; match success/error patterns already in node actions and deploy.
 - **Filters:** node/broker filters are client-side on cached API responses (no extra round-trip).
-- **Trading mode:** `useTradingMode()` — not wired to API yet; see [Trading modes](../guides/trading-modes.md).
+- **Trading mode:** `useTradingMode()` selects Live/Paper deployment or queued Backtest jobs; see [Trading modes](../guides/trading-modes.md).
 
 ---
 

@@ -5,10 +5,9 @@ Where code lives and what to open when you need to change behavior.
 ```text
 Conductor/
 ├── docs/                   # Project documentation
-├── cmd.txt                 # Operator command cheat sheet
-├── ARCHITECTURE.md         # Legacy mirror — prefer docs/
-├── PROJECT_VISION.md       # Legacy mirror — prefer docs/
-├── TASKS.md                # Engineering checklist — mirrored in Status & roadmap
+├── ARCHITECTURE.md         # Link to canonical docs/
+├── PROJECT_VISION.md       # Link to canonical docs/
+├── task.md                 # Work tracking links
 ├── .env                    # Secrets (not committed)
 ├── conductor-core/
 │   └── docker-compose.yml  # Canonical compose
@@ -20,7 +19,7 @@ Conductor/
 │   │   └── db/models/
 │   ├── alembic/
 │   └── bruno/
-├── frontend/               # Vite + React dashboard (legacy static UI in frontend/legacy/)
+├── frontend/               # Vite + React dashboard
 │   ├── src/pages/          # AuthPage, DashboardPage
 │   ├── src/components/     # UI, layout, LogDialog
 │   ├── src/lib/            # api, auth-context, trading-mode-context
@@ -41,12 +40,6 @@ Conductor/
 ├── shared/                 # env loader, artifacts
 └── docker/                 # Dockerfiles
 ```
-
-### Legacy prototypes
-
-`worker.py` / `control.py` — early local TCP worker. Production path is `trading_node/`.
-
----
 
 ## Migrations
 
