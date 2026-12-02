@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { API_BASE, getAccessToken } from "@/lib/api";
+import { api, API_BASE } from "@/lib/api";
 import { wsBaseUrl } from "@/lib/utils";
 import {
   Dialog,
@@ -25,50 +25,79 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
   useEffect(() => {
     if (!open || !nodeId) return;
 
-    const token = getAccessToken();
-    if (!token) {
-      setStatus("Not authenticated");
-      return;
-    }
-
+    let cancelled = false;
     setLines([]);
-    setStatus("Loading container logs…");
+    setStatus("Authorizing log stream…");
 
-    const url = `${wsBaseUrl(API_BASE)}/api/v1/dashboard/nodes/${encodeURIComponent(nodeId)}/logs/stream?token=${encodeURIComponent(token)}`;
-    const ws = new WebSocket(url);
-    socketRef.current = ws;
-
-    ws.onopen = () => setStatus("Streaming");
-    ws.onmessage = (event) => {
+    void (async () => {
       try {
-        const payload = JSON.parse(event.data as string) as {
-          type?: string;
-          line?: string;
-          error?: string;
+        const { ticket } = await api<{ ticket: string; expires_in: number }>(
+          "/api/v1/auth/ws-ticket",
+          {
+            method: "POST",
+            body: JSON.stringify({ node_id: nodeId }),
+          },
+        );
+        if (cancelled) return;
+
+        setStatus("Loading container logs…");
+
+        const url = `${wsBaseUrl(API_BASE)}/api/v1/nodes/${encodeURIComponent(nodeId)}/logs/stream?ticket=${encodeURIComponent(ticket)}`;
+        const ws = new WebSocket(url);
+        socketRef.current = ws;
+
+        ws.onopen = () => {
+          if (!cancelled) setStatus("Streaming");
         };
-        if (payload.error) {
-          setLines((prev) => [...prev.slice(-499), `Error: ${payload.error}`]);
-          return;
+        ws.onmessage = (event) => {
+          if (cancelled) return;
+          try {
+            const payload = JSON.parse(event.data as string) as {
+              type?: string;
+              line?: string;
+              error?: string;
+            };
+            if (payload.error) {
+              setLines((prev) => [...prev.slice(-499), `Error: ${payload.error}`]);
+              return;
+            }
+            if (payload.type === "connected") {
+              setLines((prev) => [...prev.slice(-499), `Streaming logs for ${nodeId}`]);
+              return;
+            }
+            if (payload.type === "log" && payload.line) {
+              setLines((prev) => [...prev.slice(-499), payload.line!]);
+            }
+          } catch {
+            setLines((prev) => [...prev.slice(-499), String(event.data)]);
+          }
+        };
+        ws.onerror = () => {
+          if (!cancelled) setStatus("Connection failed");
+        };
+        ws.onclose = () => {
+          if (socketRef.current === ws) {
+            socketRef.current = null;
+          }
+          if (cancelled) return;
+          setLines((prev) => [...prev.slice(-499), "— stream closed —"]);
+          setStatus("Closed");
+        };
+      } catch (err) {
+        if (!cancelled) {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : "Failed to authorize log stream";
+          setStatus(message);
+          setLines((prev) => [...prev.slice(-499), `Error: ${message}`]);
         }
-        if (payload.type === "connected") {
-          setLines((prev) => [...prev, `Streaming logs for ${nodeId}`]);
-          return;
-        }
-        if (payload.type === "log" && payload.line) {
-          setLines((prev) => [...prev.slice(-499), payload.line!]);
-        }
-      } catch {
-        setLines((prev) => [...prev.slice(-499), String(event.data)]);
       }
-    };
-    ws.onerror = () => setStatus("Connection failed");
-    ws.onclose = () => {
-      setLines((prev) => [...prev.slice(-499), "— stream closed —"]);
-      setStatus("Closed");
-    };
+    })();
 
     return () => {
-      ws.close();
+      cancelled = true;
+      socketRef.current?.close();
       socketRef.current = null;
     };
   }, [open, nodeId]);
@@ -114,7 +143,7 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
         >
           {lines.length ? (
             lines.join("\n")
-          ) : status === "Loading container logs…" ? (
+          ) : status === "Authorizing log stream…" || status === "Loading container logs…" ? (
             <span className="inline-flex items-center gap-2 text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
               {status}

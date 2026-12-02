@@ -49,3 +49,12 @@ class LogoutResponse(BaseModel):
 
 class ErrorResponse(BaseModel):
     detail: str
+
+
+class WsTicketRequest(BaseModel):
+    node_id: str = Field(..., min_length=1, max_length=64, examples=["tn-abc123"])
+
+
+class WsTicketResponse(BaseModel):
+    ticket: str
+    expires_in: int

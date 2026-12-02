@@ -63,6 +63,10 @@ class Settings(BaseSettings):
         default="lax",
         alias="COOKIE_SAMESITE",
     )
+    ws_ticket_ttl_sec: int = Field(
+        default=30,
+        alias="WS_TICKET_TTL_SEC",
+    )
 
     # Conductor control plane (Redis)
     redis_url: str = Field(default="redis://127.0.0.1:6379/0", alias="REDIS_URL")
@@ -109,6 +113,16 @@ class Settings(BaseSettings):
             key = self.bybit_api_key
             secret = self.bybit_api_secret
         return key, secret
+
+    def validate_production_secrets(self) -> None:
+        if self.environment.strip().lower() not in {"development", "dev", "test", "testing"}:
+            if (
+                self.secret_key == "change-me-in-production"
+                or len(self.secret_key.strip()) < 32
+            ):
+                raise RuntimeError(
+                    "SECRET_KEY must be set to a strong secret (>= 32 characters) outside development.",
+                )
 
     @property
     def sqlalchemy_database_url(self) -> str:

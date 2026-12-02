@@ -24,6 +24,7 @@ settings = get_settings()
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    get_settings().validate_production_secrets()
     logger.info(
         "Starting %s (env=%s)",
         settings.app_name,

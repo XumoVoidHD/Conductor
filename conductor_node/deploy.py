@@ -169,6 +169,7 @@ def spawn_trading_node(
                 bootstrap_path=bootstrap_path,
                 control_port=control_port,
                 publish_control_port=DOCKER_PUBLISH_CONTROL_PORT,
+                broker_adapter=payload.broker.adapter,
             )
             running = RunningNode(
                 node_id=node_id,

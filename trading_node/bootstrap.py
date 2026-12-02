@@ -38,14 +38,14 @@ class TradingNodeBootstrap:
 
 
 def load_bootstrap() -> TradingNodeBootstrap:
-    raw_json = os.getenv("CONDUCTOR_BOOTSTRAP_JSON")
-    if raw_json:
-        data = json.loads(raw_json)
-    else:
-        path = os.getenv("CONDUCTOR_BOOTSTRAP")
-        if not path:
-            raise SystemExit("CONDUCTOR_BOOTSTRAP or CONDUCTOR_BOOTSTRAP_JSON env var is required")
+    path = os.getenv("CONDUCTOR_BOOTSTRAP")
+    if path:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
+    else:
+        raw_json = os.getenv("CONDUCTOR_BOOTSTRAP_JSON")
+        if not raw_json:
+            raise SystemExit("CONDUCTOR_BOOTSTRAP or CONDUCTOR_BOOTSTRAP_JSON env var is required")
+        data = json.loads(raw_json)
     broker = data["broker"]
     strategy = data["strategy"]
 

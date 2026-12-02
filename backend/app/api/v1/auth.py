@@ -7,19 +7,27 @@ from fastapi import Request
 from fastapi import Response
 from fastapi import status
 from fastapi.responses import JSONResponse
+import redis
+import redis.asyncio as aioredis
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.errors import NotFoundError
+from app.core.errors import ServiceUnavailableError
 from app.core.errors import UnauthorizedError
 from app.core.errors import error_payload
+from app.core.ws_auth import create_ws_ticket
 from app.db.models.user import User
+from app.repositories.trading_node_repository import TradingNodeRepository
 from app.schemas.auth import LogoutResponse
 from app.schemas.auth import TokenResponse
 from app.schemas.auth import UserLoginRequest
 from app.schemas.auth import UserRegisterRequest
 from app.schemas.auth import UserResponse
+from app.schemas.auth import WsTicketRequest
+from app.schemas.auth import WsTicketResponse
 from app.schemas.common import ErrorEnvelope
 from app.services.auth_service import AuthService
 
@@ -162,3 +170,49 @@ def logout(
 )
 def me(current_user: User = Depends(get_current_user)) -> UserResponse:
     return UserResponse.model_validate(current_user)
+
+
+@router.post(
+    "/ws-ticket",
+    status_code=status.HTTP_201_CREATED,
+    response_model=WsTicketResponse,
+    summary="Issue single-use WebSocket ticket",
+    description=(
+        "Issue a short-lived, single-use ticket for authenticating a WebSocket log stream "
+        "without passing a JWT in the query string."
+    ),
+    responses={
+        404: {"model": ErrorEnvelope, "description": "Node not found"},
+        503: {"model": ErrorEnvelope, "description": "Redis unavailable"},
+    },
+)
+async def issue_ws_ticket(
+    payload: WsTicketRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> WsTicketResponse:
+    row = TradingNodeRepository(db).get_by_node_id(payload.node_id)
+    if row is None or row.user_id != current_user.id:
+        raise NotFoundError(f"Node '{payload.node_id}' not found for your account.")
+
+    settings = get_settings()
+    redis_client = getattr(request.app.state, "redis", None)
+    own_client = None
+    try:
+        if redis_client is None:
+            own_client = aioredis.from_url(settings.redis_url, decode_responses=True)
+            redis_client = own_client
+        ticket = await create_ws_ticket(
+            redis_client,
+            user_id=current_user.id,
+            node_id=payload.node_id,
+            ttl_sec=settings.ws_ticket_ttl_sec,
+        )
+    except redis.RedisError as exc:
+        raise ServiceUnavailableError("Redis unavailable.") from exc
+    finally:
+        if own_client is not None:
+            await own_client.aclose()
+
+    return WsTicketResponse(ticket=ticket, expires_in=settings.ws_ticket_ttl_sec)

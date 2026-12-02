@@ -1,0 +1,40 @@
+meta {
+  name: WS Ticket
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v1/auth/ws-ticket
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "node_id": "{{nodeId}}"
+  }
+}
+
+script:post-response {
+  if (res.status === 201 && res.body.ticket) {
+    bru.setEnvVar("wsTicket", res.body.ticket);
+  }
+}
+
+docs {
+  Issue a single-use, short-lived WebSocket authentication ticket for `{{nodeId}}`.
+
+  - **201** — returns `{ "ticket": "...", "expires_in": 30 }`
+  - **401** — missing or invalid Bearer token
+  - **404** — node not found for the authenticated user
+  - **503** — Redis unavailable
+}

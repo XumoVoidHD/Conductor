@@ -101,6 +101,8 @@ def spawn_trading_node_container(
     bootstrap_path: Path,
     control_port: int,
     publish_control_port: bool,
+    broker_adapter: str = "bybit",
+    trading_mode: str = "live",
 ) -> Container:
     client = _client()
     ensure_network()
@@ -110,7 +112,6 @@ def spawn_trading_node_container(
 
     bootstrap_dir = bootstrap_path.parent.resolve()
     container_bootstrap = f"/app/data/nodes/{node_id}/bootstrap.json"
-    bootstrap_json = bootstrap_path.read_text(encoding="utf-8")
 
     run_kwargs: dict[str, Any] = {
         "image": TRADING_NODE_IMAGE,
@@ -119,7 +120,6 @@ def spawn_trading_node_container(
         "network": DOCKER_NETWORK,
         "environment": {
             "CONDUCTOR_BOOTSTRAP": container_bootstrap,
-            "CONDUCTOR_BOOTSTRAP_JSON": bootstrap_json,
             "CONTROL_BIND_HOST": "0.0.0.0",
             "REDIS_URL": REDIS_URL,
         },
@@ -129,6 +129,8 @@ def spawn_trading_node_container(
             "conductor.node_id": node_id,
             "conductor.user_id": user_id,
             "conductor.control_port": str(control_port),
+            "conductor.broker_adapter": broker_adapter,
+            "conductor.trading_mode": trading_mode,
         },
         "extra_hosts": {"host.docker.internal": "host-gateway"},
     }

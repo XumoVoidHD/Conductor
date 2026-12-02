@@ -2,36 +2,64 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
-from fastapi import HTTPException
 from fastapi import Query
 from fastapi import WebSocket
 from fastapi import WebSocketDisconnect
+import redis
+import redis.asyncio as aioredis
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.database import SessionLocal
-from app.core.ws_auth import user_from_access_token
+from app.core.ws_auth import consume_ws_ticket
 from app.repositories.trading_node_repository import TradingNodeRepository
+from app.repositories.user_repository import UserRepository
 from app.services.docker_log_stream import DockerLogStreamService
 from app.services.observe_log_stream import ObserveLogStreamService
 
-router = APIRouter(prefix="/dashboard", tags=["dashboard-logs"])
+router = APIRouter(tags=["logs"])
 
 
 def _container_ref(row) -> str:
     return row.container_id or row.container_name or f"conductor-{row.node_id}"
 
 
-@router.websocket("/nodes/{node_id}/logs/stream")
-async def stream_node_logs(
+async def _stream_node_logs_impl(
     websocket: WebSocket,
     node_id: str,
-    token: str = Query(..., description="JWT access token"),
+    ticket: str,
 ) -> None:
     await websocket.accept()
 
+    settings = get_settings()
+    redis_client = getattr(websocket.app.state, "redis", None)
+    own_client = None
+    try:
+        if redis_client is None:
+            own_client = aioredis.from_url(settings.redis_url, decode_responses=True)
+            redis_client = own_client
+        consumed = await consume_ws_ticket(redis_client, ticket)
+    except redis.RedisError:
+        await websocket.send_json({"error": "Authentication service unavailable."})
+        await websocket.close(code=1011)
+        return
+    finally:
+        if own_client is not None:
+            await own_client.aclose()
+
+    if consumed is None or consumed[1] != node_id:
+        await websocket.send_json({"error": "Invalid or expired WebSocket ticket."})
+        await websocket.close(code=4401)
+        return
+
+    ticket_user_id, _ = consumed
     db: Session = SessionLocal()
     try:
-        user = user_from_access_token(token, db)
+        user = UserRepository(db).get_by_id(ticket_user_id)
+        if user is None or not user.is_active:
+            await websocket.send_json({"error": "User not found or inactive."})
+            await websocket.close(code=4401)
+            return
         row = TradingNodeRepository(db).get_by_node_id(node_id)
         if row is None or row.user_id != user.id:
             await websocket.send_json({"error": "Node not found"})
@@ -40,10 +68,6 @@ async def stream_node_logs(
         username = user.username
         runtime = row.runtime
         container_ref = _container_ref(row)
-    except HTTPException as exc:
-        await websocket.send_json({"error": str(exc.detail)})
-        await websocket.close(code=4401)
-        return
     finally:
         db.close()
 
@@ -76,3 +100,27 @@ async def stream_node_logs(
             await websocket.close(code=1011)
         except Exception:  # noqa: BLE001
             pass
+
+
+@router.websocket("/nodes/{node_id}/logs/stream")
+async def stream_node_logs(
+    websocket: WebSocket,
+    node_id: str,
+    ticket: str = Query(
+        ...,
+        description="Single-use WebSocket ticket from POST /api/v1/auth/ws-ticket",
+    ),
+) -> None:
+    await _stream_node_logs_impl(websocket, node_id, ticket)
+
+
+@router.websocket("/dashboard/nodes/{node_id}/logs/stream")
+async def stream_dashboard_node_logs(
+    websocket: WebSocket,
+    node_id: str,
+    ticket: str = Query(
+        ...,
+        description="Single-use WebSocket ticket from POST /api/v1/auth/ws-ticket",
+    ),
+) -> None:
+    await _stream_node_logs_impl(websocket, node_id, ticket)
