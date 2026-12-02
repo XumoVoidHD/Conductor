@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable
+from collections.abc import Callable
 from datetime import datetime
 from datetime import timezone
 from types import SimpleNamespace
@@ -34,6 +36,32 @@ from app.services.conductor_client import ConductorClient
 from app.services.idempotency import IdempotencyService
 
 logger = get_logger(__name__)
+
+
+def _timestamp_sort_key(row: dict[str, Any]) -> tuple[int, float, str]:
+    """Return a comparable sort key across nanosecond, epoch, or ISO timestamps."""
+    for field in ("ts_last", "ts_event", "ts_init", "timestamp", "ts_closed", "ts_opened"):
+        raw = row.get(field)
+        if raw is None or raw == "":
+            continue
+        if isinstance(raw, (int, float)):
+            return (1, float(raw), str(raw))
+        text = str(raw).strip()
+        if not text:
+            continue
+        try:
+            return (1, float(text), text)
+        except ValueError:
+            pass
+        try:
+            iso = f"{text[:-1]}+00:00" if text.endswith("Z") else text
+            dt = datetime.fromisoformat(iso)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return (1, dt.timestamp(), text)
+        except ValueError:
+            return (1, 0.0, text)
+    return (0, 0.0, "")
 
 
 def _norm_lower(value: str | None) -> str | None:
@@ -364,6 +392,7 @@ class DashboardService:
         strategy_id: str,
         *,
         config_overrides: dict[str, Any] | None = None,
+        on_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         def _load_deploy_spec(db: Session) -> SimpleNamespace:
             self._assert_node_quota(db)
@@ -440,6 +469,8 @@ class DashboardService:
             spec.creator_label,
             self._max_trading_nodes,
         )
+        if on_dispatch is not None:
+            await on_dispatch()
         event = await self._conductor.enqueue_and_wait(command)
         self._raise_if_error(event)
 
@@ -487,14 +518,16 @@ class DashboardService:
         idempotency: IdempotencyService | None = None
         acquired = False
         request_hash = ""
+        owner_token: str | None = None
 
         if idempotency_key is not None:
             idempotency = IdempotencyService(
                 redis_client,
                 ttl_sec=self._settings.idempotency_ttl_sec,
+                in_flight_ttl_sec=self._settings.idempotency_in_flight_ttl_sec,
             )
             request_hash = idempotency.request_fingerprint(request_payload)
-            acquired, cached_body = await idempotency.acquire(
+            acquired, cached_body, owner_token = await idempotency.acquire(
                 user_key,
                 "deploy",
                 idempotency_key,
@@ -503,7 +536,13 @@ class DashboardService:
             if not acquired:
                 return NodeDeployResponse(**(cached_body or {}))
 
-        try:
+        dispatched = False
+
+        async def _mark_dispatched() -> None:
+            nonlocal dispatched
+            dispatched = True
+
+        async def _run_deploy() -> NodeDeployResponse:
             await check_rate_limit(
                 redis_client,
                 scope="deploy",
@@ -513,31 +552,94 @@ class DashboardService:
             event = await self.deploy_strategy(
                 strategy_id,
                 config_overrides=config_overrides,
+                on_dispatch=_mark_dispatched,
             )
-            resp = NodeDeployResponse.from_event(event)
+            return NodeDeployResponse.from_event(event)
+
+        try:
+            if (
+                acquired
+                and idempotency is not None
+                and idempotency_key is not None
+                and owner_token is not None
+            ):
+                async with idempotency.lease_heartbeat(
+                    user_key,
+                    "deploy",
+                    idempotency_key,
+                    owner_token=owner_token,
+                ):
+                    resp = await _run_deploy()
+            else:
+                resp = await _run_deploy()
         except BaseException:
-            if acquired and idempotency is not None and idempotency_key is not None:
+            if (
+                acquired
+                and idempotency is not None
+                and idempotency_key is not None
+                and owner_token is not None
+            ):
                 try:
-                    await idempotency.release(user_key, "deploy", idempotency_key)
+                    if dispatched:
+                        await idempotency.mark_ambiguous(
+                            user_key,
+                            "deploy",
+                            idempotency_key,
+                            request_hash=request_hash,
+                            owner_token=owner_token,
+                        )
+                    else:
+                        await idempotency.release(
+                            user_key,
+                            "deploy",
+                            idempotency_key,
+                            owner_token=owner_token,
+                        )
                 except Exception:  # noqa: BLE001
                     logger.warning(
-                        "Failed to release idempotency lock for user=%s",
+                        "Failed to finalize idempotency lock (dispatched=%s) for user=%s",
+                        dispatched,
                         user_key,
                         exc_info=True,
                     )
             raise
 
-        if acquired and idempotency is not None and idempotency_key is not None:
+        if (
+            acquired
+            and idempotency is not None
+            and idempotency_key is not None
+            and owner_token is not None
+        ):
             try:
-                await idempotency.store(
+                stored = await idempotency.store(
                     user_key,
                     "deploy",
                     idempotency_key,
                     request_hash=request_hash,
                     body=resp.model_dump(mode="json"),
+                    owner_token=owner_token,
                 )
+                if not stored:
+                    logger.warning(
+                        "Lost idempotency ownership before storing response for user=%s",
+                        user_key,
+                    )
             except (redis.RedisError, ServiceUnavailableError) as exc:
                 logger.warning("Failed to store idempotency response: %s", exc)
+                try:
+                    await idempotency.mark_ambiguous(
+                        user_key,
+                        "deploy",
+                        idempotency_key,
+                        request_hash=request_hash,
+                        owner_token=owner_token,
+                    )
+                except Exception:  # noqa: BLE001
+                    logger.warning(
+                        "Failed fallback mark_ambiguous for user=%s",
+                        user_key,
+                        exc_info=True,
+                    )
 
         return resp
 
@@ -871,7 +973,6 @@ class DashboardService:
                 "reachable": reachable,
             }
 
-        fill_limit = (offset + limit) if limit > 0 else None
         sem = asyncio.Semaphore(5)
 
         async def _probe_with_sem(item: SimpleNamespace) -> dict[str, Any]:
@@ -882,7 +983,6 @@ class DashboardService:
                         host,
                         port,
                         timeout_sec=15.0,
-                        fill_limit=fill_limit,
                     )
                 except (ConnectionError, RuntimeError):
                     return {
@@ -921,6 +1021,9 @@ class DashboardService:
             positions.extend(chunk.get("positions") or [])
             orders.extend(chunk.get("orders") or [])
             fills.extend(chunk.get("fills") or [])
+
+        positions.sort(key=_timestamp_sort_key, reverse=True)
+        fills.sort(key=_timestamp_sort_key, reverse=True)
 
         side_norm = _norm_lower(side)
         status_norm = _norm_lower(status_filter)

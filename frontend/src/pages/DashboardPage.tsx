@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -68,6 +68,53 @@ function LoadingRows({ cols }: { cols: number }) {
 type NodeAction = "run" | "stop" | "restart" | "halt" | "delete";
 
 const TRADES_PAGE_SIZE = 50;
+const LIST_PAGE_SIZE = 200;
+const MAX_LIST_PAGES = 50;
+
+async function fetchAllStrategies(): Promise<{ strategies: Strategy[] }> {
+  const all: Strategy[] = [];
+  let offset = 0;
+  for (let pageIdx = 0; pageIdx < MAX_LIST_PAGES; pageIdx += 1) {
+    const page = await api<{ strategies: Strategy[]; has_more?: boolean }>(
+      `/api/v1/strategies?limit=${LIST_PAGE_SIZE}&offset=${offset}`,
+    );
+    const items = page.strategies ?? [];
+    all.push(...items);
+    if (!page.has_more || items.length === 0) break;
+    offset += items.length;
+  }
+  return { strategies: all };
+}
+
+async function fetchAllNodes(): Promise<{
+  nodes: TradingNode[];
+  node_count: number;
+  max_trading_nodes: number;
+}> {
+  const all: TradingNode[] = [];
+  let offset = 0;
+  let nodeCount = 0;
+  let maxNodes = 2;
+  for (let pageIdx = 0; pageIdx < MAX_LIST_PAGES; pageIdx += 1) {
+    const page = await api<{
+      nodes: TradingNode[];
+      node_count: number;
+      max_trading_nodes: number;
+      has_more?: boolean;
+    }>(`/api/v1/nodes?limit=${LIST_PAGE_SIZE}&offset=${offset}`);
+    const items = page.nodes ?? [];
+    all.push(...items);
+    nodeCount = page.node_count ?? all.length;
+    maxNodes = page.max_trading_nodes ?? maxNodes;
+    if (!page.has_more || items.length === 0) break;
+    offset += items.length;
+  }
+  return {
+    nodes: all,
+    node_count: nodeCount,
+    max_trading_nodes: maxNodes,
+  };
+}
 
 function newIdempotencyKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -88,6 +135,15 @@ export function DashboardPage() {
   const [filterBroker, setFilterBroker] = useState("");
   const [tradesOffset, setTradesOffset] = useState(0);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
+  const pendingDeployKeysRef = useRef<Record<string, string>>({});
+
+  function getOrCreateDeployKey(strategyId: string): string {
+    const existing = pendingDeployKeysRef.current[strategyId];
+    if (existing) return existing;
+    const generated = newIdempotencyKey();
+    pendingDeployKeysRef.current[strategyId] = generated;
+    return generated;
+  }
 
   function handleFilterNodeChange(value: string) {
     setFilterNode(value);
@@ -107,16 +163,13 @@ export function DashboardPage() {
 
   const strategiesQuery = useQuery({
     queryKey: ["strategies"],
-    queryFn: () => api<{ strategies: Strategy[] }>("/api/v1/strategies"),
+    queryFn: fetchAllStrategies,
     refetchInterval: 15_000,
   });
 
   const nodesQuery = useQuery({
     queryKey: ["nodes"],
-    queryFn: () =>
-      api<{ nodes: TradingNode[]; node_count: number; max_trading_nodes: number }>(
-        "/api/v1/nodes",
-      ),
+    queryFn: fetchAllNodes,
     refetchInterval: 10_000,
   });
 
@@ -168,13 +221,26 @@ export function DashboardPage() {
         headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({ strategy_id }),
       }),
-    onSuccess: (data) => {
+    onSuccess: (data, { strategy_id }) => {
+      delete pendingDeployKeysRef.current[strategy_id];
       toast.success(`Deployed → ${data.node_id || "ok"}`);
       void qc.invalidateQueries({ queryKey: ["nodes"] });
       void qc.invalidateQueries({ queryKey: ["trades"] });
       void qc.invalidateQueries({ queryKey: ["strategies"] });
     },
-    onError: (err: Error) => toast.error(err.message),
+    onError: (err: Error, { strategy_id }) => {
+      if (
+        err instanceof ApiError &&
+        err.status >= 400 &&
+        err.status < 500 &&
+        err.status !== 408 &&
+        err.status !== 409 &&
+        err.status !== 429
+      ) {
+        delete pendingDeployKeysRef.current[strategy_id];
+      }
+      toast.error(err.message);
+    },
   });
 
   const nodes = nodesQuery.data?.nodes ?? [];
@@ -307,7 +373,7 @@ export function DashboardPage() {
                         onClick={() =>
                           deploy.mutate({
                             strategy_id: s.id,
-                            idempotencyKey: newIdempotencyKey(),
+                            idempotencyKey: getOrCreateDeployKey(s.id),
                           })
                         }
                         title={atLimit ? "Delete a node to free a slot" : undefined}

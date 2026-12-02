@@ -147,6 +147,7 @@ def _serialize_instrument(instrument: Any) -> dict[str, Any]:
 
 def _collect_fills(cache: Any) -> list[dict[str, Any]]:
     fills: list[dict[str, Any]] = []
+    seen_order_ids: set[str] = set()
     # Prefer closed/open orders' fill fields; Nautilus does not always expose a fills() list.
     for getter in ("orders_closed", "orders"):
         orders = _call(cache, getter, default=[]) or []
@@ -158,9 +159,14 @@ def _collect_fills(cache: Any) -> list[dict[str, Any]]:
                 has_fill = filled_qty is not None and str(filled_qty) not in {"0", "0.0"}
             if not has_fill:
                 continue
+            client_order_id = _safe_str(getattr(order, "client_order_id", None))
+            if client_order_id is not None:
+                if client_order_id in seen_order_ids:
+                    continue
+                seen_order_ids.add(client_order_id)
             fills.append(
                 {
-                    "client_order_id": _safe_str(getattr(order, "client_order_id", None)),
+                    "client_order_id": client_order_id,
                     "instrument_id": _safe_str(getattr(order, "instrument_id", None)),
                     "side": _safe_str(getattr(order, "side", None)),
                     "filled_qty": _safe_str(filled_qty),
@@ -169,6 +175,7 @@ def _collect_fills(cache: Any) -> list[dict[str, Any]]:
                     "ts_last": _safe_str(getattr(order, "ts_last", None)),
                 },
             )
+    fills.reverse()
     return fills
 
 
@@ -349,8 +356,9 @@ def build_node_snapshot(
         lambda: [_serialize_instrument(i) for i in (_call(cache, "instruments", default=[]) or [])],
     )
     fills = section("fills", lambda: _collect_fills(cache))
+    fills_total = len(fills) if fills is not None else 0
     if fills and fill_limit is not None and fill_limit > 0:
-        fills = fills[-fill_limit:]
+        fills = fills[:fill_limit]
     subscriptions = section("subscriptions", lambda: _collect_subscriptions(strategy))
     # Enrich subscriptions with cache bar types when strategy internals are empty
     if isinstance(subscriptions, dict) and cache is not None:
@@ -403,6 +411,7 @@ def build_node_snapshot(
             "closed_count": _call(cache, "orders_closed_count", default=len(orders_closed or [])),
         },
         "fills": fills or [],
+        "fills_total": fills_total,
         "balances": accounts or [],
         "portfolio": section("portfolio", lambda: _collect_portfolio_stats(node)) or {},
         "market_data_subscriptions": subscriptions or {},

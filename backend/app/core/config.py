@@ -96,7 +96,15 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool = Field(default=True, alias="RATE_LIMIT_ENABLED")
     rate_limit_auth_per_min: int = Field(default=10, alias="RATE_LIMIT_AUTH_PER_MIN")
     rate_limit_deploy_per_min: int = Field(default=5, alias="RATE_LIMIT_DEPLOY_PER_MIN")
+    trusted_proxy_ips: str = Field(
+        default="127.0.0.1,::1,172.16.0.0/12,10.0.0.0/8",
+        alias="TRUSTED_PROXY_IPS",
+    )
     idempotency_ttl_sec: int = Field(default=300, alias="IDEMPOTENCY_TTL_SEC")
+    idempotency_in_flight_ttl_sec: int = Field(
+        default=60,
+        alias="IDEMPOTENCY_IN_FLIGHT_TTL_SEC",
+    )
 
     # Default Bybit deploy credentials (from env — not from browser)
     bybit_environment: str = Field(default="testnet", alias="BYBIT_ENVIRONMENT")
