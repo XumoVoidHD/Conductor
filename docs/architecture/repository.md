@@ -4,8 +4,7 @@ Where code lives and what to open when you need to change behavior.
 
 ```text
 Conductor/
-├── docs/                   # GitBook source (this site)
-├── .gitbook.yaml
+├── docs/                   # Project documentation
 ├── cmd.txt                 # Operator command cheat sheet
 ├── ARCHITECTURE.md         # Legacy mirror — prefer docs/
 ├── PROJECT_VISION.md       # Legacy mirror — prefer docs/

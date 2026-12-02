@@ -2,7 +2,7 @@
 
 What we are building, why, and how the pieces fit together at a product level.
 
-> **Canonical docs:** [`docs/vision.md`](docs/vision.md) (GitBook). Prefer editing there; this file is a convenience mirror.
+> **Canonical docs:** [`docs/vision.md`](docs/vision.md). Prefer editing there; this file is a convenience mirror.
 
 **Technical detail:** [`ARCHITECTURE.md`](ARCHITECTURE.md) · [`docs/architecture/`](docs/architecture/architecture.md)  
 **Build checklist:** [`TASKS.md`](TASKS.md) · [`docs/status-and-roadmap.md`](docs/status-and-roadmap.md)  

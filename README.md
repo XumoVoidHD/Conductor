@@ -2,7 +2,7 @@
 
 Control plane for running [Nautilus Trader](https://nautilus.trader/) strategies on long-lived workers — multi-tenant API, strategy vault, Docker orchestration, Vite + React dashboard, and observe paths for trades and logs.
 
-**Documentation (GitBook):** [`docs/`](docs/) — sync via `.gitbook.yaml` (`root: ./docs`, `summary: SUMMARY.md`).
+**Documentation:** [`docs/`](docs/)
 
 | Quick links | |
 |-------------|--|
@@ -13,4 +13,4 @@ Control plane for running [Nautilus Trader](https://nautilus.trader/) strategies
 
 Compose entrypoint: `conductor-core/docker-compose.yml`.
 
-Repo-root `ARCHITECTURE.md`, `PROJECT_VISION.md`, and `TASKS.md` are convenience mirrors; prefer **`docs/`** when editing docs for GitBook (see `.gitbook.yaml`).
+Repo-root `ARCHITECTURE.md` and `PROJECT_VISION.md` are convenience mirrors; prefer **`docs/`** when editing documentation.

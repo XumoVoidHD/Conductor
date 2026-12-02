@@ -11,7 +11,7 @@
 | `conductor_node/` | Orchestrator |
 | `trading_node/` | Worker image + runtime |
 | `frontend/` | Vite + React UI |
-| `docs/` | GitBook source (`.gitbook.yaml` → `root: ./docs`) |
+| `docs/` | Project documentation |
 
 ---
 
@@ -32,7 +32,6 @@
 - **Conductor code:** recreate `conductor` service after orchestrator changes  
 - **Port allocator:** unique host ports require Conductor rebuild; delete old nodes if stuck  
 - **Quota ghosts:** soft-delete via API delete or gone-node path  
-- **GitBook:** edit `docs/` + `docs/SUMMARY.md`; push to the repo GitBook syncs from  
 
 ---
 
@@ -44,4 +43,4 @@ Prefer Bruno for end-to-end paths. Add unit tests next to the service you change
 
 ## Docs
 
-Edit Markdown under `docs/`. Update `docs/SUMMARY.md` when adding pages. GitBook reads `.gitbook.yaml` at repo root (`structure.summary: SUMMARY.md`).
+Edit Markdown under `docs/`.

@@ -70,4 +70,4 @@ Browser / Bruno
 
 Canonical compose file: `conductor-core/docker-compose.yml`.
 
-Root-repo files `ARCHITECTURE.md`, `PROJECT_VISION.md`, and `TASKS.md` remain for convenience; **this `docs/` tree is the GitBook source of truth**.
+Root-repo files `ARCHITECTURE.md` and `PROJECT_VISION.md` remain for convenience; **this `docs/` tree is the documentation source of truth**.
