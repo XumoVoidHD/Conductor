@@ -97,7 +97,8 @@ class RsiCross(Strategy):
             self.log.info("Fast RSI below slow — closed long")
 
     def on_order_filled(self, event: OrderFilled) -> None:
-        self.log.info(f"Fill: {event.order_side} {event.last_qty} @ {event.last_px}")
+        side = getattr(event.order_side, "name", event.order_side)
+        self.log.info(f"Fill: {side} {event.last_qty} @ {event.last_px}")
 
     def on_stop(self) -> None:
         self.unsubscribe_bars(self.config.bar_type)

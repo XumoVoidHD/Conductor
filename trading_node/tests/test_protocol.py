@@ -441,3 +441,38 @@ def test_snapshot_calls_indicators_initialized_and_serializes_struct_config() ->
     snap3 = build_node_snapshot(node, strategy_id='Bool-000', node_id='tn-1', user_id='alice')
     assert snap3['strategy']['indicators_initialized'] is False
     assert snap3['strategy']['config'] == {'foo': 'bar'}
+
+
+def test_ema_and_rsi_cross_error_messages_and_fill_logging() -> None:
+    from decimal import Decimal
+    import pytest
+    from nautilus_trader.model.enums import OrderSide
+    from strategies.ema_cross import EmaCross, EmaCrossConfig
+    from strategies.rsi_cross import RsiCross, RsiCrossConfig
+
+    with pytest.raises(ValueError, match='config.fast_ema_period=10 must be less than config.slow_ema_period=5'):
+        EmaCross(
+            EmaCrossConfig(
+                instrument_id='BTCUSDT-LINEAR.BYBIT',
+                bar_type='BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL',
+                trade_size=Decimal('0.001'),
+                fast_ema_period=10,
+                slow_ema_period=5,
+            ),
+        )
+    with pytest.raises(ValueError, match='config.fast_rsi_period=10 must be less than config.slow_rsi_period=5'):
+        RsiCross(
+            RsiCrossConfig(
+                instrument_id='BTCUSDT-LINEAR.BYBIT',
+                bar_type='BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL',
+                trade_size=Decimal('0.001'),
+                fast_rsi_period=10,
+                slow_rsi_period=5,
+            ),
+        )
+
+    event = SimpleNamespace(order_side=OrderSide.BUY, last_qty='0.001', last_px='50000.0')
+    for cls in (EmaCross, RsiCross):
+        fake_log = Mock()
+        cls.on_order_filled(SimpleNamespace(log=fake_log), event)
+        fake_log.info.assert_called_once_with('Fill: BUY 0.001 @ 50000.0')

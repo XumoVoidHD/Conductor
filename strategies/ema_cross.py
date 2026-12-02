@@ -46,7 +46,7 @@ class EmaCross(Strategy):
     def __init__(self, config: EmaCrossConfig) -> None:
         PyCondition.is_true(
             config.fast_ema_period < config.slow_ema_period,
-            "{config.fast_ema_period=} must be less than {config.slow_ema_period=}",
+            f"{config.fast_ema_period=} must be less than {config.slow_ema_period=}",
         )
         super().__init__(config)
         self._instrument: Instrument | None = None
@@ -100,7 +100,8 @@ class EmaCross(Strategy):
             self.log.info("Fast EMA below slow — closed long")
 
     def on_order_filled(self, event: OrderFilled) -> None:
-        self.log.info(f"Fill: {event.order_side} {event.last_qty} @ {event.last_px}")
+        side = getattr(event.order_side, "name", event.order_side)
+        self.log.info(f"Fill: {side} {event.last_qty} @ {event.last_px}")
 
     def on_stop(self) -> None:
         self.unsubscribe_bars(self.config.bar_type)
