@@ -1,4 +1,4 @@
-# Phase 10: Automated API Test Suite, Contract Sync & CI
+# Phase 11: Automated API Test Suite, Contract Sync & CI
 
 ## What is happening in this phase
 Build an automated `pytest` suite covering the API, orchestrator, and trading-node TCP contract, keep Bruno/OpenAPI in sync, and run tests automatically in GitHub Actions on every push and pull request.

@@ -38,6 +38,11 @@
 
 ## 3. Security Hardening
 
+- [ ] **Access JWT (in-memory) + `HttpOnly` Refresh Token auth over Tailscale Serve HTTPS**
+  - Short-lived Access JWT (10–15 min) kept in React memory (remove `localStorage` JWT storage in [frontend/src/lib/auth-context.tsx](frontend/src/lib/auth-context.tsx)).
+  - Long-lived Refresh Token stored in Postgres (`refresh_tokens` with rotation + reuse detection) and sent in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie via `/api/v1/auth/refresh` and `/api/v1/auth/logout`.
+  - Bind `frontend` to `127.0.0.1:5500:5500` and expose via `tailscale serve --bg 5500` so `Secure` cookies and `wss://` work over HTTPS.
+
 - [ ] **Remove broker secrets from container env vars**
   - [conductor_node/docker_runtime.py](conductor_node/docker_runtime.py) passes full `bootstrap.json` (including Bybit API key/secret) in `CONDUCTOR_BOOTSTRAP_JSON`, exposing secrets via `docker inspect`. Since `conductor-nodes` volume is already mounted, read from `/app/data/nodes/<node_id>/bootstrap.json` only.
 

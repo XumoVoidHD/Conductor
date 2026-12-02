@@ -1,4 +1,4 @@
-# Phase 8: Per-User Broker Vault & Trading Mode Routing
+# Phase 9: Per-User Broker Vault & Trading Mode Routing
 
 ## What is happening in this phase
 Replace the single shared `.env` Bybit API keys and hardcoded `"adapter": "bybit"` with a per-user encrypted **Broker Vault API**, and wire the frontend's `Live / Paper / Backtest` mode switcher into backend deploy/run endpoints.

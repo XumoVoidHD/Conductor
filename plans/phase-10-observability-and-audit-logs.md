@@ -1,4 +1,4 @@
-# Phase 9: Observability, Correlation IDs & Audit Trail
+# Phase 10: Observability, Correlation IDs & Audit Trail
 
 ## What is happening in this phase
 Add end-to-end `X-Request-ID` tracing across FastAPI → Redis → `conductor_node`, structured JSON logging, and an immutable `audit_events` API for tracking control actions.

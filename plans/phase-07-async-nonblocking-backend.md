@@ -1,4 +1,4 @@
-# Phase 6: True Async Non-Blocking Backend & DB Session Hygiene
+# Phase 7: True Async Non-Blocking Backend & DB Session Hygiene
 
 ## What is happening in this phase
 Convert blocking network I/O in `ConductorClient` and `node_control_client` to `asyncio`, replace `ThreadPoolExecutor` workarounds with `asyncio.gather`, and stop holding Postgres connections open while waiting on Redis or TCP sockets.

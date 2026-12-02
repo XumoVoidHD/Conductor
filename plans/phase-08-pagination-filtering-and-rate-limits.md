@@ -1,4 +1,4 @@
-# Phase 7: Pagination, Filtering, Idempotency & Rate Limiting
+# Phase 8: Pagination, Filtering, Idempotency & Rate Limiting
 
 ## What is happening in this phase
 Add pagination and query filtering to list endpoints, idempotency protection for node deployments, and basic rate limiting on sensitive routes.
