@@ -14,6 +14,7 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.database import run_db
 from app.core.deps import get_async_redis
 from app.core.deps import get_current_user
 from app.core.deps import get_session_factory
@@ -195,10 +196,12 @@ async def issue_ws_ticket(
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> WsTicketResponse:
-    with session_factory() as db:
+    def _verify_owner(db: Session) -> None:
         row = TradingNodeRepository(db).get_by_node_id(payload.node_id)
         if row is None or row.user_id != current_user.id:
             raise NotFoundError(f"Node '{payload.node_id}' not found for your account.")
+
+    await run_db(session_factory, _verify_owner)
 
     settings = get_settings()
     try:

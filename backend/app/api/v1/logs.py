@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.core.database import SessionLocal
+from app.core.database import run_db
 from app.core.ws_auth import consume_ws_ticket
 from app.repositories.trading_node_repository import TradingNodeRepository
 from app.repositories.user_repository import UserRepository
@@ -60,25 +61,17 @@ async def _stream_node_logs_impl(
         return
 
     ticket_user_id, _ = consumed
-    auth_error: tuple[str, int] | None = None
-    username = ""
-    runtime = ""
-    container_ref = ""
-    db: Session = SessionLocal()
-    try:
+
+    def _load_ws_target(db: Session) -> tuple[tuple[str, int] | None, str, str, str]:
         user = UserRepository(db).get_by_id(ticket_user_id)
         if user is None or not user.is_active:
-            auth_error = ("User not found or inactive.", 4401)
-        else:
-            row = TradingNodeRepository(db).get_by_node_id(node_id)
-            if row is None or row.user_id != user.id:
-                auth_error = ("Node not found", 4404)
-            else:
-                username = user.username
-                runtime = row.runtime
-                container_ref = _container_ref(row)
-    finally:
-        db.close()
+            return ("User not found or inactive.", 4401), "", "", ""
+        row = TradingNodeRepository(db).get_by_node_id(node_id)
+        if row is None or row.user_id != user.id:
+            return ("Node not found", 4404), "", "", ""
+        return None, user.username, row.runtime, _container_ref(row)
+
+    auth_error, username, runtime, container_ref = await run_db(SessionLocal, _load_ws_target)
 
     if auth_error is not None:
         err_msg, close_code = auth_error
