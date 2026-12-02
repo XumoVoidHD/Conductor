@@ -9,11 +9,13 @@ import {
 } from "react";
 import {
   api,
-  clearAccessToken,
+  establishSession,
   getAccessToken,
+  getAuthGeneration,
+  invalidateSession,
   refreshSession,
-  setAccessToken,
   setAuthFailureHandler,
+  setSessionSyncHandler,
   type User,
 } from "@/lib/api";
 
@@ -36,26 +38,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setAuthFailureHandler(() => {
-      clearAccessToken();
       setToken(null);
       setUser(null);
     });
+    setSessionSyncHandler((session) => {
+      setToken(session.access_token);
+      setUser(session.user);
+    });
     return () => {
       setAuthFailureHandler(null);
+      setSessionSyncHandler(null);
     };
   }, []);
 
   useEffect(() => {
     let cancelled = false;
+    const startGen = getAuthGeneration();
     (async () => {
       try {
         const session = await refreshSession();
-        if (cancelled) return;
+        if (cancelled || getAuthGeneration() !== startGen) return;
         if (session) {
           setToken(session.access_token);
           setUser(session.user);
         } else {
-          clearAccessToken();
           setToken(null);
           setUser(null);
         }
@@ -71,17 +77,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    invalidateSession(true);
+    setToken(null);
+    setUser(null);
     await api("/api/v1/auth/logout", {
       method: "POST",
       retryOnAuth: false,
     }).catch(() => undefined);
-    clearAccessToken();
-    setToken(null);
-    setUser(null);
   }, []);
 
   const refreshMe = useCallback(async () => {
+    const startGen = getAuthGeneration();
     const me = await api<User>("/api/v1/auth/me");
+    if (getAuthGeneration() !== startGen) return;
     setUser(me);
     setToken(getAccessToken());
   }, []);
@@ -92,7 +100,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       credentials: "include",
       body: JSON.stringify({ username, password }),
     });
-    setAccessToken(result.access_token);
+    establishSession(result.access_token, result.user);
     setToken(result.access_token);
     setUser(result.user);
   }, []);

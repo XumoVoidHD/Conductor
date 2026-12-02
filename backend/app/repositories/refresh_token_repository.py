@@ -1,11 +1,13 @@
 """Refresh token database access."""
 from __future__ import annotations
 
+import struct
 import uuid
 from datetime import UTC
 from datetime import datetime
 
 from sqlalchemy import select
+from sqlalchemy import text
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
@@ -37,15 +39,26 @@ class RefreshTokenRepository:
         self._db.refresh(row)
         return row
 
+    def lock_family(self, family_id: uuid.UUID) -> None:
+        """Serialize rotations and revocations for a token family within the active tx."""
+        bind = self._db.get_bind()
+        dialect = bind.dialect.name if bind is not None else ""
+        if dialect == "postgresql":
+            lock_key = struct.unpack(">q", family_id.bytes[:8])[0]
+            self._db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": lock_key})
+
     def get_by_hash(
         self,
         token_hash: str,
         *,
         for_update: bool = False,
+        populate_existing: bool = False,
     ) -> RefreshToken | None:
         stmt = select(RefreshToken).where(RefreshToken.token_hash == token_hash)
         if for_update:
             stmt = stmt.with_for_update()
+        if populate_existing:
+            stmt = stmt.execution_options(populate_existing=True)
         return self._db.scalars(stmt).first()
 
     def rotate(

@@ -3,8 +3,15 @@ export const API_BASE = import.meta.env.DEV
   : (import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000");
 
 let accessToken: string | null = null;
+let authGeneration = 0;
+let lastCrossTabRefreshAt = 0;
+let lastRefreshUser: User | null = null;
 let authFailureHandler: (() => void) | null = null;
+let sessionSyncHandler: ((session: { access_token: string; user: User }) => void) | null = null;
 let refreshInFlight: Promise<{ access_token: string; user: User } | null> | null = null;
+
+const RECENT_REFRESH_WINDOW_MS = 5000;
+const AUTH_CHANNEL_NAME = "conductor_auth";
 
 const AUTH_ENDPOINTS = new Set([
   "/api/v1/auth/login",
@@ -13,20 +20,104 @@ const AUTH_ENDPOINTS = new Set([
   "/api/v1/auth/logout",
 ]);
 
+type AuthChannelMessage =
+  | { type: "refreshed"; access_token: string; user: User; ts: number }
+  | { type: "logout" };
+
+let authChannel: BroadcastChannel | null = null;
+
+function getAuthChannel(): BroadcastChannel | null {
+  if (authChannel) return authChannel;
+  if (typeof BroadcastChannel === "undefined") return null;
+  try {
+    authChannel = new BroadcastChannel(AUTH_CHANNEL_NAME);
+    (authChannel as unknown as { unref?: () => void }).unref?.();
+    authChannel.onmessage = (event: MessageEvent<AuthChannelMessage>) => {
+      const msg = event.data;
+      if (!msg || typeof msg !== "object") return;
+      if (msg.type === "logout") {
+        invalidateSession(false);
+        authFailureHandler?.();
+      } else if (msg.type === "refreshed" && msg.access_token && msg.user) {
+        if (msg.ts >= lastCrossTabRefreshAt) {
+          accessToken = msg.access_token;
+          lastCrossTabRefreshAt = msg.ts;
+          lastRefreshUser = msg.user;
+          sessionSyncHandler?.({ access_token: msg.access_token, user: msg.user });
+        }
+      }
+    };
+  } catch {
+    authChannel = null;
+  }
+  return authChannel;
+}
+
+function postAuthChannel(msg: AuthChannelMessage): void {
+  try {
+    getAuthChannel()?.postMessage(msg);
+  } catch {
+    /* ignore */
+  }
+}
+
+// Initialize cross-tab listener eagerly in browser contexts.
+getAuthChannel();
+
+export function getAuthGeneration(): number {
+  return authGeneration;
+}
+
 export function getAccessToken(): string | null {
   return accessToken;
 }
 
-export function setAccessToken(token: string | null): void {
+export function establishSession(token: string, user?: User | null): void {
+  authGeneration += 1;
+  refreshInFlight = null;
   accessToken = token;
+  lastCrossTabRefreshAt = 0;
+  lastRefreshUser = user ?? null;
+}
+
+export function invalidateSession(broadcast = false): void {
+  authGeneration += 1;
+  refreshInFlight = null;
+  accessToken = null;
+  lastCrossTabRefreshAt = 0;
+  lastRefreshUser = null;
+  if (broadcast) {
+    postAuthChannel({ type: "logout" });
+  }
+}
+
+export function setAccessToken(token: string | null): void {
+  if (token === null) {
+    invalidateSession(false);
+  } else {
+    establishSession(token, lastRefreshUser);
+  }
 }
 
 export function clearAccessToken(): void {
-  accessToken = null;
+  invalidateSession(false);
 }
 
 export function setAuthFailureHandler(handler: (() => void) | null): void {
   authFailureHandler = handler;
+}
+
+export function setSessionSyncHandler(
+  handler: ((session: { access_token: string; user: User }) => void) | null,
+): void {
+  sessionSyncHandler = handler;
+}
+
+async function withCrossTabRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks?.request) {
+    return navigator.locks.request("conductor_auth_refresh", fn);
+  }
+  return fn();
 }
 
 export async function refreshSession(): Promise<{ access_token: string; user: User } | null> {
@@ -34,33 +125,74 @@ export async function refreshSession(): Promise<{ access_token: string; user: Us
     return refreshInFlight;
   }
 
-  refreshInFlight = (async () => {
+  const startGen = authGeneration;
+  const inFlight = withCrossTabRefreshLock(async () => {
+    if (authGeneration !== startGen) {
+      return null;
+    }
+    if (
+      accessToken &&
+      lastRefreshUser &&
+      Date.now() - lastCrossTabRefreshAt < RECENT_REFRESH_WINDOW_MS
+    ) {
+      return { access_token: accessToken, user: lastRefreshUser };
+    }
+
     try {
       const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
       });
+      if (authGeneration !== startGen) {
+        return null;
+      }
       if (!res.ok) {
-        clearAccessToken();
+        if (authGeneration === startGen) {
+          accessToken = null;
+          lastCrossTabRefreshAt = 0;
+          lastRefreshUser = null;
+        }
         return null;
       }
       const data = (await res.json()) as { access_token?: string; user?: User };
-      if (!data?.access_token || !data?.user) {
-        clearAccessToken();
+      if (authGeneration !== startGen) {
         return null;
       }
-      setAccessToken(data.access_token);
+      if (!data?.access_token || !data?.user) {
+        if (authGeneration === startGen) {
+          accessToken = null;
+          lastCrossTabRefreshAt = 0;
+          lastRefreshUser = null;
+        }
+        return null;
+      }
+      const ts = Date.now();
+      accessToken = data.access_token;
+      lastRefreshUser = data.user;
+      postAuthChannel({
+        type: "refreshed",
+        access_token: data.access_token,
+        user: data.user,
+        ts,
+      });
       return { access_token: data.access_token, user: data.user };
     } catch {
-      clearAccessToken();
+      if (authGeneration === startGen) {
+        accessToken = null;
+        lastCrossTabRefreshAt = 0;
+        lastRefreshUser = null;
+      }
       return null;
     } finally {
-      refreshInFlight = null;
+      if (refreshInFlight === inFlight) {
+        refreshInFlight = null;
+      }
     }
-  })();
+  });
 
-  return refreshInFlight;
+  refreshInFlight = inFlight;
+  return inFlight;
 }
 
 export interface User {
@@ -241,6 +373,7 @@ export async function api<T>(
     ...(init.headers as Record<string, string>),
   };
   const auth = token ?? getAccessToken();
+  const reqGen = authGeneration;
   if (auth) headers.Authorization = `Bearer ${auth}`;
 
   let res: Response;
@@ -258,13 +391,23 @@ export async function api<T>(
   }
 
   const normalizedPath = path.split("?")[0];
-  if (res.status === 401 && retryOnAuth !== false && !AUTH_ENDPOINTS.has(normalizedPath)) {
+  if (
+    res.status === 401 &&
+    retryOnAuth !== false &&
+    !AUTH_ENDPOINTS.has(normalizedPath) &&
+    authGeneration === reqGen
+  ) {
     const refreshed = await refreshSession();
+    if (authGeneration !== reqGen) {
+      throw new ApiError("Session changed.", 401);
+    }
     if (refreshed) {
       return api<T>(path, { ...options, token: refreshed.access_token, retryOnAuth: false });
     }
-    clearAccessToken();
-    authFailureHandler?.();
+    if (authGeneration === reqGen) {
+      invalidateSession(false);
+      authFailureHandler?.();
+    }
   }
 
   let body: unknown = {};

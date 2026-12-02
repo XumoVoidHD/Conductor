@@ -134,7 +134,18 @@ class AuthService:
             raise UnauthorizedError("Missing refresh token.", code="invalid_refresh_token")
 
         token_hash = hash_refresh_token(raw_refresh_token)
-        token = self._refresh_tokens.get_by_hash(token_hash, for_update=True)
+        token = self._refresh_tokens.get_by_hash(token_hash)
+        if token is None:
+            raise UnauthorizedError("Invalid refresh token.", code="invalid_refresh_token")
+
+        # Serialize all rotations/revocations for this token family under the active tx,
+        # then re-read with FOR UPDATE + populate_existing to observe committed changes.
+        self._refresh_tokens.lock_family(token.family_id)
+        token = self._refresh_tokens.get_by_hash(
+            token_hash,
+            for_update=True,
+            populate_existing=True,
+        )
         if token is None:
             raise UnauthorizedError("Invalid refresh token.", code="invalid_refresh_token")
 
@@ -175,11 +186,18 @@ class AuthService:
         return token_response, new_raw_token
 
     def logout(self, raw_refresh_token: str | None) -> None:
-        """Idempotently revoke the presented refresh token if active."""
+        """Idempotently revoke the entire token family under the family lock."""
         if not raw_refresh_token or not raw_refresh_token.strip():
             return
         token_hash = hash_refresh_token(raw_refresh_token)
         token = self._refresh_tokens.get_by_hash(token_hash)
-        if token is not None and token.revoked_at is None:
-            self._refresh_tokens.revoke(token)
-            logger.info("Logout revoked refresh token id=%s user_id=%s", token.id, token.user_id)
+        if token is not None:
+            self._refresh_tokens.lock_family(token.family_id)
+            revoked_count = self._refresh_tokens.revoke_family(token.family_id)
+            if revoked_count:
+                logger.info(
+                    "Logout revoked family_id=%s (%d token(s)) user_id=%s",
+                    token.family_id,
+                    revoked_count,
+                    token.user_id,
+                )
