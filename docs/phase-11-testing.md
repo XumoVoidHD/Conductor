@@ -56,7 +56,8 @@ schema, with a private search path. Phase 9 likewise uses a private schema.
 Phase 10 intentionally migrates and downgrades the **whole configured disposable
 DB**; its opt-in is required in CI. Do not run multiple full suites concurrently
 against the same database, and do not use pytest-xdist for migration tests.
-API clients override session/Redis dependencies and do not run application
+API clients override both database dependencies (`get_session_factory` and
+`get_db`) plus Redis dependencies and do not run application
 startup. API tests use fake Redis except idempotency; existing Phase 10 tests
 exercise real Redis. Test service containers must be discarded after the run.
 
@@ -104,7 +105,7 @@ in the existing project; fresh CI installation checks current resolution.
 
 ## Verification record
 
-Local runs: 34 backend/orchestrator tests plus 10 unittest subtests; 5 trading
+Final local runs: 35 backend/orchestrator tests plus 10 unittest subtests; 5 trading
 tests plus 9 subtests; OpenAPI/Bruno check passed with 45 paths; clean temporary
 `npm ci` and frontend TypeScript/Vite build passed. Docker build results and
 independent review outcomes are recorded below after completion. Issue #16 fixes
@@ -115,3 +116,17 @@ All four local Docker builds passed using the repository Dockerfiles (backend,
 conductor, trading node, frontend). The backend image resolved current runtime
 dependencies afresh; a second test run installs the declared development
 requirements on that new image, matching CI's dependency resolution.
+
+
+Independent read-only Codex 6.1 Sol/high review traced the Phase 11 diff and ran
+the suites and contract check. It found one P2 fixture isolation bug: refresh and
+logout use `get_db`, which the initial fixture did not override (issue #17).
+The fixture now supplies a yielding session from the isolated schema for that
+dependency too. A login → refresh rotation → logout → revoked-token replay test
+asserts the lifecycle and makes global `SessionLocal` access fail immediately.
+The full backend/orchestrator suite and OpenAPI/Bruno check were rerun after the
+fix. No further review delegate was needed for this focused fixture correction.
+
+Disposable Phase 11 PostgreSQL/Redis containers and their network were removed
+after validation. No production services, nodes, database rows, broker orders,
+pushes or deployments were used.
