@@ -369,3 +369,75 @@ def test_snapshot_serializes_nautilus_enums_as_names_and_handles_canceled_orders
     assert tee.fileno() == 1
     tee.write('hello\n')
     pub.publish_log.assert_called_once_with('hello', level='INFO')
+
+
+def test_snapshot_calls_indicators_initialized_and_serializes_struct_config() -> None:
+    from decimal import Decimal
+    from nautilus_trader.common.enums import ComponentState
+    from strategies.ema_cross import EmaCross, EmaCrossConfig
+    from trading_node.snapshot import build_node_snapshot
+
+    cfg = EmaCrossConfig(
+        instrument_id='BTCUSDT-LINEAR.BYBIT',
+        bar_type='BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL',
+        trade_size=Decimal('0.001'),
+        fast_ema_period=2,
+        slow_ema_period=3,
+    )
+    strat = EmaCross(cfg)
+    assert strat.indicators_initialized() is False
+
+    node = Mock()
+    node.trader_id = 'TRADER-1'
+    node.is_running.return_value = True
+    node.cache = None
+    node.portfolio = None
+    node.kernel = SimpleNamespace(
+        loop=object(),
+        data_engine=SimpleNamespace(is_running=True),
+        exec_engine=SimpleNamespace(is_running=True),
+        risk_engine=SimpleNamespace(is_running=True),
+    )
+    node.trader.strategies.return_value = [strat]
+
+    snap = build_node_snapshot(node, strategy_id=strat.id, node_id='tn-1', user_id='alice')
+    assert snap['strategy']['indicators_initialized'] is False
+    assert snap['strategy']['config']['fast_ema_period'] == 2
+    assert snap['strategy']['config']['slow_ema_period'] == 3
+    assert snap['strategy']['config']['trade_size'] == '0.001'
+
+    callable_strat = SimpleNamespace(
+        id='Custom-000',
+        state=ComponentState.RUNNING,
+        is_running=True,
+        is_stopped=False,
+        is_degraded=False,
+        is_faulted=False,
+        is_disposed=False,
+        order_id_count=0,
+        indicators_initialized=lambda: True,
+        config=cfg,
+        registered_indicators=[],
+    )
+    node.trader.strategies.return_value = [callable_strat]
+    snap2 = build_node_snapshot(node, strategy_id='Custom-000', node_id='tn-1', user_id='alice')
+    assert snap2['strategy']['indicators_initialized'] is True
+    assert snap2['strategy']['config']['instrument_id'] == 'BTCUSDT-LINEAR.BYBIT'
+
+    bool_strat = SimpleNamespace(
+        id='Bool-000',
+        state=ComponentState.RUNNING,
+        is_running=True,
+        is_stopped=False,
+        is_degraded=False,
+        is_faulted=False,
+        is_disposed=False,
+        order_id_count=0,
+        indicators_initialized=False,
+        config=SimpleNamespace(foo='bar'),
+        registered_indicators=[],
+    )
+    node.trader.strategies.return_value = [bool_strat]
+    snap3 = build_node_snapshot(node, strategy_id='Bool-000', node_id='tn-1', user_id='alice')
+    assert snap3['strategy']['indicators_initialized'] is False
+    assert snap3['strategy']['config'] == {'foo': 'bar'}

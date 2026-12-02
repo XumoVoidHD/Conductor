@@ -306,6 +306,19 @@ def _collect_risk(node: TradingNode) -> dict[str, Any]:
     }
 
 
+def _serialize_strategy_config(cfg: Any) -> Any:
+    if cfg is None:
+        return None
+    dict_fn = getattr(cfg, "dict", None)
+    if callable(dict_fn):
+        try:
+            return _to_jsonable(dict_fn())
+        except Exception:  # noqa: BLE001
+            pass
+    raw_dict = getattr(cfg, "__dict__", None)
+    return _to_jsonable(raw_dict) if raw_dict is not None else None
+
+
 def _collect_strategy_state(strategy: Strategy | None, strategy_id: StrategyId) -> dict[str, Any]:
     if strategy is None:
         return {"id": str(strategy_id), "state": "missing"}
@@ -330,14 +343,20 @@ def _collect_strategy_state(strategy: Strategy | None, strategy_id: StrategyId) 
         state = normalized_name.lower()
     else:
         state = "unknown"
+    raw_indicators_init = getattr(strategy, "indicators_initialized", False)
+    indicators_initialized = (
+        bool(_call(strategy, "indicators_initialized", default=False))
+        if callable(raw_indicators_init)
+        else bool(raw_indicators_init)
+    )
     return {
         "id": _safe_str(strategy.id),
         "state": state,
         "is_running": bool(strategy.is_running),
         "is_stopped": bool(strategy.is_stopped),
         "order_id_count": getattr(strategy, "order_id_count", None),
-        "indicators_initialized": bool(getattr(strategy, "indicators_initialized", False)),
-        "config": _to_jsonable(getattr(getattr(strategy, "config", None), "__dict__", None)),
+        "indicators_initialized": indicators_initialized,
+        "config": _serialize_strategy_config(getattr(strategy, "config", None)),
     }
 
 
