@@ -55,3 +55,41 @@ def test_command_protocol_state_scheduling_and_json():
         assert command('unknown').startswith('ERROR unknown command')
         state.shutting_down = True
         assert command('run').startswith('ERROR')
+
+
+def test_tcp_server_normalizes_commands_and_returns_newline_frames():
+    import socket
+    from trading_node.runtime import _control_server
+    from shared.node_control import send_node_command
+    ready = threading.Event()
+    stop = threading.Event()
+    address = []
+    original_socket = socket.socket
+
+    class ListeningSocket(original_socket):
+        def listen(self, backlog):
+            super().listen(backlog)
+            address.append(self.getsockname())
+            ready.set()
+
+    strategy = SimpleNamespace(is_running=False)
+    loop = Mock()
+    node = Mock()
+    with patch('trading_node.runtime.socket.socket', ListeningSocket), patch('trading_node.runtime._get_strategy', return_value=strategy), patch('trading_node.runtime._strategy_label', return_value='stopped'), patch('trading_node.runtime._run_summary_on_loop', return_value={'node_id': 'fixture'}), patch('trading_node.runtime._run_snapshot_on_loop', return_value={'node_id': 'fixture'}):
+        worker = threading.Thread(target=_control_server, kwargs=dict(loop=loop, node=node, strategy_id='fixture', state=WorkerState(), stop_event=stop, host='127.0.0.1', port=0), daemon=True)
+        worker.start()
+        try:
+            assert ready.wait(5), 'control server did not bind'
+            host, port = address[0]
+            assert send_node_command(host, port, ' STATUS ') == 'OK strategy=stopped'
+            assert send_node_command(host, port, 'run') == 'OK strategy start requested'
+            strategy.is_running = True
+            assert send_node_command(host, port, 'halt') == 'OK strategy stop requested'
+            for verb in ('summary', 'snapshot'):
+                reply = send_node_command(host, port, verb)
+                assert json.loads(reply.split(' ', 2)[2]) == {'node_id': 'fixture'}
+            assert send_node_command(host, port, 'bogus').startswith('ERROR unknown command')
+        finally:
+            stop.set()
+            worker.join(3)
+            assert not worker.is_alive()
