@@ -91,18 +91,6 @@ export function invalidateSession(broadcast = false): void {
   }
 }
 
-export function setAccessToken(token: string | null): void {
-  if (token === null) {
-    invalidateSession(false);
-  } else {
-    establishSession(token, lastRefreshUser);
-  }
-}
-
-export function clearAccessToken(): void {
-  invalidateSession(false);
-}
-
 export function setAuthFailureHandler(handler: (() => void) | null): void {
   authFailureHandler = handler;
 }
