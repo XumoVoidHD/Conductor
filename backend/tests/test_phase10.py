@@ -7,6 +7,7 @@ import io
 import json
 import logging
 import os
+from pathlib import Path
 import subprocess
 import unittest
 import uuid
@@ -244,7 +245,7 @@ class DatabaseTests(unittest.TestCase):
 
     @classmethod
     def alembic(cls, *args):
-        subprocess.run(['alembic', '-c', 'alembic.ini', *args], check=True, cwd='/workspace/backend', capture_output=True)
+        subprocess.run(['alembic', '-c', 'alembic.ini', *args], check=True, cwd=Path(__file__).resolve().parents[1], capture_output=True)
 
     def test_audit_auth_admin_pages_login_and_history(self):
         from app.api.v1.audit import router
