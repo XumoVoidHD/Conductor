@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import subprocess
 import threading
+import time
 from dataclasses import dataclass
 from dataclasses import field
 from typing import Any
@@ -12,6 +13,7 @@ NodeRuntimeKind = Literal["subprocess", "docker"]
 
 MIN_CONTROL_PORT = 1
 MAX_CONTROL_PORT = 65535
+INITIALIZING_GRACE_SEC = 10.0
 
 
 @dataclass
@@ -26,6 +28,26 @@ class RunningNode:
     deploy_status: str = "DEPLOYED"
     process: subprocess.Popen[Any] | None = None
     container_id: str | None = None
+    initializing_since: float | None = None
+
+    def mark_initializing(self) -> None:
+        """Mark the node as starting/restarting with a bounded grace window."""
+        self.deploy_status = "INITIALIZING"
+        self.initializing_since = time.monotonic()
+
+    def is_startup_pending(self) -> bool:
+        """Return True only while a recently started runtime may still be booting."""
+        if self.deploy_status not in {"INITIALIZING", "DEPLOYED"}:
+            return False
+        if (
+            self.runtime == "subprocess"
+            and self.process is not None
+            and self.process.poll() is not None
+        ):
+            return False
+        if self.initializing_since is None:
+            return False
+        return (time.monotonic() - self.initializing_since) < INITIALIZING_GRACE_SEC
 
     def is_alive(self) -> bool:
         if self.runtime == "docker":
@@ -147,8 +169,9 @@ class NodeRegistry:
             node = self._nodes.get(node_id)
             if node is None:
                 return None
-            if not node.is_alive() and node.deploy_status not in {"INITIALIZING", "DEPLOYED"}:
+            if not node.is_alive() and not node.is_startup_pending():
                 node.deploy_status = "STOPPED"
+                node.initializing_since = None
             return node
 
     def remove(self, node_id: str) -> RunningNode | None:
@@ -164,14 +187,16 @@ class NodeRegistry:
             for node in self._nodes.values():
                 if node.user_id != user_id:
                     continue
-                if not node.is_alive() and node.deploy_status not in {"INITIALIZING", "DEPLOYED"}:
+                if not node.is_alive() and not node.is_startup_pending():
                     node.deploy_status = "STOPPED"
+                    node.initializing_since = None
                 result.append(node)
             return result
 
     def list_all(self) -> list[RunningNode]:
         with self._lock:
             for node in self._nodes.values():
-                if not node.is_alive() and node.deploy_status not in {"INITIALIZING", "DEPLOYED"}:
+                if not node.is_alive() and not node.is_startup_pending():
                     node.deploy_status = "STOPPED"
+                    node.initializing_since = None
             return list(self._nodes.values())

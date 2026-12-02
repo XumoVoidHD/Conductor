@@ -53,8 +53,8 @@ def _probe_node(node: RunningNode) -> dict:
         "control_port": node.control_port,
     }
     if not alive:
-        # Just after deploy/restart the container may not report running yet.
-        if node.deploy_status in {"INITIALIZING", "DEPLOYED"}:
+        # Only stay Initializing briefly while a recently started/restarted runtime boots.
+        if node.is_startup_pending():
             return {
                 **base,
                 "status": "Initializing",
@@ -63,6 +63,7 @@ def _probe_node(node: RunningNode) -> dict:
                 "deploy_status": "INITIALIZING",
             }
         node.deploy_status = "STOPPED"
+        node.initializing_since = None
         return {
             **base,
             "status": "Stopped",
@@ -98,6 +99,7 @@ def _probe_node(node: RunningNode) -> dict:
             "deploy_status": node.deploy_status,
         }
 
+    node.initializing_since = None
     strategy = _parse_strategy_state(reply)
     if strategy == "running":
         display = "Running"
@@ -220,7 +222,7 @@ class CommandHandler:
                 )
 
         running = spawn_trading_node(payload, self._registry)
-        running.deploy_status = "INITIALIZING"
+        running.mark_initializing()
         data = {
             "status": "Initializing",
             "ready": False,

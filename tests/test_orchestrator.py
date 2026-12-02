@@ -94,12 +94,41 @@ def test_restart_returns_initializing_without_blocking_wait_for_control():
         wait_ctrl.assert_not_called()
 
     sub_node = RunningNode('sub-1', 'alice', '127.0.0.1', 9001, 'bybit', '/tmp/b.json', 'subprocess', process=Mock(poll=Mock(return_value=0)), deploy_status='STOPPED')
+    registry.add(sub_node)
+    new_proc = Mock(poll=Mock(return_value=None))
     with (
         patch('conductor_node.deploy.stop_trading_node') as stop_sub,
-        patch('conductor_node.deploy.subprocess.Popen', return_value=Mock(poll=Mock(return_value=None))) as popen_sub,
+        patch('conductor_node.deploy.subprocess.Popen', return_value=new_proc) as popen_sub,
         patch('conductor_node.control_client.wait_for_control', side_effect=AssertionError('must not block on wait_for_control')),
+        patch('conductor_node.handlers.is_control_ready', return_value=False),
     ):
-        restart_trading_node(sub_node)
+        sub_event = handler.handle(ConductorCommand('restart', user_id='alice', node_id='sub-1'))
+        assert sub_event.status == 'ok'
+        assert sub_event.data['status'] == 'Initializing'
+        assert sub_event.data['deploy_status'] == 'INITIALIZING'
         stop_sub.assert_called_once_with(sub_node, graceful=True)
         popen_sub.assert_called_once()
-        assert sub_node.deploy_status == 'INITIALIZING'
+
+    # Failed startup/restart: exited subprocess transitions to Stopped immediately.
+    new_proc.poll.return_value = 1
+    failed_sub = handler.handle(ConductorCommand('status', user_id='alice', node_id='sub-1'))
+    assert failed_sub.data['status'] == 'Stopped'
+    assert failed_sub.data['deploy_status'] == 'STOPPED'
+
+    # Eventual readiness when control port comes up.
+    with (
+        patch('conductor_node.handlers.is_control_ready', return_value=True),
+        patch('conductor_node.handlers.send_control_command', return_value='OK strategy=stopped'),
+    ):
+        ready_event = handler.handle(ConductorCommand('status', user_id='alice', node_id='fixture'))
+        assert ready_event.data['status'] == 'Ready'
+        assert ready_event.data['deploy_status'] == 'READY'
+        assert docker_node.initializing_since is None
+
+    # Dead docker container past startup grace period transitions to Stopped instead of hanging Initializing.
+    docker_node.mark_initializing()
+    docker_node.initializing_since -= 60.0
+    docker_node.is_alive = Mock(return_value=False)
+    failed_docker = handler.handle(ConductorCommand('status', user_id='alice', node_id='fixture'))
+    assert failed_docker.data['status'] == 'Stopped'
+    assert failed_docker.data['deploy_status'] == 'STOPPED'

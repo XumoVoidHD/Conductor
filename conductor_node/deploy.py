@@ -201,8 +201,8 @@ def spawn_trading_node(
                 bootstrap_path=str(bootstrap_path),
                 runtime="docker",
                 container_id=container.id,
-                deploy_status="DEPLOYED",
             )
+            running.mark_initializing()
             registry.add(running)
             return running
 
@@ -227,8 +227,8 @@ def spawn_trading_node(
             bootstrap_path=str(bootstrap_path),
             runtime="subprocess",
             process=process,
-            deploy_status="DEPLOYED",
         )
+        running.mark_initializing()
         registry.add(running)
         return running
     except Exception:
@@ -312,8 +312,9 @@ def start_trading_node(node: RunningNode, *, wait: bool = True) -> None:
 
             wait_for_control(node.control_host, node.control_port)
             node.deploy_status = "DEPLOYED"
+            node.initializing_since = None
         else:
-            node.deploy_status = "INITIALIZING"
+            node.mark_initializing()
         return
 
     env = os.environ.copy()
@@ -329,8 +330,9 @@ def start_trading_node(node: RunningNode, *, wait: bool = True) -> None:
 
         wait_for_control(node.control_host, node.control_port)
         node.deploy_status = "DEPLOYED"
+        node.initializing_since = None
     else:
-        node.deploy_status = "INITIALIZING"
+        node.mark_initializing()
 
 
 def restart_trading_node(node: RunningNode) -> None:
@@ -343,7 +345,7 @@ def restart_trading_node(node: RunningNode) -> None:
                 f"container {node.container_id or node.node_id} not found — redeploy the node",
             )
         restart_trading_node_container(node.container_id)
-        node.deploy_status = "INITIALIZING"
+        node.mark_initializing()
         return
 
     stop_trading_node(node, graceful=True)
