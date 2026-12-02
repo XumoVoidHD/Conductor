@@ -4,33 +4,18 @@ meta {
   seq: 10
 }
 
-post {
-  url: {{baseUrl}}/api/v1/dashboard/nodes/snapshot
-  body: json
+get {
+  url: {{baseUrl}}/api/v1/nodes/{{nodeId}}/snapshot
+  body: none
   auth: bearer
-}
-
-headers {
-  Content-Type: application/json
 }
 
 auth:bearer {
   token: {{accessToken}}
 }
 
-body:json {
-  {
-    "node_id": "tn-8324f2e9"
-  }
-}
-
-vars:pre-request {
-  baseUrl: http://127.0.0.1:8000
-}
-
 docs {
-  Full Nautilus observe snapshot for one trading node.
-  Provide node_id, container_name (e.g. conductor-tn-abc123), or node.
+  Full Nautilus observe snapshot for one trading node (`nodeId` in path).
   When the node is running: live positions/orders/fills/...
   When stopped/unreachable: HTTP 200 with reachable=false and an offline
   snapshot from the DB (strategy identity + last known status).

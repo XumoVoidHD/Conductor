@@ -4,9 +4,9 @@ meta {
   seq: 8
 }
 
-post {
-  url: {{baseUrl}}/api/v1/dashboard/nodes/status
-  body: json
+get {
+  url: {{baseUrl}}/api/v1/nodes/{{nodeId}}
+  body: none
   auth: bearer
 }
 
@@ -14,12 +14,6 @@ auth:bearer {
   token: {{accessToken}}
 }
 
-headers {
-  Content-Type: application/json
-}
-
-body:json {
-  {
-    "node_id": "tn-REPLACE_ME"
-  }
+docs {
+  Fetch single node status/details (REST replacement for POST /dashboard/nodes/status).
 }

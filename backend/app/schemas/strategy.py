@@ -75,3 +75,18 @@ class StrategyResponse(BaseModel):
     source_uri: str
 
     model_config = {"from_attributes": True}
+
+
+class StrategyListResponse(BaseModel):
+    strategies: list[StrategyResponse]
+    items: list[StrategyResponse]
+    total: int
+    limit: int
+    offset: int
+    has_more: bool
+
+
+class StrategyGrantAccessResponse(BaseModel):
+    slug: str
+    granted_to: str
+    granted_by: str

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   FileText,
   Loader2,
+  Pause,
   Play,
   RefreshCw,
   RotateCw,
@@ -62,6 +63,8 @@ function LoadingRows({ cols }: { cols: number }) {
   );
 }
 
+type NodeAction = "run" | "stop" | "restart" | "halt" | "delete";
+
 export function DashboardPage() {
   const { user, logout } = useAuth();
   const qc = useQueryClient();
@@ -71,13 +74,13 @@ export function DashboardPage() {
 
   const statusQuery = useQuery({
     queryKey: ["status"],
-    queryFn: () => api<{ redis_ok: boolean; user_id: string }>("/api/v1/dashboard/status"),
+    queryFn: () => api<{ redis_ok: boolean; user_id: string }>("/api/v1/status"),
     refetchInterval: 30_000,
   });
 
   const strategiesQuery = useQuery({
     queryKey: ["strategies"],
-    queryFn: () => api<{ strategies: Strategy[] }>("/api/v1/dashboard/strategies"),
+    queryFn: () => api<{ strategies: Strategy[] }>("/api/v1/strategies"),
     refetchInterval: 15_000,
   });
 
@@ -85,7 +88,7 @@ export function DashboardPage() {
     queryKey: ["nodes"],
     queryFn: () =>
       api<{ nodes: TradingNode[]; node_count: number; max_trading_nodes: number }>(
-        "/api/v1/dashboard/nodes",
+        "/api/v1/nodes",
       ),
     refetchInterval: 10_000,
   });
@@ -94,17 +97,23 @@ export function DashboardPage() {
     queryKey: ["trades"],
     queryFn: () =>
       api<{ positions: TradeRow[]; orders: TradeRow[]; fills: TradeRow[] }>(
-        "/api/v1/dashboard/trades",
+        "/api/v1/trades",
       ),
     refetchInterval: 15_000,
   });
 
   const nodeAction = useMutation({
-    mutationFn: ({ action, node_id }: { action: string; node_id: string }) =>
-      api(`/api/v1/dashboard/nodes/${action}`, {
+    mutationFn: ({ action, node_id }: { action: NodeAction; node_id: string }) => {
+      const encodedId = encodeURIComponent(node_id);
+      if (action === "delete") {
+        return api(`/api/v1/nodes/${encodedId}`, {
+          method: "DELETE",
+        });
+      }
+      return api(`/api/v1/nodes/${encodedId}/${action}`, {
         method: "POST",
-        body: JSON.stringify({ node_id }),
-      }),
+      });
+    },
     onSuccess: (_, { action }) => {
       toast.success(action.charAt(0).toUpperCase() + action.slice(1));
       void qc.invalidateQueries({ queryKey: ["nodes"] });
@@ -116,7 +125,7 @@ export function DashboardPage() {
 
   const deploy = useMutation({
     mutationFn: (strategy_id: string) =>
-      api<{ node_id?: string }>("/api/v1/dashboard/deploy", {
+      api<{ node_id?: string }>("/api/v1/nodes", {
         method: "POST",
         body: JSON.stringify({ strategy_id }),
       }),
@@ -152,7 +161,7 @@ export function DashboardPage() {
   const orders = (tradesQuery.data?.orders ?? []).filter(match);
   const fills = (tradesQuery.data?.fills ?? []).filter(match);
 
-  async function handleNodeAction(action: string, nodeId: string) {
+  async function handleNodeAction(action: NodeAction, nodeId: string) {
     try {
       await nodeAction.mutateAsync({ action, node_id: nodeId });
     } catch (err) {
@@ -261,7 +270,7 @@ export function DashboardPage() {
             <CardHeader>
               <div>
                 <CardTitle>Trading nodes</CardTitle>
-                <CardDescription>Run, stop, restart, stream logs, or remove workers</CardDescription>
+                <CardDescription>Run, halt, stop, restart, stream logs, or remove workers</CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Select value={filterNode} onChange={(e) => setFilterNode(e.target.value)} aria-label="Filter by node">
@@ -335,6 +344,14 @@ export function DashboardPage() {
                               disabled={nodeAction.isPending}
                             >
                               <Play className="h-3 w-3" aria-hidden="true" /> Run
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void handleNodeAction("halt", n.node_id)}
+                              disabled={nodeAction.isPending}
+                            >
+                              <Pause className="h-3 w-3" aria-hidden="true" /> Halt
                             </Button>
                             <Button
                               size="sm"

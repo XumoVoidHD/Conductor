@@ -4,24 +4,14 @@ meta {
   seq: 9
 }
 
-post {
-  url: {{baseUrl}}/api/v1/dashboard/nodes/delete
-  body: json
+delete {
+  url: {{baseUrl}}/api/v1/nodes/{{nodeId}}
+  body: none
   auth: bearer
 }
 
 auth:bearer {
   token: {{accessToken}}
-}
-
-headers {
-  Content-Type: application/json
-}
-
-body:json {
-  {
-    "node_id": "tn-REPLACE_ME"
-  }
 }
 
 docs {

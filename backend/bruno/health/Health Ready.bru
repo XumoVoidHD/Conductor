@@ -1,0 +1,17 @@
+meta {
+  name: Health Ready
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/health/ready
+  body: none
+  auth: none
+}
+
+docs {
+  Readiness check (Postgres and Redis connectivity).
+  Expect HTTP 200 `{ "status": "ok", "checks": { "postgres": "ok", "redis": "ok" } }`
+  or HTTP 503 `{ "status": "degraded", "checks": ... }` when a dependency is unreachable.
+}

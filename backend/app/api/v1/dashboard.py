@@ -1,11 +1,10 @@
-"""Dashboard / strategy control routes (JWT required)."""
+"""Deprecated dashboard / strategy control routes (JWT required)."""
 from __future__ import annotations
 
 from typing import Any
 
 from fastapi import APIRouter
 from fastapi import Depends
-from fastapi import HTTPException
 from fastapi import status
 from pydantic import BaseModel
 from pydantic import Field
@@ -13,8 +12,19 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.errors import AppError
 from app.db.models.user import User
+from app.schemas.common import DashboardStatusResponse
+from app.schemas.node import DeployNodeRequest
+from app.schemas.node import NodeActionResponse
+from app.schemas.node import NodeDeployResponse
+from app.schemas.node import NodeListResponse
+from app.schemas.node import NodeSnapshotResponse
+from app.schemas.observe import TradeOverviewResponse
+from app.schemas.observe import TraderListResponse
 from app.schemas.strategy import StrategyGrantAccessRequest
+from app.schemas.strategy import StrategyGrantAccessResponse
+from app.schemas.strategy import StrategyListResponse
 from app.schemas.strategy import StrategyRegisterRequest
 from app.schemas.strategy import StrategyResponse
 from app.services.dashboard_service import DashboardService
@@ -24,11 +34,6 @@ router = APIRouter(
     tags=["dashboard"],
     dependencies=[Depends(get_current_user)],
 )
-
-
-class DeployRequest(BaseModel):
-    strategy_id: str = Field(..., examples=["running_ping"])
-    config: dict[str, Any] = Field(default_factory=dict)
 
 
 class NodeActionRequest(BaseModel):
@@ -53,8 +58,10 @@ def _service(current_user: User, db: Session) -> DashboardService:
 
 @router.get(
     "/status",
+    deprecated=True,
     summary="Dashboard / Redis status",
     description="Check Redis connectivity; user_id is the authenticated username.",
+    response_model=DashboardStatusResponse,
 )
 def dashboard_status(
     current_user: User = Depends(get_current_user),
@@ -65,21 +72,23 @@ def dashboard_status(
 
 @router.get(
     "/strategies",
+    deprecated=True,
     summary="List available strategies",
     description=(
         "Strategies the user can deploy: global (SYSTEM), owned, or shared via strategy_access."
     ),
-    response_model=dict[str, list[StrategyResponse]],
+    response_model=StrategyListResponse,
 )
 def get_strategies(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    return {"strategies": _service(current_user, db).list_strategies()}
+    return _service(current_user, db).list_strategies()
 
 
 @router.post(
     "/strategies/register",
+    deprecated=True,
     status_code=status.HTTP_201_CREATED,
     summary="Register a strategy artifact",
     description=(
@@ -94,20 +103,19 @@ def register_strategy(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    from shared.artifacts import ArtifactLocation
-
-    service = _service(current_user, db)
-    if payload.filename:
-        return service.register_strategy_from_file(payload.filename)
-    assert payload.source_url and payload.source_path
-    location = ArtifactLocation.from_parts(payload.source_url, payload.source_path)
-    return service.register_strategy_from_location(location)
+    return _service(current_user, db).register_strategy(
+        filename=payload.filename,
+        source_url=payload.source_url,
+        source_path=payload.source_path,
+    )
 
 
 @router.post(
     "/strategies/{slug}/access",
+    deprecated=True,
     status_code=status.HTTP_201_CREATED,
     summary="Grant another user access to your strategy",
+    response_model=StrategyGrantAccessResponse,
 )
 def grant_strategy_access(
     slug: str,
@@ -120,30 +128,24 @@ def grant_strategy_access(
 
 @router.get(
     "/nodes",
+    deprecated=True,
     summary="List trading nodes",
     description=(
         "List nodes owned by the authenticated user. "
         "Includes stopped nodes (they still count toward trading_nodes quota)."
     ),
+    response_model=NodeListResponse,
 )
 def get_nodes(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
-    event = _service(current_user, db).list_nodes()
-    data = event.get("data") or {}
-    return {
-        "status": event.get("status"),
-        "message": event.get("message"),
-        "nodes": data.get("nodes", []),
-        "node_count": data.get("node_count", len(data.get("nodes", []))),
-        "max_trading_nodes": data.get("max_trading_nodes", current_user.trading_nodes),
-        "raw": event,
-    }
+    return _service(current_user, db).list_nodes()
 
 
 @router.post(
     "/deploy",
+    deprecated=True,
     status_code=status.HTTP_201_CREATED,
     summary="Deploy a strategy",
     description=(
@@ -152,93 +154,122 @@ def get_nodes(
         "Fails if the user already has trading_nodes slots in use "
         "(stopped nodes still count; delete to free a slot)."
     ),
+    response_model=NodeDeployResponse,
 )
 def deploy(
-    payload: DeployRequest,
+    payload: DeployNodeRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
+) -> NodeDeployResponse:
     event = _service(current_user, db).deploy_strategy(
         payload.strategy_id,
         config_overrides=payload.config or None,
     )
-    return {
-        "status": event.get("status"),
-        "message": event.get("message"),
-        "node_id": event.get("node_id"),
-        "data": event.get("data") or {},
-        "raw": event,
-    }
+    return NodeDeployResponse.from_event(event)
 
 
-@router.post("/nodes/run", summary="Start strategy (starts container if stopped)")
+@router.post(
+    "/nodes/run",
+    deprecated=True,
+    summary="Start strategy (starts container if stopped)",
+    response_model=NodeActionResponse,
+)
 def run_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    return _service(current_user, db).node_action("run", payload.node_id)
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(
+        _service(current_user, db).node_action("run", payload.node_id),
+    )
 
 
 @router.post(
     "/nodes/stop",
+    deprecated=True,
     summary="Stop trading node container/process",
     description="Stops the node but keeps the slot. Use /delete to free quota.",
+    response_model=NodeActionResponse,
 )
 def stop_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    return _service(current_user, db).node_action("stop", payload.node_id)
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(
+        _service(current_user, db).node_action("stop", payload.node_id),
+    )
 
 
-@router.post("/nodes/status", summary="Node / strategy status")
+@router.post(
+    "/nodes/status",
+    deprecated=True,
+    summary="Node / strategy status",
+    response_model=NodeActionResponse,
+)
 def status_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    return _service(current_user, db).node_action("status", payload.node_id)
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(
+        _service(current_user, db).node_action("status", payload.node_id),
+    )
 
 
 @router.post(
     "/nodes/restart",
+    deprecated=True,
     summary="Restart trading node",
     description="Restarts the container/process. Strategy comes back STOPPED.",
+    response_model=NodeActionResponse,
 )
 def restart_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    return _service(current_user, db).node_action("restart", payload.node_id)
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(
+        _service(current_user, db).node_action("restart", payload.node_id),
+    )
 
 
 @router.post(
     "/nodes/delete",
+    deprecated=True,
     summary="Delete trading node",
     description="Destroys the container/process and frees a trading_nodes slot.",
+    response_model=NodeActionResponse,
 )
 def delete_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    return _service(current_user, db).node_action("delete", payload.node_id)
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(
+        _service(current_user, db).node_action("delete", payload.node_id),
+    )
 
 
-@router.post("/nodes/halt", summary="Halt strategy only (node stays running)")
+@router.post(
+    "/nodes/halt",
+    deprecated=True,
+    summary="Halt strategy only (node stays running)",
+    response_model=NodeActionResponse,
+)
 def halt_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
-) -> dict[str, Any]:
-    return _service(current_user, db).node_action("halt", payload.node_id)
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(
+        _service(current_user, db).node_action("halt", payload.node_id),
+    )
 
 
 @router.get(
     "/traders",
+    deprecated=True,
     summary="List trader summaries for your nodes",
     description=(
         "Phase-1 observe: one lightweight summary per active trading node "
@@ -246,6 +277,7 @@ def halt_node(
         "Queries nodes directly over TCP (summary, with snapshot fallback). "
         "Returns offline stubs for unreachable nodes. Filter client-side."
     ),
+    response_model=TraderListResponse,
 )
 def list_traders(
     current_user: User = Depends(get_current_user),
@@ -256,12 +288,14 @@ def list_traders(
 
 @router.get(
     "/trades",
+    deprecated=True,
     summary="List positions, orders, and fills across your nodes",
     description=(
         "Queries each active trading node via TCP snapshot and returns flattened "
         "open positions, open/inflight orders, and fills with node/strategy context. "
         "Unreachable nodes contribute no rows. Filter client-side by node or broker."
     ),
+    response_model=TradeOverviewResponse,
 )
 def list_trades(
     current_user: User = Depends(get_current_user),
@@ -272,6 +306,7 @@ def list_trades(
 
 @router.post(
     "/nodes/snapshot",
+    deprecated=True,
     summary="Full Nautilus node snapshot",
     description=(
         "On-demand observe snapshot for one trading node: positions, orders, fills, "
@@ -281,6 +316,7 @@ def list_trades(
         "Queries the trading node directly when running; if stopped/unreachable, "
         "returns an offline snapshot from the database (reachable=false)."
     ),
+    response_model=NodeSnapshotResponse,
 )
 def snapshot_node(
     payload: NodeSnapshotRequest,
@@ -289,8 +325,9 @@ def snapshot_node(
 ) -> dict[str, Any]:
     ref = payload.node_id or payload.container_name or payload.node
     if not ref:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Provide node_id, container_name, or node",
+        raise AppError(
+            getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422),
+            "Provide node_id, container_name, or node",
+            "validation_error",
         )
     return _service(current_user, db).get_node_snapshot(ref)

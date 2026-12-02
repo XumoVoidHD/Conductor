@@ -1,0 +1,19 @@
+meta {
+  name: Get Node
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v1/nodes/{{nodeId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Get status and details for a single trading node owned by the authenticated user.
+}

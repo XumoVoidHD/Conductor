@@ -3,11 +3,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import HTTPException
-from fastapi import status
-from sqlalchemy.orm import Session
-
 from app.core.config import get_settings
+from app.core.errors import BadGatewayError
+from app.core.errors import BadRequestError
+from app.core.errors import ConflictError
+from app.core.errors import ForbiddenError
+from app.core.errors import NodeGoneError
+from app.core.errors import NotFoundError
+from app.core.errors import QuotaExceededError
 from app.core.logging import get_logger
 from app.db.models.user import User
 from app.repositories.strategy_repository import StrategyRepository
@@ -29,16 +32,48 @@ class DashboardService:
         self._user_id = user.username
         self._user = user
 
-    def list_strategies(self) -> list[dict[str, Any]]:
+    def list_strategies(self) -> dict[str, Any]:
         rows = self._strategies.list_accessible_for_user(self._user.id)
-        return [StrategyRepository.to_api_dict(row) for row in rows]
+        items = [StrategyRepository.to_api_dict(row) for row in rows]
+        return {
+            "strategies": items,
+            "items": items,
+            "total": len(items),
+            "limit": len(items) or 50,
+            "offset": 0,
+            "has_more": False,
+        }
+
+    def register_strategy(
+        self,
+        *,
+        filename: str | None = None,
+        source_url: str | None = None,
+        source_path: str | None = None,
+    ) -> dict[str, Any]:
+        from shared.artifacts import ArtifactLocation
+
+        try:
+            if filename:
+                location = ArtifactLocation.local_strategies(filename)
+            elif source_url and source_path:
+                location = ArtifactLocation.from_parts(source_url, source_path)
+            else:
+                raise BadRequestError(
+                    "Provide either filename or both source_url and source_path.",
+                )
+        except ValueError as exc:
+            raise BadRequestError(str(exc)) from exc
+        return self.register_strategy_from_location(location)
 
     def register_strategy_from_file(self, filename: str) -> dict[str, Any]:
         from shared.artifacts import ArtifactLocation
 
-        return self.register_strategy_from_location(
-            ArtifactLocation.local_strategies(filename),
-        )
+        try:
+            location = ArtifactLocation.local_strategies(filename)
+        except ValueError as exc:
+            raise BadRequestError(str(exc)) from exc
+        return self.register_strategy_from_location(location)
 
     def register_strategy_from_location(self, location) -> dict[str, Any]:
         """
@@ -62,20 +97,13 @@ class DashboardService:
         try:
             discovered = discover_strategy_from_location(location)
         except FileNotFoundError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=str(exc),
-            ) from exc
+            raise NotFoundError(str(exc)) from exc
         except ValueError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-            ) from exc
+            raise BadRequestError(str(exc)) from exc
 
         if self._strategies.get_by_slug(discovered.slug) is not None:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Strategy slug '{discovered.slug}' already registered.",
+            raise ConflictError(
+                f"Strategy slug '{discovered.slug}' already registered.",
             )
 
         as_system = self._user.role == UserRole.ADMIN
@@ -105,32 +133,17 @@ class DashboardService:
     def grant_strategy_access(self, slug: str, username: str) -> dict[str, Any]:
         strategy = self._strategies.get_by_slug(slug)
         if strategy is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Unknown strategy '{slug}'.",
-            )
+            raise NotFoundError(f"Unknown strategy '{slug}'.")
         if strategy.is_global:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Global strategies are already available to all users.",
-            )
+            raise BadRequestError("Global strategies are already available to all users.")
         if strategy.created_by_user_id != self._user.id:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only the strategy owner can grant access.",
-            )
+            raise ForbiddenError("Only the strategy owner can grant access.")
 
         target = UserRepository(self._db).get_by_username(username)
         if target is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"User '{username}' not found.",
-            )
+            raise NotFoundError(f"User '{username}' not found.")
         if target.id == self._user.id:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Owner already has access.",
-            )
+            raise BadRequestError("Owner already has access.")
 
         self._strategies.grant_access(
             strategy=strategy,
@@ -190,11 +203,14 @@ class DashboardService:
         return {
             "status": "ok",
             "message": f"{len(nodes)} node(s)",
-            "data": {
-                "nodes": nodes,
-                "node_count": len(nodes),
-                "max_trading_nodes": self._user.trading_nodes,
-            },
+            "nodes": nodes,
+            "items": nodes,
+            "node_count": len(nodes),
+            "max_trading_nodes": self._user.trading_nodes,
+            "total": len(nodes),
+            "limit": len(nodes) or 50,
+            "offset": 0,
+            "has_more": False,
         }
 
     def _assert_node_quota(self) -> None:
@@ -202,13 +218,13 @@ class DashboardService:
         used = self._nodes.count_active_for_user(self._user.id)
         limit = int(self._user.trading_nodes)
         if used >= limit:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail=(
+            raise QuotaExceededError(
+                (
                     f"Trading node limit reached ({used}/{limit}). "
                     "Delete a node before deploying another. "
                     "Stopping a node does not free a slot."
                 ),
+                meta={"node_count": used, "max_trading_nodes": limit},
             )
 
     def deploy_strategy(
@@ -221,19 +237,13 @@ class DashboardService:
 
         strategy = self._strategies.get_accessible_by_slug(self._user.id, strategy_id)
         if strategy is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Unknown or inaccessible strategy '{strategy_id}'",
-            )
+            raise NotFoundError(f"Unknown or inaccessible strategy '{strategy_id}'")
 
         api_key, api_secret = self._settings.bybit_credentials()
         if not api_key or not api_secret:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    "Bybit credentials missing in .env "
-                    "(BYBIT_TESTNET_API_KEY / BYBIT_TESTNET_API_SECRET)."
-                ),
+            raise BadRequestError(
+                "Bybit credentials missing in .env "
+                "(BYBIT_TESTNET_API_KEY / BYBIT_TESTNET_API_SECRET).",
             )
 
         strategy_config = dict(strategy.default_config or {})
@@ -306,55 +316,65 @@ class DashboardService:
             )
         return event
 
-    def node_action(self, action: str, node_id: str) -> dict[str, Any]:
-        allowed = {"run", "stop", "status", "restart", "delete", "halt", "reset"}
-        if action not in allowed:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Unsupported action '{action}'",
-            )
-
+    def _require_owned_node(self, node_id: str) -> Any:
         owned = self._nodes.get_by_node_id(node_id)
         if owned is None or owned.user_id != self._user.id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Node '{node_id}' not found for your account.",
-            )
+            raise NotFoundError(f"Node '{node_id}' not found for your account.")
+        return owned
 
+    def _dispatch_node_command(self, action: str, node_id: str) -> dict[str, Any]:
         command: dict[str, Any] = {
             "command": action,
             "user_id": self._user_id,
             "node_id": node_id,
-            "payload": {},
+            "payload": {"graceful": True} if action in {"stop", "delete"} else {},
         }
-        if action in {"stop", "delete"}:
-            command["payload"] = {"graceful": True}
-
         event = self._conductor.enqueue_and_wait(command)
         if event.get("status") == "error":
             message = str(event.get("message") or "Conductor returned an error")
             if self._is_node_gone_message(message, node_id):
                 self._nodes.soft_delete(node_id)
                 used = self._nodes.count_active_for_user(self._user.id)
-                raise HTTPException(
-                    status_code=status.HTTP_410_GONE,
-                    detail={
-                        "code": "node_gone",
-                        "message": (
-                            f"Node '{node_id}' is gone "
-                            "(container missing or unknown to Conductor) "
-                            "and was removed from your list. "
-                            f"Active nodes: {used}/{self._user.trading_nodes}."
-                        ),
+                raise NodeGoneError(
+                    (
+                        f"Node '{node_id}' is gone "
+                        "(container missing or unknown to Conductor) "
+                        "and was removed from your list. "
+                        f"Active nodes: {used}/{self._user.trading_nodes}."
+                    ),
+                    meta={
                         "node_id": node_id,
                         "node_count": used,
                         "max_trading_nodes": self._user.trading_nodes,
                     },
                 )
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=message,
+            raise BadGatewayError(message)
+        return event
+
+    def get_node(self, node_id: str) -> dict[str, Any]:
+        row = self._require_owned_node(node_id)
+        event = self._dispatch_node_command("status", node_id)
+        live_data = event.get("data") or {}
+        live_status = live_data.get("status")
+        if live_status and str(live_status) != row.status:
+            updated = self._nodes.update_status(
+                row.node_id,
+                status=str(live_status),
+                control_host=live_data.get("control_host"),
+                control_port=live_data.get("control_port"),
+                container_id=live_data.get("container_id"),
             )
+            if updated is not None:
+                row = updated
+        return TradingNodeRepository.to_api_dict(row, live=live_data)
+
+    def node_action(self, action: str, node_id: str) -> dict[str, Any]:
+        allowed = {"run", "stop", "status", "restart", "delete", "halt", "reset"}
+        if action not in allowed:
+            raise BadRequestError(f"Unsupported action '{action}'")
+
+        self._require_owned_node(node_id)
+        event = self._dispatch_node_command(action, node_id)
 
         data = event.get("data") or {}
         if action == "delete":
@@ -396,10 +416,7 @@ class DashboardService:
 
         row = self._nodes.get_by_ref(node_ref)
         if row is None or row.user_id != self._user.id:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Node '{node_ref}' not found for your account.",
-            )
+            raise NotFoundError(f"Node '{node_ref}' not found for your account.")
 
         host = row.control_host or row.container_name or f"conductor-{row.node_id}"
         port = int(row.control_port or 9000)
@@ -412,10 +429,7 @@ class DashboardService:
             reachable = False
             snapshot = self._offline_snapshot(row, host=host, port=port)
         except RuntimeError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=str(exc),
-            ) from exc
+            raise BadGatewayError(str(exc)) from exc
 
         if reachable:
             strategy_state = (snapshot.get("strategy") or {}).get("state")
@@ -458,7 +472,12 @@ class DashboardService:
                 "status": "ok",
                 "message": "0 trader(s)",
                 "traders": [],
+                "items": [],
                 "trader_count": 0,
+                "total": 0,
+                "limit": 50,
+                "offset": 0,
+                "has_more": False,
                 "captured_at": datetime.now(timezone.utc).isoformat(),
             }
 
@@ -523,7 +542,12 @@ class DashboardService:
             "status": "ok",
             "message": f"{len(traders)} trader(s)",
             "traders": traders,
+            "items": traders,
             "trader_count": len(traders),
+            "total": len(traders),
+            "limit": len(traders) or 50,
+            "offset": 0,
+            "has_more": False,
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -550,7 +574,13 @@ class DashboardService:
                 "position_count": 0,
                 "order_count": 0,
                 "fill_count": 0,
+                "total_positions": 0,
+                "total_orders": 0,
+                "total_fills": 0,
                 "node_count": 0,
+                "limit": 50,
+                "offset": 0,
+                "has_more": False,
                 "captured_at": datetime.now(timezone.utc).isoformat(),
             }
 
@@ -627,6 +657,7 @@ class DashboardService:
             orders.extend(chunk.get("orders") or [])
             fills.extend(chunk.get("fills") or [])
 
+        max_count = max(len(positions), len(orders), len(fills))
         return {
             "status": "ok",
             "message": (
@@ -639,7 +670,13 @@ class DashboardService:
             "position_count": len(positions),
             "order_count": len(orders),
             "fill_count": len(fills),
+            "total_positions": len(positions),
+            "total_orders": len(orders),
+            "total_fills": len(fills),
             "node_count": len(rows),
+            "limit": max_count or 50,
+            "offset": 0,
+            "has_more": False,
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
 
@@ -734,7 +771,6 @@ class DashboardService:
     @staticmethod
     def _raise_if_error(event: dict[str, Any]) -> None:
         if event.get("status") == "error":
-            raise HTTPException(
-                status_code=status.HTTP_502_BAD_GATEWAY,
-                detail=event.get("message") or "Conductor returned an error",
+            raise BadGatewayError(
+                str(event.get("message") or "Conductor returned an error"),
             )

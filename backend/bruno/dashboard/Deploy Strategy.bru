@@ -5,7 +5,7 @@ meta {
 }
 
 post {
-  url: {{baseUrl}}/api/v1/dashboard/deploy
+  url: {{baseUrl}}/api/v1/nodes
   body: json
   auth: bearer
 }
@@ -24,7 +24,14 @@ body:json {
   }
 }
 
+script:post-response {
+  if ((res.status === 200 || res.status === 201) && res.body.node_id) {
+    bru.setEnvVar("nodeId", res.body.node_id);
+  }
+}
+
 docs {
-  Requires JWT. Deploys via Conductor for the authenticated user.
+  Requires JWT. Deploys via Conductor for the authenticated user (returns 201 Created).
+  On success, saves `node_id` into the active environment as `nodeId`.
   Strategy starts STOPPED — use Run Node next.
 }

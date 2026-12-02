@@ -1,0 +1,185 @@
+"""RESTful trading node control routes (JWT required)."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter
+from fastapi import Depends
+from fastapi import status
+from sqlalchemy.orm import Session
+
+from app.core.database import get_db
+from app.core.deps import get_current_user
+from app.db.models.user import User
+from app.schemas.node import DeployNodeRequest
+from app.schemas.node import NodeActionResponse
+from app.schemas.node import NodeDeployResponse
+from app.schemas.node import NodeListResponse
+from app.schemas.node import NodeResponse
+from app.schemas.node import NodeSnapshotResponse
+from app.services.dashboard_service import DashboardService
+
+router = APIRouter(
+    prefix="/nodes",
+    tags=["nodes"],
+    dependencies=[Depends(get_current_user)],
+)
+
+
+def _service(current_user: User, db: Session) -> DashboardService:
+    return DashboardService(current_user, db)
+
+
+@router.get(
+    "",
+    summary="List trading nodes",
+    description=(
+        "List nodes owned by the authenticated user. "
+        "Includes stopped nodes (they still count toward trading_nodes quota)."
+    ),
+    response_model=NodeListResponse,
+)
+def list_nodes(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return _service(current_user, db).list_nodes()
+
+
+@router.post(
+    "",
+    status_code=status.HTTP_201_CREATED,
+    summary="Deploy a trading node",
+    description=(
+        "Deploy a trading node with the selected strategy on Bybit "
+        "(credentials from server .env). Strategy starts STOPPED — call /run next. "
+        "Fails if the user already has trading_nodes slots in use "
+        "(stopped nodes still count; delete to free a slot)."
+    ),
+    response_model=NodeDeployResponse,
+)
+def deploy_node(
+    payload: DeployNodeRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NodeDeployResponse:
+    event = _service(current_user, db).deploy_strategy(
+        payload.strategy_id,
+        config_overrides=payload.config or None,
+    )
+    return NodeDeployResponse.from_event(event)
+
+
+@router.get(
+    "/{node_id}",
+    summary="Get trading node details",
+    description="Probe live status from Conductor and return node metadata.",
+    response_model=NodeResponse,
+)
+def get_node(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return _service(current_user, db).get_node(node_id)
+
+
+@router.delete(
+    "/{node_id}",
+    summary="Delete trading node",
+    description="Destroys the container/process and frees a trading_nodes slot.",
+    response_model=NodeActionResponse,
+)
+def delete_node(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(_service(current_user, db).node_action("delete", node_id))
+
+
+@router.post(
+    "/{node_id}/run",
+    summary="Start strategy (starts container if stopped)",
+    response_model=NodeActionResponse,
+)
+def run_node(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(_service(current_user, db).node_action("run", node_id))
+
+
+@router.post(
+    "/{node_id}/stop",
+    summary="Stop trading node container/process",
+    description="Stops the node but keeps the slot. Delete the node to free quota.",
+    response_model=NodeActionResponse,
+)
+def stop_node(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(_service(current_user, db).node_action("stop", node_id))
+
+
+@router.post(
+    "/{node_id}/restart",
+    summary="Restart trading node",
+    description="Restarts the container/process. Strategy comes back STOPPED.",
+    response_model=NodeActionResponse,
+)
+def restart_node(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(_service(current_user, db).node_action("restart", node_id))
+
+
+@router.post(
+    "/{node_id}/halt",
+    summary="Halt strategy only (node stays running)",
+    response_model=NodeActionResponse,
+)
+def halt_node(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(_service(current_user, db).node_action("halt", node_id))
+
+
+@router.post(
+    "/{node_id}/reset",
+    summary="Reset strategy on a running trading node",
+    response_model=NodeActionResponse,
+)
+def reset_node(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> NodeActionResponse:
+    return NodeActionResponse.from_event(_service(current_user, db).node_action("reset", node_id))
+
+
+@router.get(
+    "/{node_id}/snapshot",
+    summary="Full Nautilus node snapshot",
+    description=(
+        "On-demand observe snapshot for one trading node: positions, orders, fills, "
+        "balances, portfolio stats, subscriptions, instruments, strategy state, "
+        "indicators, risk, logs, errors, and health. "
+        "Queries the trading node directly when running; if stopped/unreachable, "
+        "returns an offline snapshot from the database (reachable=false)."
+    ),
+    response_model=NodeSnapshotResponse,
+)
+def snapshot_node(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return _service(current_user, db).get_node_snapshot(node_id)

@@ -5,21 +5,11 @@ meta {
 }
 
 post {
-  url: {{baseUrl}}/api/v1/dashboard/nodes/run
-  body: json
+  url: {{baseUrl}}/api/v1/nodes/{{nodeId}}/run
+  body: none
   auth: bearer
-}
-
-headers {
-  Content-Type: application/json
 }
 
 auth:bearer {
   token: {{accessToken}}
-}
-
-body:json {
-  {
-    "node_id": "tn-a44babf5"
-  }
 }
