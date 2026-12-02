@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from typing import Any
+from typing import Literal
 from typing import Self
+import uuid
 
 from pydantic import BaseModel
 from pydantic import Field
@@ -11,6 +13,8 @@ from pydantic import Field
 class DeployNodeRequest(BaseModel):
     strategy_id: str = Field(..., examples=["running_ping"])
     config: dict[str, Any] = Field(default_factory=dict)
+    broker_profile_id: uuid.UUID | None = None
+    mode: Literal["live", "paper", "backtest"] | None = None
 
 
 class NodeResponse(BaseModel):

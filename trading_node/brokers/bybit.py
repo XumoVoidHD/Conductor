@@ -18,6 +18,7 @@ from trading_node.brokers.types import BrokerSetup
 _ENVIRONMENT_MAP = {
     "mainnet": BybitEnvironment.MAINNET,
     "testnet": BybitEnvironment.TESTNET,
+    "paper": BybitEnvironment.TESTNET,
     "demo": BybitEnvironment.DEMO,
 }
 

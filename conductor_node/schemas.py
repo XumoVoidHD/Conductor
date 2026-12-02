@@ -13,6 +13,7 @@ from typing import Any
 
 # Allowlist of adapters this Conductor build can spawn. Shape of config is opaque.
 SUPPORTED_BROKER_ADAPTERS = frozenset({"bybit", "interactive_brokers"})
+SUPPORTED_TRADING_MODES = frozenset({"live", "paper"})
 
 
 @dataclass
@@ -42,6 +43,7 @@ class DeployPayload:
     control_port: int | None = None
     broker: BrokerDeployConfig | None = None
     strategy: StrategyDeployConfig | None = None
+    trading_mode: str = "live"
 
 
 @dataclass
@@ -81,7 +83,7 @@ def _parse_broker(broker_raw: dict[str, Any]) -> BrokerDeployConfig:
     adapter = broker_raw.get("adapter")
     if not adapter:
         raise ValueError("broker.adapter is required")
-    adapter = str(adapter)
+    adapter = str(adapter).strip().lower()
     if adapter not in SUPPORTED_BROKER_ADAPTERS:
         raise ValueError(
             f"unsupported broker adapter: {adapter} "
@@ -138,6 +140,12 @@ def parse_deploy_payload(cmd: ConductorCommand) -> DeployPayload:
     if not strategy_raw or not isinstance(strategy_raw, dict):
         raise ValueError("payload.strategy is required")
 
+    raw_mode = raw.get("trading_mode")
+    trading_mode = "live" if raw_mode is None else str(raw_mode).strip().lower()
+    if trading_mode not in SUPPORTED_TRADING_MODES:
+        supported = ", ".join(sorted(SUPPORTED_TRADING_MODES))
+        raise ValueError(f"unsupported trading_mode '{raw_mode}' (supported: {supported})")
+
     control_port = raw.get("control_port")
     return DeployPayload(
         user_id=str(cmd.user_id or raw.get("user_id") or ""),
@@ -147,4 +155,5 @@ def parse_deploy_payload(cmd: ConductorCommand) -> DeployPayload:
         control_port=int(control_port) if control_port is not None else None,
         broker=_parse_broker(broker_raw),
         strategy=_parse_strategy(strategy_raw),
+        trading_mode=trading_mode,
     )

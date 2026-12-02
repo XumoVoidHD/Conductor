@@ -88,6 +88,8 @@ class TradingNodeRepository:
         broker_adapter: str,
         runtime: str,
         status: str,
+        trading_mode: str = "live",
+        broker_profile_id: uuid.UUID | None = None,
         control_host: str | None = None,
         control_port: int | None = None,
         container_id: str | None = None,
@@ -104,6 +106,8 @@ class TradingNodeRepository:
             strategy_class_name=strategy_class_name,
             strategy_config=strategy_config or {},
             broker_adapter=broker_adapter,
+            trading_mode=trading_mode,
+            broker_profile_id=broker_profile_id,
             runtime=runtime,
             status=status,
             control_host=control_host,
@@ -168,6 +172,7 @@ class TradingNodeRepository:
         alive = (live or {}).get("alive")
         if alive is None:
             alive = status.lower() not in {"stopped", "deleted"}
+        broker_profile_id = getattr(row, "broker_profile_id", None)
         return {
             "node_id": row.node_id,
             "status": status,
@@ -178,6 +183,8 @@ class TradingNodeRepository:
             "strategy_slug": row.strategy_slug,
             "strategy_name": row.strategy_name,
             "broker_adapter": row.broker_adapter,
+            "trading_mode": getattr(row, "trading_mode", None) or (live or {}).get("trading_mode") or "live",
+            "broker_profile_id": str(broker_profile_id) if broker_profile_id is not None else None,
             "deploy_status": (live or {}).get("deploy_status") or row.status,
             "created_at": row.created_at.isoformat() if row.created_at else None,
         }

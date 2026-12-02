@@ -1,0 +1,46 @@
+meta {
+  name: Create Broker Profile
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v1/brokers
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "label": "Bybit Testnet",
+    "adapter": "bybit",
+    "environment": "testnet",
+    "credentials": {
+      "api_key": "replace-with-bybit-api-key",
+      "api_secret": "replace-with-bybit-api-secret"
+    },
+    "metadata": {
+      "product_types": ["linear"],
+      "instrument_ids": ["BTCUSDT-LINEAR.BYBIT"]
+    }
+  }
+}
+
+script:post-response {
+  if ((res.status === 200 || res.status === 201) && res.body.id) {
+    bru.setEnvVar("brokerProfileId", res.body.id);
+  }
+}
+
+docs {
+  Encrypt and save a per-user broker profile (returns 201 Created with masked secrets).
+  On success, saves `id` into the active environment as `brokerProfileId`.
+}

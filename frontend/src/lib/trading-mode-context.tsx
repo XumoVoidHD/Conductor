@@ -24,7 +24,7 @@ function readStoredMode(): TradingMode {
   } catch {
     /* ignore */
   }
-  return "live";
+  return "paper";
 }
 
 interface TradingModeContextValue {

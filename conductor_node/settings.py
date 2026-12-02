@@ -32,3 +32,13 @@ DOCKER_PUBLISH_CONTROL_PORT = os.getenv("DOCKER_PUBLISH_CONTROL_PORT", "false").
 }
 # Named Docker volume for node bootstrap files (required when Conductor runs in Docker).
 DOCKER_NODES_VOLUME = os.getenv("DOCKER_NODES_VOLUME", "").strip() or None
+ALLOWED_GATEWAY_NETWORKS = frozenset(
+    net.strip()
+    for net in os.getenv("CONDUCTOR_ALLOWED_GATEWAY_NETWORKS", "").split(",")
+    if net.strip()
+)
+ALLOW_CUSTOM_EXTRA_HOSTS = os.getenv("CONDUCTOR_ALLOW_CUSTOM_EXTRA_HOSTS", "false").lower() in {
+    "1",
+    "true",
+    "yes",
+}

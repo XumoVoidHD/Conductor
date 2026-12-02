@@ -24,6 +24,25 @@ from nautilus_trader.adapters.interactive_brokers.factories import (
 from trading_node.brokers.types import BrokerSetup
 
 
+_DEFAULT_IBG_PORTS = {
+    "live": 4001,
+    "paper": 4002,
+}
+
+
+def _parse_environment(raw: Any) -> str | None:
+    """Validate optional IBKR environment ('live' or 'paper')."""
+    if raw is None:
+        return None
+    key = str(raw).strip().lower()
+    if key not in _DEFAULT_IBG_PORTS:
+        supported = ", ".join(sorted(_DEFAULT_IBG_PORTS))
+        raise ValueError(
+            f"unsupported interactive_brokers environment '{raw}' (supported: {supported})",
+        )
+    return key
+
+
 def _parse_contracts(raw: list[dict[str, Any]] | None) -> frozenset[IBContract]:
     if not raw:
         raise ValueError("broker.config.load_contracts is required")
@@ -48,11 +67,15 @@ def build_interactive_brokers(config: dict[str, Any]) -> BrokerSetup:
         raise ValueError("broker.config.ibg_client_id is required for interactive_brokers")
 
     ibg_host = config.get("ibg_host")
-    ibg_port = config.get("ibg_port")
     if not ibg_host:
         raise ValueError("broker.config.ibg_host is required for interactive_brokers")
+
+    environment = _parse_environment(config.get("environment"))
+    ibg_port = config.get("ibg_port")
     if ibg_port is None:
-        raise ValueError("broker.config.ibg_port is required for interactive_brokers")
+        if environment is None:
+            raise ValueError("broker.config.ibg_port is required for interactive_brokers")
+        ibg_port = _DEFAULT_IBG_PORTS[environment]
 
     instrument_provider = InteractiveBrokersInstrumentProviderConfig(
         load_contracts=_parse_contracts(config.get("load_contracts")),

@@ -35,6 +35,7 @@ class TradingNodeBootstrap:
     control_port: int
     broker: BrokerBootstrap
     strategy: StrategyBootstrap
+    trading_mode: str = "live"
 
 
 def load_bootstrap() -> TradingNodeBootstrap:
@@ -68,4 +69,5 @@ def load_bootstrap() -> TradingNodeBootstrap:
             source_path=strategy.get("source_path"),
             artifact_dir=strategy.get("artifact_dir"),
         ),
+        trading_mode=str(data.get("trading_mode") or "live"),
     )

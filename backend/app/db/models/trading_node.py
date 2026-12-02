@@ -27,6 +27,7 @@ from sqlalchemy.orm import relationship
 from app.db.base import Base
 
 if TYPE_CHECKING:
+    from app.db.models.broker_profile import BrokerProfile
     from app.db.models.strategy import Strategy
     from app.db.models.user import User
 
@@ -62,6 +63,18 @@ class TradingNode(Base):
         server_default="{}",
     )
     broker_adapter: Mapped[str] = mapped_column(String(64), nullable=False, default="bybit")
+    trading_mode: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="live",
+        server_default="live",
+    )
+    broker_profile_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("broker_profiles.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     runtime: Mapped[str] = mapped_column(String(32), nullable=False, default="docker")
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="Initializing")
     control_host: Mapped[str | None] = mapped_column(String(255), nullable=True)
@@ -85,6 +98,7 @@ class TradingNode(Base):
 
     user: Mapped[User] = relationship("User", back_populates="owned_trading_nodes")
     strategy: Mapped[Strategy | None] = relationship("Strategy")
+    broker_profile: Mapped[BrokerProfile | None] = relationship("BrokerProfile")
 
     def __repr__(self) -> str:
         return (

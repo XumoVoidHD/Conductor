@@ -8,15 +8,19 @@ from datetime import datetime
 from datetime import timezone
 from types import SimpleNamespace
 from typing import Any
+import uuid
 
+from cryptography.fernet import InvalidToken
 import redis
 import redis.asyncio as aioredis
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
+from app.core.crypto import decrypt_credentials
 from app.core.database import SessionLocal
 from app.core.database import run_db
+from app.core.errors import AppError
 from app.core.errors import BadGatewayError
 from app.core.errors import BadRequestError
 from app.core.errors import ConflictError
@@ -28,6 +32,7 @@ from app.core.errors import ServiceUnavailableError
 from app.core.logging import get_logger
 from app.core.rate_limit import check_rate_limit
 from app.db.models.user import User
+from app.repositories.broker_profile_repository import BrokerProfileRepository
 from app.repositories.strategy_repository import StrategyRepository
 from app.repositories.trading_node_repository import TradingNodeRepository
 from app.repositories.user_repository import UserRepository
@@ -387,13 +392,171 @@ class DashboardService:
                 meta={"node_count": used, "max_trading_nodes": limit},
             )
 
+    def _resolve_deploy_broker_and_mode(
+        self,
+        *,
+        profile: SimpleNamespace | None,
+        mode: str | None,
+        strategy_config: dict[str, Any],
+        requires_market_data: bool,
+    ) -> tuple[dict[str, Any], str]:
+        if profile is not None:
+            profile_env = str(profile.environment).strip().lower()
+            adapter = str(profile.adapter).strip().lower()
+            default_mode = (
+                "paper" if profile_env in {"testnet", "paper", "demo"} else "live"
+            )
+            effective_mode = mode or default_mode
+            if effective_mode == "paper" and profile_env in {"mainnet", "live"}:
+                raise BadRequestError(
+                    "Cannot deploy a mainnet/live broker profile in paper mode.",
+                )
+            if effective_mode == "live" and profile_env in {"testnet", "paper", "demo"}:
+                raise BadRequestError(
+                    "Cannot deploy a testnet/paper/demo broker profile in live mode.",
+                )
+
+            try:
+                decrypted_creds = decrypt_credentials(profile.encrypted_credentials)
+            except (InvalidToken, ValueError) as exc:
+                logger.error(
+                    "Failed to decrypt broker profile id=%s during deploy: %s",
+                    profile.id,
+                    type(exc).__name__,
+                )
+                raise AppError(
+                    500,
+                    "Unable to decrypt stored broker credentials.",
+                    code="vault_decrypt_error",
+                ) from exc
+
+            allowed_meta_keys = {
+                "bybit": {"product_types", "instrument_ids", "load_all_instruments"},
+                "interactive_brokers": {
+                    "load_contracts",
+                    "use_regular_trading_hours",
+                    "instrument_id",
+                },
+            }.get(adapter, set())
+            meta = {
+                k: v
+                for k, v in (profile.metadata or {}).items()
+                if k in allowed_meta_keys
+            }
+            if adapter == "bybit":
+                if effective_mode == "paper":
+                    bybit_env = "demo" if profile_env == "demo" else "testnet"
+                else:
+                    bybit_env = "mainnet" if profile_env == "live" else profile_env
+
+                product_types = meta.get("product_types") or [
+                    self._settings.bybit_product_type,
+                ]
+                instrument_ids = meta.get("instrument_ids") or [
+                    self._settings.bybit_instrument_id,
+                ]
+                primary_instrument_id = (
+                    str(instrument_ids[0])
+                    if isinstance(instrument_ids, list) and instrument_ids
+                    else self._settings.bybit_instrument_id
+                )
+                if "instrument_id" not in strategy_config and requires_market_data:
+                    strategy_config["instrument_id"] = primary_instrument_id
+
+                broker_config: dict[str, Any] = {
+                    **meta,
+                    "api_key": decrypted_creds["api_key"],
+                    "api_secret": decrypted_creds["api_secret"],
+                    "environment": bybit_env,
+                    "product_types": product_types,
+                    "instrument_ids": instrument_ids,
+                }
+                return {"adapter": "bybit", "config": broker_config}, effective_mode
+
+            if adapter == "interactive_brokers":
+                broker_config = {**meta, **decrypted_creds}
+                contracts = broker_config.get("load_contracts")
+                if not isinstance(contracts, list) or not contracts:
+                    raise BadRequestError(
+                        "Interactive Brokers profile requires non-empty 'load_contracts' in metadata.",
+                    )
+                broker_config["environment"] = (
+                    "paper" if effective_mode == "paper" else profile_env
+                )
+                if effective_mode == "paper" and broker_config.get("ibg_port") is None:
+                    broker_config["ibg_port"] = 4002
+                if (
+                    "instrument_id" not in strategy_config
+                    and requires_market_data
+                    and meta.get("instrument_id")
+                ):
+                    strategy_config["instrument_id"] = meta["instrument_id"]
+                return {
+                    "adapter": "interactive_brokers",
+                    "config": broker_config,
+                }, effective_mode
+
+            raise BadRequestError(f"Unsupported broker adapter '{profile.adapter}'.")
+
+        env_lower = self._settings.bybit_environment.strip().lower()
+        default_mode = "paper" if env_lower in {"testnet", "paper", "demo"} else "live"
+        effective_mode = mode or default_mode
+        if effective_mode == "paper" and env_lower in {"mainnet", "live"}:
+            raise BadRequestError(
+                "Server Bybit credentials are mainnet; cannot use paper mode without a paper/testnet broker profile.",
+            )
+        if effective_mode == "live" and env_lower in {"testnet", "paper", "demo"}:
+            raise BadRequestError(
+                "Server Bybit credentials are testnet; switch to paper mode or select a live broker profile.",
+            )
+
+        api_key, api_secret = self._settings.bybit_credentials()
+        if not api_key or not api_secret:
+            raise BadRequestError(
+                "Bybit credentials missing in .env "
+                "(BYBIT_TESTNET_API_KEY / BYBIT_TESTNET_API_SECRET).",
+            )
+
+        instrument_id = self._settings.bybit_instrument_id
+        if "instrument_id" not in strategy_config and requires_market_data:
+            strategy_config["instrument_id"] = instrument_id
+
+        return (
+            {
+                "adapter": "bybit",
+                "config": {
+                    "api_key": api_key,
+                    "api_secret": api_secret,
+                    "environment": self._settings.bybit_environment,
+                    "product_types": [self._settings.bybit_product_type],
+                    "instrument_ids": [instrument_id],
+                },
+            },
+            effective_mode,
+        )
+
     async def deploy_strategy(
         self,
         strategy_id: str,
         *,
         config_overrides: dict[str, Any] | None = None,
+        broker_profile_id: uuid.UUID | None = None,
+        mode: str | None = None,
         on_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
+        if mode == "backtest":
+            raise BadRequestError("Backtests must be launched via POST /api/v1/backtests.")
+
+        parsed_profile_id: uuid.UUID | None = None
+        if broker_profile_id is not None:
+            if isinstance(broker_profile_id, uuid.UUID):
+                parsed_profile_id = broker_profile_id
+            else:
+                try:
+                    parsed_profile_id = uuid.UUID(str(broker_profile_id))
+                except ValueError as exc:
+                    raise BadRequestError("Invalid broker_profile_id.") from exc
+
         def _load_deploy_spec(db: Session) -> SimpleNamespace:
             self._assert_node_quota(db)
 
@@ -403,6 +566,25 @@ class DashboardService:
             )
             if strategy is None:
                 raise NotFoundError(f"Unknown or inaccessible strategy '{strategy_id}'")
+
+            profile_snap: SimpleNamespace | None = None
+            if parsed_profile_id is not None:
+                profile = BrokerProfileRepository(db).get_owned(
+                    self._user_pk,
+                    parsed_profile_id,
+                )
+                if profile is None:
+                    raise NotFoundError(
+                        f"Broker profile '{parsed_profile_id}' not found.",
+                    )
+                profile_snap = SimpleNamespace(
+                    id=profile.id,
+                    label=profile.label,
+                    adapter=profile.adapter,
+                    environment=profile.environment,
+                    encrypted_credentials=profile.encrypted_credentials,
+                    metadata=dict(profile.profile_metadata or {}),
+                )
 
             return SimpleNamespace(
                 strategy_pk=strategy.id,
@@ -417,40 +599,29 @@ class DashboardService:
                 source_path=strategy.source_path,
                 source_uri=strategy.source_uri,
                 creator_label=strategy.creator_label,
+                profile=profile_snap,
             )
 
         spec = await run_db(self._session_factory, _load_deploy_spec)
-
-        api_key, api_secret = self._settings.bybit_credentials()
-        if not api_key or not api_secret:
-            raise BadRequestError(
-                "Bybit credentials missing in .env "
-                "(BYBIT_TESTNET_API_KEY / BYBIT_TESTNET_API_SECRET).",
-            )
 
         strategy_config = dict(spec.default_config)
         if config_overrides:
             strategy_config.update(config_overrides)
 
-        instrument_id = self._settings.bybit_instrument_id
-        if "instrument_id" not in strategy_config and spec.requires_market_data:
-            strategy_config["instrument_id"] = instrument_id
+        broker_block, effective_mode = self._resolve_deploy_broker_and_mode(
+            profile=spec.profile,
+            mode=mode,
+            strategy_config=strategy_config,
+            requires_market_data=spec.requires_market_data,
+        )
 
         command = {
             "command": "deploy",
             "user_id": self._user_id,
             "payload": {
                 "max_trading_nodes": self._max_trading_nodes,
-                "broker": {
-                    "adapter": "bybit",
-                    "config": {
-                        "api_key": api_key,
-                        "api_secret": api_secret,
-                        "environment": self._settings.bybit_environment,
-                        "product_types": [self._settings.bybit_product_type],
-                        "instrument_ids": [instrument_id],
-                    },
-                },
+                "trading_mode": effective_mode,
+                "broker": broker_block,
                 "strategy": {
                     "module": spec.module,
                     "class_name": spec.class_name,
@@ -462,10 +633,13 @@ class DashboardService:
             },
         }
         logger.info(
-            "Deploying strategy_id=%s uri=%s user_id=%s created_by=%s quota=%s",
+            "Deploying strategy_id=%s uri=%s user_id=%s adapter=%s mode=%s broker_profile_id=%s created_by=%s quota=%s",
             strategy_id,
             spec.source_uri,
             self._user_id,
+            broker_block["adapter"],
+            effective_mode,
+            parsed_profile_id,
             spec.creator_label,
             self._max_trading_nodes,
         )
@@ -491,7 +665,9 @@ class DashboardService:
                     strategy_module=spec.module,
                     strategy_class_name=spec.class_name,
                     strategy_config=strategy_config,
-                    broker_adapter=str(data.get("broker_adapter") or "bybit"),
+                    broker_adapter=str(data.get("broker_adapter") or broker_block["adapter"]),
+                    trading_mode=effective_mode,
+                    broker_profile_id=parsed_profile_id,
                     runtime=str(data.get("runtime") or "docker"),
                     status=str(data.get("status") or "Initializing"),
                     control_host=data.get("control_host"),
@@ -509,6 +685,8 @@ class DashboardService:
         strategy_id: str,
         *,
         config_overrides: dict[str, Any] | None = None,
+        broker_profile_id: uuid.UUID | None = None,
+        mode: str | None = None,
         request_payload: dict[str, Any],
         idempotency_key: str | None = None,
         redis_client: aioredis.Redis,
@@ -552,6 +730,8 @@ class DashboardService:
             event = await self.deploy_strategy(
                 strategy_id,
                 config_overrides=config_overrides,
+                broker_profile_id=broker_profile_id,
+                mode=mode,
                 on_dispatch=_mark_dispatched,
             )
             return NodeDeployResponse.from_event(event)
@@ -1085,6 +1265,8 @@ class DashboardService:
             strategy_class_name=getattr(row, "strategy_class_name", ""),
             strategy_config=dict(getattr(row, "strategy_config", None) or {}),
             broker_adapter=row.broker_adapter,
+            trading_mode=getattr(row, "trading_mode", None) or "live",
+            broker_profile_id=getattr(row, "broker_profile_id", None),
             runtime=getattr(row, "runtime", "docker"),
             status=row.status,
             control_host=getattr(row, "control_host", None),

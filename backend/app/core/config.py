@@ -106,6 +106,9 @@ class Settings(BaseSettings):
         alias="IDEMPOTENCY_IN_FLIGHT_TTL_SEC",
     )
 
+    # Broker credential vault (Fernet symmetric key)
+    broker_vault_key: str = Field(default="", alias="BROKER_VAULT_KEY")
+
     # Default Bybit deploy credentials (from env — not from browser)
     bybit_environment: str = Field(default="testnet", alias="BYBIT_ENVIRONMENT")
     bybit_api_key: str = Field(default="", alias="BYBIT_API_KEY")
@@ -137,6 +140,20 @@ class Settings(BaseSettings):
                 raise RuntimeError(
                     "SECRET_KEY must be set to a strong secret (>= 32 characters) outside development.",
                 )
+            from app.core.crypto import resolve_fernet_key
+
+            if not self.broker_vault_key.strip():
+                raise RuntimeError(
+                    "BROKER_VAULT_KEY must be set to a valid Fernet key outside development.",
+                )
+            try:
+                resolve_fernet_key(
+                    self.broker_vault_key,
+                    environment=self.environment,
+                    secret_key=self.secret_key,
+                )
+            except ValueError as exc:
+                raise RuntimeError(str(exc)) from exc
 
     @property
     def sqlalchemy_database_url(self) -> str:

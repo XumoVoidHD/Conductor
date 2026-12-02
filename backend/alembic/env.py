@@ -9,6 +9,8 @@ from sqlalchemy import pool
 
 from app.core.config import get_settings
 from app.db.base import Base
+from app.db.models.backtest_job import BacktestJob  # noqa: F401 — register metadata
+from app.db.models.broker_profile import BrokerProfile  # noqa: F401 — register metadata
 from app.db.models.refresh_token import RefreshToken  # noqa: F401 — register metadata
 from app.db.models.strategy import Strategy  # noqa: F401 — register metadata
 from app.db.models.strategy import StrategyAccess  # noqa: F401 — register metadata

@@ -11,6 +11,8 @@ from typing import Any
 
 from conductor_node.docker_runtime import container_name_for
 from conductor_node.docker_runtime import delete_trading_node_container
+from conductor_node.docker_runtime import normalize_extra_hosts
+from conductor_node.docker_runtime import normalize_gateway_network
 from conductor_node.docker_runtime import restart_trading_node_container
 from conductor_node.docker_runtime import spawn_trading_node_container
 from conductor_node.docker_runtime import start_trading_node_container
@@ -40,6 +42,14 @@ def build_bootstrap_dict(
     assert payload.strategy is not None
 
     trader_id = payload.trader_id or f"CONDUCTOR-{node_id.upper()}"
+    broker_config = dict(payload.broker.config)
+    if (
+        payload.broker.adapter == "interactive_brokers"
+        and payload.trading_mode == "paper"
+        and broker_config.get("ibg_port") is None
+    ):
+        broker_config["ibg_port"] = 4002
+
     strategy_block: dict[str, Any] = {
         "module": payload.strategy.module,
         "class_name": payload.strategy.class_name,
@@ -57,11 +67,12 @@ def build_bootstrap_dict(
         "node_id": node_id,
         "user_id": payload.user_id,
         "trader_id": trader_id,
+        "trading_mode": payload.trading_mode,
         "control_host": control_host,
         "control_port": control_port,
         "broker": {
             "adapter": payload.broker.adapter,
-            "config": dict(payload.broker.config),
+            "config": broker_config,
         },
         "strategy": strategy_block,
     }
@@ -163,14 +174,24 @@ def spawn_trading_node(
         bootstrap_path = write_bootstrap(node_id, bootstrap)
 
         if runtime == "docker":
-            container = spawn_trading_node_container(
-                node_id=node_id,
-                user_id=payload.user_id,
-                bootstrap_path=bootstrap_path,
-                control_port=control_port,
-                publish_control_port=DOCKER_PUBLISH_CONTROL_PORT,
-                broker_adapter=payload.broker.adapter,
+            extra_hosts = normalize_extra_hosts(payload.broker.config.get("extra_hosts"))
+            gateway_network = normalize_gateway_network(
+                payload.broker.config.get("gateway_network"),
             )
+            docker_kwargs: dict[str, Any] = {
+                "node_id": node_id,
+                "user_id": payload.user_id,
+                "bootstrap_path": bootstrap_path,
+                "control_port": control_port,
+                "publish_control_port": DOCKER_PUBLISH_CONTROL_PORT,
+                "broker_adapter": payload.broker.adapter,
+                "trading_mode": payload.trading_mode,
+            }
+            if extra_hosts is not None:
+                docker_kwargs["extra_hosts"] = extra_hosts
+            if gateway_network is not None:
+                docker_kwargs["gateway_network"] = gateway_network
+            container = spawn_trading_node_container(**docker_kwargs)
             running = RunningNode(
                 node_id=node_id,
                 user_id=payload.user_id,
@@ -187,6 +208,7 @@ def spawn_trading_node(
 
         env = os.environ.copy()
         env["CONDUCTOR_BOOTSTRAP"] = str(bootstrap_path)
+        env["CONDUCTOR_TRADING_MODE"] = payload.trading_mode
         env["PYTHONPATH"] = str(REPO_ROOT)
         env.setdefault("REDIS_URL", os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0"))
 

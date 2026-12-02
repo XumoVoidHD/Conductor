@@ -1,0 +1,19 @@
+meta {
+  name: List Backtests
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/backtests
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  List historical backtest jobs owned by the authenticated user.
+}

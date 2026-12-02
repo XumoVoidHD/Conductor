@@ -12,6 +12,8 @@ from docker.errors import NotFound
 from docker.models.containers import Container
 from docker.types import Mount
 
+from conductor_node.settings import ALLOW_CUSTOM_EXTRA_HOSTS
+from conductor_node.settings import ALLOWED_GATEWAY_NETWORKS
 from conductor_node.settings import DOCKER_NETWORK
 from conductor_node.settings import DOCKER_NODES_VOLUME
 from conductor_node.settings import REDIS_URL
@@ -94,6 +96,47 @@ def _remove_stale_container(client: docker.DockerClient, name: str) -> None:
     existing.remove(force=True)
 
 
+def _parse_extra_host_entry(host: Any, target: Any) -> tuple[str, str]:
+    host_str = str(host).strip()
+    target_str = str(target).strip()
+    if not host_str or not target_str:
+        raise ValueError("extra_hosts entries must have non-empty host and target")
+    return host_str, target_str
+
+
+def normalize_extra_hosts(raw: Any) -> dict[str, str] | None:
+    """Normalize optional Docker extra_hosts from a dict or list of 'host:target'."""
+    if raw is None:
+        return None
+    if isinstance(raw, dict):
+        parsed = dict(
+            _parse_extra_host_entry(host, target) for host, target in raw.items()
+        )
+        return parsed or None
+    if isinstance(raw, list):
+        parsed = {}
+        for item in raw:
+            if not isinstance(item, str) or ":" not in item:
+                raise ValueError(
+                    "extra_hosts list items must be 'host:target' strings",
+                )
+            host, target = item.split(":", 1)
+            host_str, target_str = _parse_extra_host_entry(host, target)
+            parsed[host_str] = target_str
+        return parsed or None
+    raise ValueError("extra_hosts must be an object or list of 'host:target' strings")
+
+
+def normalize_gateway_network(raw: Any) -> str | None:
+    """Validate optional non-secret Docker gateway network name."""
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise ValueError("gateway_network must be a string")
+    network = raw.strip()
+    return network or None
+
+
 def spawn_trading_node_container(
     *,
     node_id: str,
@@ -103,9 +146,38 @@ def spawn_trading_node_container(
     publish_control_port: bool,
     broker_adapter: str = "bybit",
     trading_mode: str = "live",
+    extra_hosts: dict[str, str] | list[str] | None = None,
+    gateway_network: str | None = None,
 ) -> Container:
+    gateway_network_name = normalize_gateway_network(gateway_network)
+    if gateway_network_name and gateway_network_name != DOCKER_NETWORK:
+        if gateway_network_name not in ALLOWED_GATEWAY_NETWORKS:
+            raise ValueError(
+                f"gateway docker network '{gateway_network_name}' is not in CONDUCTOR_ALLOWED_GATEWAY_NETWORKS",
+            )
+
+    resolved_extra_hosts: dict[str, str] = {"host.docker.internal": "host-gateway"}
+    parsed_extra_hosts = normalize_extra_hosts(extra_hosts)
+    if parsed_extra_hosts:
+        if not ALLOW_CUSTOM_EXTRA_HOSTS:
+            raise ValueError(
+                "Custom extra_hosts are disabled unless CONDUCTOR_ALLOW_CUSTOM_EXTRA_HOSTS=true",
+            )
+        if "host.docker.internal" in parsed_extra_hosts:
+            raise ValueError("Cannot override host.docker.internal mapping.")
+        resolved_extra_hosts.update(parsed_extra_hosts)
+
     client = _client()
     ensure_network()
+
+    gw_network = None
+    if gateway_network_name and gateway_network_name != DOCKER_NETWORK:
+        try:
+            gw_network = client.networks.get(gateway_network_name)
+        except NotFound as exc:
+            raise ValueError(
+                f"gateway docker network not found: {gateway_network_name}",
+            ) from exc
 
     name = container_name_for(node_id)
     _remove_stale_container(client, name)
@@ -120,6 +192,7 @@ def spawn_trading_node_container(
         "network": DOCKER_NETWORK,
         "environment": {
             "CONDUCTOR_BOOTSTRAP": container_bootstrap,
+            "CONDUCTOR_TRADING_MODE": trading_mode,
             "CONTROL_BIND_HOST": "0.0.0.0",
             "REDIS_URL": REDIS_URL,
         },
@@ -132,7 +205,7 @@ def spawn_trading_node_container(
             "conductor.broker_adapter": broker_adapter,
             "conductor.trading_mode": trading_mode,
         },
-        "extra_hosts": {"host.docker.internal": "host-gateway"},
+        "extra_hosts": resolved_extra_hosts,
     }
 
     if DOCKER_NODES_VOLUME:
@@ -161,7 +234,7 @@ def spawn_trading_node_container(
         run_kwargs["ports"] = {f"{control_port}/tcp": control_port}
 
     try:
-        return client.containers.run(**run_kwargs)
+        container = client.containers.run(**run_kwargs)
     except ImageNotFound as exc:
         raise ValueError(
             f"trading node image not found: {TRADING_NODE_IMAGE} "
@@ -169,6 +242,20 @@ def spawn_trading_node_container(
         ) from exc
     except APIError as exc:
         raise ValueError(f"docker run failed for {name}: {exc}") from exc
+
+    if gw_network is not None:
+        try:
+            gw_network.connect(container)
+        except APIError as exc:
+            try:
+                container.remove(force=True)
+            except APIError:
+                pass
+            raise ValueError(
+                f"docker network connect failed for {name} -> {gw_network.name}: {exc}",
+            ) from exc
+
+    return container
 
 
 def _graceful_shutdown(

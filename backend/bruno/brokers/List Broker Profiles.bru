@@ -1,0 +1,19 @@
+meta {
+  name: List Broker Profiles
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/api/v1/brokers
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  List encrypted broker profiles owned by the authenticated user. Secrets are masked.
+}

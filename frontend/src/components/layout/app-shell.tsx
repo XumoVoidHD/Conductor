@@ -1,15 +1,25 @@
 import type { ReactNode } from "react";
-import { Activity, LayoutGrid, LogOut, Server, TrendingUp } from "lucide-react";
+import {
+  Activity,
+  History,
+  KeyRound,
+  LayoutGrid,
+  LogOut,
+  Server,
+  TrendingUp,
+} from "lucide-react";
 import { AmbientBackground } from "@/components/layout/ambient-background";
 import { TradingModeSwitcher } from "@/components/layout/trading-mode-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-const NAV = [
+const NAV_ITEMS = [
   { id: "strategies", label: "Strategies", icon: LayoutGrid },
   { id: "nodes", label: "Nodes", icon: Server },
-  { id: "trades", label: "Trades", icon: TrendingUp },
+  { id: "brokers", label: "Brokers", icon: KeyRound },
+  { id: "backtests", label: "Backtests", icon: History },
+  { id: "trades", label: "Market & trades", icon: TrendingUp },
 ] as const;
 
 interface AppShellProps {
@@ -26,28 +36,18 @@ export function AppShell({ username, redisOk, children, onLogout }: AppShellProp
 
       <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-background/40 backdrop-blur-xl">
         <div className="relative mx-auto max-w-[1400px] px-4 sm:px-6">
-          <div className="flex h-16 items-center justify-between gap-4">
-            <div className="flex items-center gap-6 sm:gap-8">
+          <div className="flex h-14 items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr]">
+            <div className="flex items-center justify-start">
               <a href="#" className="brand-mark shrink-0 text-xl sm:text-2xl">
                 Con<span>ductor</span>
               </a>
-              <nav className="hidden items-center gap-2 lg:flex" aria-label="Sections">
-                {NAV.map(({ id, label, icon: Icon }) => (
-                  <a key={id} href={`#${id}`} className="nav-pill">
-                    <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                    {label}
-                  </a>
-                ))}
-              </nav>
             </div>
 
-            <div className="pointer-events-none absolute left-1/2 top-1/2 hidden -translate-x-1/2 -translate-y-1/2 md:block">
-              <div className="pointer-events-auto">
-                <TradingModeSwitcher />
-              </div>
+            <div className="hidden justify-center md:flex">
+              <TradingModeSwitcher />
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex items-center justify-end gap-2 sm:gap-3">
               <Badge variant={redisOk ? "running" : "destructive"} className="hidden sm:inline-flex">
                 <Activity className="mr-1.5 h-3 w-3" aria-hidden="true" />
                 {redisOk ? "Online" : "Offline"}
@@ -68,9 +68,21 @@ export function AppShell({ username, redisOk, children, onLogout }: AppShellProp
             </div>
           </div>
 
-          <div className="flex justify-center pb-4 md:hidden">
+          <div className="flex justify-center pb-3 md:hidden">
             <TradingModeSwitcher />
           </div>
+
+          <nav
+            className="flex items-center gap-2 overflow-x-auto border-t border-white/[0.06] py-1.5"
+            aria-label="Sections"
+          >
+            {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+              <a key={id} href={`#${id}`} className="nav-pill h-8 shrink-0 px-3.5">
+                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
+                {label}
+              </a>
+            ))}
+          </nav>
         </div>
       </header>
 

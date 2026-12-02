@@ -219,6 +219,77 @@ export interface TradingNode {
   strategy_slug: string;
   strategy_name: string;
   broker_adapter: string;
+  trading_mode?: string;
+  broker_profile_id?: string | null;
+}
+
+export type BrokerAdapter = "bybit" | "interactive_brokers";
+export type BrokerEnvironment = "testnet" | "mainnet" | "paper" | "live" | "demo";
+
+export interface BrokerProfile {
+  id: string;
+  label: string;
+  adapter: BrokerAdapter;
+  environment: BrokerEnvironment;
+  masked_credentials: Record<string, string>;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface BrokerProfileCreateRequest {
+  label: string;
+  adapter: BrokerAdapter;
+  environment: string;
+  credentials: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
+}
+
+export interface BrokerProfileListResponse {
+  status?: string;
+  message?: string;
+  profiles: BrokerProfile[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+}
+
+export interface BacktestJob {
+  id: string;
+  strategy_id: string | null;
+  strategy_slug: string;
+  strategy_name: string;
+  symbol: string;
+  timeframe: string;
+  start_date: string;
+  end_date: string;
+  initial_balance: number;
+  config: Record<string, unknown>;
+  status: string;
+  result_summary: Record<string, unknown> | null;
+  error_message: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface BacktestCreateRequest {
+  strategy_id: string;
+  symbol?: string;
+  timeframe?: string;
+  start_date: string;
+  end_date: string;
+  initial_balance?: number;
+  config?: Record<string, unknown>;
+}
+
+export interface BacktestListResponse {
+  status?: string;
+  message?: string;
+  jobs: BacktestJob[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
 }
 
 export interface TradeRow {

@@ -1,0 +1,19 @@
+meta {
+  name: Get Broker Profile
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v1/brokers/{{brokerProfileId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+docs {
+  Get a single owned broker profile by UUID with masked secrets.
+}

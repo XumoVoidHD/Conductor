@@ -77,8 +77,9 @@ async def list_nodes(
     status_code=status.HTTP_201_CREATED,
     summary="Deploy a trading node",
     description=(
-        "Deploy a trading node with the selected strategy on Bybit "
-        "(credentials from server .env). Strategy starts STOPPED — call /run next. "
+        "Deploy a trading node with the selected strategy and trading mode "
+        "(using an owned broker_profile_id or server .env Bybit fallback). "
+        "Strategy starts STOPPED — call /run next. "
         "Fails if the user already has trading_nodes slots in use "
         "(stopped nodes still count; delete to free a slot)."
     ),
@@ -102,6 +103,8 @@ async def deploy_node(
     ).deploy_with_idempotency(
         payload.strategy_id,
         config_overrides=payload.config or None,
+        broker_profile_id=payload.broker_profile_id,
+        mode=payload.mode,
         request_payload=payload.model_dump(mode="json"),
         idempotency_key=idempotency_key,
         redis_client=redis_client,
