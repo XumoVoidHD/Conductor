@@ -25,6 +25,7 @@ class Settings(BaseSettings):
     environment: str = Field(default="development", alias="ENVIRONMENT")
     debug: bool = Field(default=False, alias="DEBUG")
     api_v1_prefix: str = "/api/v1"
+    log_format: Literal["json", "text"] = Field(default="text", alias="LOG_FORMAT")
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     cors_origins: str = Field(
         default=(

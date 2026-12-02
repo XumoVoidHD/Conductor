@@ -1,3 +1,4 @@
+from app.db.models.audit_event import AuditEvent
 from app.db.models.backtest_job import BacktestJob
 from app.db.models.broker_profile import BrokerProfile
 from app.db.models.refresh_token import RefreshToken

@@ -6,6 +6,7 @@ Broker-specific contract / client / instrument logic belongs in trading_node.
 from __future__ import annotations
 
 import uuid
+from shared.observability import validated_request_id
 from dataclasses import asdict
 from dataclasses import dataclass
 from dataclasses import field
@@ -53,11 +54,13 @@ class ConductorCommand:
     user_id: str | None = None
     node_id: str | None = None
     payload: dict[str, Any] = field(default_factory=dict)
+    request_id: str | None = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> ConductorCommand:
         return cls(
             command=str(data["command"]).strip().lower(),
+            request_id=validated_request_id(data.get("request_id")),
             correlation_id=str(data.get("correlation_id") or uuid.uuid4()),
             user_id=data.get("user_id"),
             node_id=data.get("node_id"),

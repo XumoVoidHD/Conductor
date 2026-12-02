@@ -1,6 +1,9 @@
 """Conductor Node command handlers."""
 from __future__ import annotations
 
+import logging
+
+
 from conductor_node.control_client import is_control_ready
 from conductor_node.control_client import send_control_command
 from conductor_node.control_client import wait_for_control
@@ -14,6 +17,8 @@ from conductor_node.registry import RunningNode
 from conductor_node.schemas import ConductorCommand
 from conductor_node.schemas import ConductorEvent
 from conductor_node.schemas import parse_deploy_payload
+
+logger = logging.getLogger(__name__)
 
 # Strategy TCP commands (node process must be running and control-ready).
 STRATEGY_CONTROL_COMMANDS = frozenset({"halt", "reset"})
@@ -145,6 +150,7 @@ class CommandHandler:
                 node_id=cmd.node_id,
             )
         except Exception as exc:
+            logger.exception("Conductor handler failed")
             return ConductorEvent(
                 correlation_id=cmd.correlation_id,
                 command=cmd.command,

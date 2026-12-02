@@ -19,7 +19,7 @@ settings = get_settings()
 engine = create_engine(
     settings.sqlalchemy_database_url,
     pool_pre_ping=True,
-    echo=settings.debug,
+    echo=False,
 )
 
 SessionLocal = sessionmaker(

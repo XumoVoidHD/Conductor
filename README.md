@@ -14,3 +14,5 @@ Control plane for running [Nautilus Trader](https://nautilus.trader/) strategies
 Compose entrypoint: `conductor-core/docker-compose.yml`.
 
 Repo-root `ARCHITECTURE.md` and `PROJECT_VISION.md` are convenience mirrors; prefer **`docs/`** when editing documentation.
+
+Phase 10 request tracing, safe logging, and read-only audit history: [operations and limits](docs/phase-10-observability.md).

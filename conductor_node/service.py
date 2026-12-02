@@ -2,6 +2,10 @@
 from __future__ import annotations
 
 import time
+import logging
+import os
+from shared.observability import configure_logging, log_context
+
 
 from conductor_node.handlers import CommandHandler
 from conductor_node.reconcile import reconcile_registry
@@ -10,13 +14,9 @@ from conductor_node.registry import NodeRegistry
 from conductor_node.schemas import ConductorCommand
 from conductor_node.schemas import ConductorEvent
 from conductor_node.settings import CONTROL_PORT_BASE
-from conductor_node.settings import COMMANDS_KEY
-from conductor_node.settings import EVENTS_KEY
-from conductor_node.settings import EVENTS_MAX_LEN
 from conductor_node.settings import NODE_RUNTIME
-from conductor_node.settings import REDIS_URL
-from conductor_node.settings import REPLY_KEY_PREFIX
-from conductor_node.settings import REPLY_TTL_SEC
+
+logger = logging.getLogger(__name__)
 
 
 def _try_reconcile_startup(registry: NodeRegistry, *, attempts: int = 3, delay_sec: float = 0.5) -> tuple[bool, int]:
@@ -29,40 +29,26 @@ def _try_reconcile_startup(registry: NodeRegistry, *, attempts: int = 3, delay_s
             last_exc = exc
             if idx + 1 < attempts:
                 time.sleep(delay_sec)
-    print(f"[reconcile] warning: startup reconciliation deferred ({last_exc})")
+    logger.warning("Startup reconciliation deferred", exc_info=last_exc)
     return False, 0
 
 
 def run() -> None:
+    configure_logging(os.getenv("LOG_FORMAT", "text"), os.getenv("LOG_LEVEL", "INFO"))
     bus = RedisBus()
     if not bus.ping():
-        raise SystemExit(f"Cannot connect to Redis at {REDIS_URL}")
+        raise SystemExit("Cannot connect to Redis")
 
     registry = NodeRegistry()
     registry.configure_port_base(CONTROL_PORT_BASE)
     needs_reconcile = NODE_RUNTIME == "docker"
-    reconciled: int | None = None
     if needs_reconcile:
-        ok, count = _try_reconcile_startup(registry)
+        ok, _ = _try_reconcile_startup(registry)
         if ok:
             needs_reconcile = False
-            reconciled = count
     handler = CommandHandler(registry)
 
-    print("=" * 60)
-    print("Conductor Node")
-    print(f"Redis: {REDIS_URL}")
-    print(f"Commands queue: {COMMANDS_KEY}")
-    print(f"Events queue:   {EVENTS_KEY}")
-    print(f"Reply keys:     {REPLY_KEY_PREFIX}:<correlation_id> (ttl={REPLY_TTL_SEC}s)")
-    print(f"Events audit:   {EVENTS_KEY} (max={EVENTS_MAX_LEN})")
-    print(f"Node runtime:   {NODE_RUNTIME}")
-    if reconciled is not None:
-        print(f"Reconciled: {reconciled} existing node(s)")
-    elif needs_reconcile:
-        print("Reconciled: deferred (waiting for Docker daemon)")
-    print("Waiting for deploy | stop | list | run | halt | status | reset ...")
-    print("=" * 60)
+    logger.info("Conductor started runtime=%s", NODE_RUNTIME)
 
     while True:
         raw = bus.blocking_dequeue_command(timeout_sec=5)
@@ -71,32 +57,29 @@ def run() -> None:
                 try:
                     count = reconcile_registry(registry, raise_on_error=True)
                     needs_reconcile = False
-                    print(f"[reconcile] recovered {count} existing node(s)")
+                    logger.info("Reconciled %s existing nodes", count)
                 except Exception:  # noqa: BLE001
                     pass
             continue
 
-        cmd = ConductorCommand.from_dict(raw)
-        print(f"Command: {cmd.command} correlation_id={cmd.correlation_id} user_id={cmd.user_id}")
+        _, needs_reconcile = process_command(raw, bus, handler, registry, needs_reconcile=needs_reconcile)
 
-        if needs_reconcile:
-            try:
-                count = reconcile_registry(registry, raise_on_error=True)
+
+def process_command(raw, bus, handler, registry=None, *, needs_reconcile=False):
+    """Process one message with context guaranteed to reset, including failures."""
+    cmd = ConductorCommand.from_dict(raw)
+    with log_context(request=cmd.request_id, user=cmd.user_id, node=cmd.node_id):
+        logger.info("Command=%s correlation_id=%s", cmd.command, cmd.correlation_id)
+        try:
+            if needs_reconcile:
+                reconcile_registry(registry, raise_on_error=True)
                 needs_reconcile = False
-                print(f"[reconcile] recovered {count} existing node(s)")
-            except Exception as exc:  # noqa: BLE001
-                event = ConductorEvent(
-                    correlation_id=cmd.correlation_id,
-                    command=cmd.command,
-                    status="error",
-                    message=f"Docker daemon unavailable during registry reconciliation; retry later ({exc})",
-                    user_id=cmd.user_id,
-                    node_id=cmd.node_id,
-                )
-                bus.publish_event(event)
-                print(f"Event: {event.status} — {event.message} (node_id={event.node_id})")
-                continue
-
-        event = handler.handle(cmd)
+            event = handler.handle(cmd)
+        except Exception:
+            logger.exception("Conductor command failed")
+            event = ConductorEvent(correlation_id=cmd.correlation_id, command=cmd.command,
+                status="error", message="Conductor command failed; see correlated logs.",
+                user_id=cmd.user_id, node_id=cmd.node_id)
         bus.publish_event(event)
-        print(f"Event: {event.status} — {event.message} (node_id={event.node_id})")
+        logger.info("Event status=%s correlation_id=%s", event.status, cmd.correlation_id)
+        return event, needs_reconcile

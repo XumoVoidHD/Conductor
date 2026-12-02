@@ -28,3 +28,5 @@ Add end-to-end `X-Request-ID` tracing across FastAPI → Redis → `conductor_no
   - The response header returns `X-Request-ID: test-123`.
   - Both `docker logs conductor-backend` and `docker logs conductor-orchestrator` include `request_id=test-123`.
 - Deploy and halt a node, then query `GET /api/v1/audit` and confirm both events appear in chronological order.
+
+Implementation details, verification and immutability limits: [Phase 10 operations](../docs/phase-10-observability.md).

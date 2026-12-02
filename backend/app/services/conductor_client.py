@@ -15,6 +15,8 @@ from app.core.errors import GatewayTimeoutError
 from app.core.errors import ServiceUnavailableError
 from app.core.logging import get_logger
 
+from shared.observability import request_id, validated_request_id, dispatch_state
+
 logger = get_logger(__name__)
 
 # Keep each BRPOP slice shorter than socket_timeout so normal waits never trigger
@@ -61,6 +63,10 @@ class ConductorClient:
     async def enqueue(self, command: dict[str, Any]) -> str:
         correlation_id = str(command.get("correlation_id") or uuid.uuid4())
         command["correlation_id"] = correlation_id
+        command["request_id"] = validated_request_id(request_id.get())
+        # A cancelled/timed-out write may already have reached Redis. Record
+        # uncertain submission before awaiting I/O rather than asserting failure.
+        dispatch_state.set("dispatched")
         try:
             await self._client.lpush(self._commands_key, json.dumps(command))
         except RedisError as exc:
@@ -122,7 +128,9 @@ class ConductorClient:
             )
 
         try:
-            return json.loads(raw)
+            event = json.loads(raw)
+            dispatch_state.set("failure" if event.get("status") == "error" else "success")
+            return event
         except json.JSONDecodeError as exc:
             logger.exception("Malformed JSON in Redis reply key %s", key)
             raise BadGatewayError("Received malformed reply from Conductor.") from exc

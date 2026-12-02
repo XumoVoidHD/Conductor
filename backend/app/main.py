@@ -15,7 +15,7 @@ from app.core.config import get_settings
 from app.core.database import engine
 from app.core.errors import register_exception_handlers
 from app.core.logging import get_logger
-from app.core.logging import setup_logging
+from app.core.logging import setup_logging, RequestContextMiddleware
 from app.schemas.common import DEFAULT_ERROR_RESPONSES
 
 setup_logging()
@@ -85,3 +85,6 @@ register_exception_handlers(app)
 
 app.include_router(health_router)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
+
+# Wrap the complete error stack so generated 500s carry the request ID.
+app = RequestContextMiddleware(app)

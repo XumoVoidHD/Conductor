@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import uuid
+from shared.observability import log_context, request_id
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
@@ -20,6 +21,7 @@ from app.core.security import hash_password
 from app.core.security import hash_refresh_token
 from app.core.security import verify_password
 from app.db.models.refresh_token import RefreshToken
+from app.services.audit import append_event
 from app.db.models.user import User
 from app.db.models.user import UserRole
 from app.repositories.refresh_token_repository import RefreshTokenRepository
@@ -34,6 +36,7 @@ logger = get_logger(__name__)
 
 class AuthService:
     def __init__(self, db: Session) -> None:
+        self._db = db
         self._users = UserRepository(db)
         self._refresh_tokens = RefreshTokenRepository(db)
 
@@ -112,20 +115,21 @@ class AuthService:
 
     def login(self, payload: UserLoginRequest) -> tuple[TokenResponse, str]:
         username = payload.username.strip()
-        logger.info("Login attempt username=%s", username)
-
         user = self._users.get_by_username(username)
-        # Same generic error whether user missing or password wrong (no user enumeration).
-        if user is None or not user.is_active:
-            logger.warning("Login failed: unknown or inactive user")
-            raise UnauthorizedError("Invalid username or password.")
-
-        if not verify_password(payload.password, user.password_hash):
-            logger.warning("Login failed: bad password for username=%s", username)
-            raise UnauthorizedError("Invalid username or password.")
-
-        token_response, raw_refresh = self._mint_tokens(user)
-        logger.info("Login ok id=%s username=%s", user.id, user.username)
+        actor = user.id if user is not None else None
+        try:
+            if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
+                raise UnauthorizedError("Invalid username or password.")
+            token_response, raw_refresh = self._mint_tokens(user)
+        except Exception:
+            self._db.rollback()
+            append_event(self._db, user_id=actor, action='auth.login', resource_type='user',
+                         resource_id=actor, outcome='failure')
+            raise
+        append_event(self._db, user_id=actor, action='auth.login', resource_type='user',
+                     resource_id=actor, outcome='success')
+        with log_context(request=request_id.get(), user=str(actor)):
+            logger.info("Login succeeded")
         return token_response, raw_refresh
 
     def refresh(self, raw_refresh_token: str | None) -> tuple[TokenResponse, str]:

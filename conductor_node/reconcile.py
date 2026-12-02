@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import logging
+
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,9 @@ from conductor_node.settings import NODES_DIR
 from conductor_node.settings import TRADING_NODE_CONTROL_PORT
 
 
+logger = logging.getLogger(__name__)
+
+
 def _resolve_node_id(container: Container, labels: dict[str, Any]) -> str:
     node_id = str(labels.get("conductor.node_id") or "").strip()
     if node_id:
@@ -36,11 +41,11 @@ def _load_bootstrap(bootstrap_path: Path) -> dict[str, Any] | None:
         return None
     try:
         parsed = json.loads(bootstrap_path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        print(f"[reconcile] warning: failed to read {bootstrap_path}: {exc}")
+    except (OSError, json.JSONDecodeError):
+        logger.warning("Failed to read bootstrap", exc_info=True)
         return None
     if not isinstance(parsed, dict):
-        print(f"[reconcile] warning: ignoring non-object bootstrap at {bootstrap_path}")
+        logger.warning("Ignoring non-object bootstrap")
         return None
     return parsed
 
@@ -64,8 +69,8 @@ def _load_env_bootstrap(container: Container) -> dict[str, Any] | None:
         raw_json = entry[len(prefix) :]
         try:
             parsed = json.loads(raw_json)
-        except json.JSONDecodeError as exc:
-            print(f"[reconcile] warning: invalid CONDUCTOR_BOOTSTRAP_JSON env: {exc}")
+        except json.JSONDecodeError:
+            logger.warning("Invalid bootstrap JSON in container environment", exc_info=True)
             return None
         if isinstance(parsed, dict):
             return parsed
@@ -87,8 +92,8 @@ def _resolve_control_port(
         return label_port
     try:
         published = extract_published_port(container)
-    except (NotFound, APIError) as exc:
-        print(f"[reconcile] warning: failed to inspect published port for {node_id}: {exc}")
+    except (NotFound, APIError):
+        logger.warning("Failed to inspect published control port", exc_info=True)
         published = None
     return published or TRADING_NODE_CONTROL_PORT
 
@@ -123,10 +128,7 @@ def _reconcile_container(
     labels = container.labels or {}
     node_id = _resolve_node_id(container, labels)
     if not node_id:
-        print(
-            f"[reconcile] warning: skipping container {getattr(container, 'id', '<unknown>')} "
-            "(missing node_id)",
-        )
+        logger.warning("Skipping container with missing node_id")
         return None
 
     try:
@@ -134,17 +136,17 @@ def _reconcile_container(
         if callable(reload_fn):
             reload_fn()
     except NotFound:
-        print(f"[reconcile] warning: container {node_id} disappeared; skipping")
+        logger.warning("Container disappeared; skipping")
         return None
-    except APIError as exc:
-        print(f"[reconcile] warning: failed to refresh container {node_id}: {exc}")
+    except APIError:
+        logger.warning("Failed to refresh container", exc_info=True)
 
     bootstrap_path = nodes_dir / node_id / "bootstrap.json"
     bootstrap = _load_bootstrap(bootstrap_path) or _load_env_bootstrap(container) or {}
 
     user_id = str(bootstrap.get("user_id") or labels.get("conductor.user_id") or "").strip()
     if not user_id:
-        print(f"[reconcile] warning: skipping container {node_id} (missing user_id)")
+        logger.warning("Skipping container with missing user_id")
         return None
 
     default_host = container_name_for(node_id)
@@ -190,10 +192,10 @@ def reconcile_registry(
     """Reconstruct Docker trading-node entries into registry at startup."""
     try:
         containers = list_trading_node_containers()
-    except Exception as exc:  # noqa: BLE001 — startup may retry if Docker is unreachable
+    except Exception:  # noqa: BLE001 — startup may retry if Docker is unreachable
         if raise_on_error:
             raise
-        print(f"[reconcile] warning: unable to list trading-node containers: {exc}")
+        logger.warning("Unable to list trading-node containers", exc_info=True)
         return 0
 
     reconciled = 0

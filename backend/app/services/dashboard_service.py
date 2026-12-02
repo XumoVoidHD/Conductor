@@ -40,6 +40,8 @@ from app.schemas.node import NodeDeployResponse
 from app.services.conductor_client import ConductorClient
 from app.services.idempotency import IdempotencyService
 
+from app.services.audit import audited, UnchangedAuditResult
+
 logger = get_logger(__name__)
 
 
@@ -178,6 +180,7 @@ class DashboardService:
             raise BadRequestError(str(exc)) from exc
         return await self.register_strategy_from_location(location)
 
+    @audited("strategy.register", "strategy")
     async def register_strategy_from_location(self, location) -> dict[str, Any]:
         """
         Register a strategy from ``source_url`` + ``source_path``.
@@ -240,6 +243,7 @@ class DashboardService:
         )
         return result
 
+    @audited("strategy.grant_access", "strategy")
     async def grant_strategy_access(self, slug: str, username: str) -> dict[str, Any]:
         def _grant(db: Session) -> dict[str, Any]:
             strategies = StrategyRepository(db)
@@ -257,16 +261,18 @@ class DashboardService:
             if target.id == self._user_pk:
                 raise BadRequestError("Owner already has access.")
 
+            already_granted = strategies.get_accessible_by_slug(target.id, slug) is not None
             strategies.grant_access(
                 strategy=strategy,
                 user_id=target.id,
                 granted_by_user_id=self._user_pk,
             )
-            return {
+            result = {
                 "slug": strategy.slug,
                 "granted_to": target.username,
                 "granted_by": self._user_id,
             }
+            return UnchangedAuditResult(result) if already_granted else result
 
         return await run_db(self._session_factory, _grant)
 
@@ -568,6 +574,7 @@ class DashboardService:
             effective_mode,
         )
 
+    @audited("node.deploy", "node")
     async def deploy_strategy(
         self,
         strategy_id: str,
@@ -922,6 +929,7 @@ class DashboardService:
                 return updated_dict
         return TradingNodeRepository.to_api_dict(snap, live=live_data)
 
+    @audited("node.action", "node")
     async def node_action(self, action: str, node_id: str) -> dict[str, Any]:
         allowed = {"run", "stop", "status", "restart", "delete", "halt", "reset"}
         if action not in allowed:
