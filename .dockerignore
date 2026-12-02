@@ -9,3 +9,5 @@ data/nodes/
 TASKS.md
 .git/
 .docker/
+frontend/node_modules/
+frontend/dist/

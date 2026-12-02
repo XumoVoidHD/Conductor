@@ -2,7 +2,7 @@
 
 ## 1. Critical Bug Fixes (Broken Today)
 
-- [ ] **Fix `ModuleNotFoundError: No module named 'shared'` in `conductor-backend`**
+- [x] **Fix `ModuleNotFoundError: No module named 'shared'` in `conductor-backend`**
   - [backend/Dockerfile](backend/Dockerfile) only copies `alembic/` and `app/` (build context in [conductor-core/docker-compose.yml](conductor-core/docker-compose.yml) is `../backend`).
   - [backend/app/api/v1/dashboard.py](backend/app/api/v1/dashboard.py), [backend/app/services/dashboard_service.py](backend/app/services/dashboard_service.py), and [backend/app/services/strategy_discovery.py](backend/app/services/strategy_discovery.py) import `shared.artifacts` and read `strategies/`.
   - **Fix:** Build `backend` from repo root `..` (like `conductor`), copy `shared/` and `strategies/` (or install `shared/` as a package), and update `REPO_ROOT` resolution.
@@ -15,7 +15,7 @@
 - [x] **Build `conductor-trading-node:latest` image**
   - `trading-node` is under `profiles: ["build"]` in [conductor-core/docker-compose.yml](conductor-core/docker-compose.yml), so `docker compose up` does not build it; deploying any node will fail with `ImageNotFound` until built (`docker compose -f conductor-core/docker-compose.yml --profile build build trading-node`).
 
-- [ ] **Run Alembic migrations automatically on `backend` startup**
+- [x] **Run Alembic migrations automatically on `backend` startup**
   - Fresh Postgres volumes start with no tables (`relation "users" does not exist`) because [backend/Dockerfile](backend/Dockerfile) starts `uvicorn` directly without `alembic upgrade head`.
   - **Fix:** Add an entrypoint or prestart command running `alembic upgrade head` before `uvicorn`.
 

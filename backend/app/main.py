@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.v1.health import router as health_router
 from app.api.v1.router import api_router
 from app.core.config import get_settings
 from app.core.database import engine
@@ -71,9 +72,5 @@ async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSON
     )
 
 
-@app.get("/health", tags=["health"], summary="Health check")
-def health() -> dict[str, str]:
-    return {"status": "ok"}
-
-
+app.include_router(health_router)
 app.include_router(api_router, prefix=settings.api_v1_prefix)
