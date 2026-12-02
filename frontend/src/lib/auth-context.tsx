@@ -7,7 +7,15 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, TOKEN_KEY, USER_KEY, type User } from "@/lib/api";
+import {
+  api,
+  clearAccessToken,
+  getAccessToken,
+  refreshSession,
+  setAccessToken,
+  setAuthFailureHandler,
+  type User,
+} from "@/lib/api";
 
 interface AuthContextValue {
   user: User | null;
@@ -15,73 +23,79 @@ interface AuthContextValue {
   loading: boolean;
   login: (username: string, password: string) => Promise<void>;
   register: (username: string, email: string, password: string) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   refreshMe: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(USER_KEY) || "null");
-    } catch {
-      return null;
-    }
-  });
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(TOKEN_KEY));
+  const [user, setUser] = useState<User | null>(null);
+  const [token, setToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const persist = useCallback((nextToken: string, nextUser: User) => {
-    localStorage.setItem(TOKEN_KEY, nextToken);
-    localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
-    setToken(nextToken);
-    setUser(nextUser);
+  useEffect(() => {
+    setAuthFailureHandler(() => {
+      clearAccessToken();
+      setToken(null);
+      setUser(null);
+    });
+    return () => {
+      setAuthFailureHandler(null);
+    };
   }, []);
 
-  const logout = useCallback(() => {
-    localStorage.removeItem(TOKEN_KEY);
-    localStorage.removeItem(USER_KEY);
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const session = await refreshSession();
+        if (cancelled) return;
+        if (session) {
+          setToken(session.access_token);
+          setUser(session.user);
+        } else {
+          clearAccessToken();
+          setToken(null);
+          setUser(null);
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const logout = useCallback(async () => {
+    await api("/api/v1/auth/logout", {
+      method: "POST",
+      retryOnAuth: false,
+    }).catch(() => undefined);
+    clearAccessToken();
     setToken(null);
     setUser(null);
   }, []);
 
   const refreshMe = useCallback(async () => {
-    const t = localStorage.getItem(TOKEN_KEY);
-    if (!t) {
-      logout();
-      return;
-    }
-    const me = await api<User>("/api/v1/auth/me", { token: t });
-    persist(t, me);
-  }, [logout, persist]);
+    const me = await api<User>("/api/v1/auth/me");
+    setUser(me);
+    setToken(getAccessToken());
+  }, []);
 
-  useEffect(() => {
-    (async () => {
-      if (!token) {
-        setLoading(false);
-        return;
-      }
-      try {
-        await refreshMe();
-      } catch {
-        logout();
-      } finally {
-        setLoading(false);
-      }
-    })();
-  }, [token, refreshMe, logout]);
-
-  const login = useCallback(
-    async (username: string, password: string) => {
-      const result = await api<{ access_token: string; user: User }>("/api/v1/auth/login", {
-        method: "POST",
-        body: JSON.stringify({ username, password }),
-      });
-      persist(result.access_token, result.user);
-    },
-    [persist],
-  );
+  const login = useCallback(async (username: string, password: string) => {
+    const result = await api<{ access_token: string; user: User }>("/api/v1/auth/login", {
+      method: "POST",
+      credentials: "include",
+      body: JSON.stringify({ username, password }),
+    });
+    setAccessToken(result.access_token);
+    setToken(result.access_token);
+    setUser(result.user);
+  }, []);
 
   const register = useCallback(async (username: string, email: string, password: string) => {
     await api("/api/v1/auth/register", {

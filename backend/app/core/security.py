@@ -1,6 +1,8 @@
 """Password hashing and JWT helpers (login later)."""
 from __future__ import annotations
 
+import hashlib
+import secrets
 from datetime import UTC
 from datetime import datetime
 from datetime import timedelta
@@ -54,3 +56,13 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
         )
     except JWTError:
         return None
+
+
+def generate_refresh_token() -> str:
+    """Return a cryptographically random URL-safe refresh token."""
+    return secrets.token_urlsafe(48)
+
+
+def hash_refresh_token(raw_token: str) -> str:
+    """Return the hex-encoded SHA-256 digest of a raw refresh token."""
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()

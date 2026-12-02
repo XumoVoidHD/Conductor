@@ -23,7 +23,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-conductor}
       POSTGRES_DB: ${POSTGRES_DB:-conductor}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - conductor-postgres:/var/lib/postgresql/data
     networks:
@@ -41,7 +41,7 @@ services:
     image: redis:7-alpine
     container_name: conductor-redis
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     networks:
       - conductor-net
     labels:
@@ -69,6 +69,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-conductor}
       POSTGRES_DB: ${POSTGRES_DB:-conductor}
       REDIS_URL: redis://redis:6379/0
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
     networks:
       - conductor-net
     labels:
@@ -111,6 +114,7 @@ services:
       CONDUCTOR_CONTROL_PORT_BASE: "9000"
       DOCKER_PUBLISH_CONTROL_PORT: "true"
       CONDUCTOR_NODES_DIR: /app/data/nodes
+      LOG_FORMAT: ${LOG_FORMAT:-text}
     volumes:
       - conductor-nodes:/app/data/nodes
       - /var/run/docker.sock:/var/run/docker.sock
@@ -131,7 +135,7 @@ services:
     image: conductor-frontend:latest
     container_name: conductor-frontend
     ports:
-      - "100.65.166.61:5500:5500"
+      - "127.0.0.1:5500:5500"
     networks:
       - conductor-net
     labels:

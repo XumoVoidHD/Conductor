@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { API_BASE, TOKEN_KEY } from "@/lib/api";
+import { API_BASE, getAccessToken } from "@/lib/api";
 import { wsBaseUrl } from "@/lib/utils";
 import {
   Dialog,
@@ -25,7 +25,7 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
   useEffect(() => {
     if (!open || !nodeId) return;
 
-    const token = localStorage.getItem(TOKEN_KEY);
+    const token = getAccessToken();
     if (!token) {
       setStatus("Not authenticated");
       return;

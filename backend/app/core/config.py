@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings
@@ -26,7 +27,11 @@ class Settings(BaseSettings):
     api_v1_prefix: str = "/api/v1"
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
     cors_origins: str = Field(
-        default="http://127.0.0.1:5500,http://localhost:5500,http://127.0.0.1:3000,http://localhost:3000",
+        default=(
+            "http://127.0.0.1:5500,http://localhost:5500,"
+            "http://127.0.0.1:3000,http://localhost:3000,"
+            "https://monolith.tail934291.ts.net:5500,https://monolith.tail934291.ts.net"
+        ),
         alias="CORS_ORIGINS",
     )
 
@@ -42,8 +47,21 @@ class Settings(BaseSettings):
     secret_key: str = Field(default="change-me-in-production", alias="SECRET_KEY")
     jwt_algorithm: str = Field(default="HS256", alias="JWT_ALGORITHM")
     access_token_expire_minutes: int = Field(
-        default=30,
+        default=15,
         alias="ACCESS_TOKEN_EXPIRE_MINUTES",
+    )
+    refresh_token_expire_days: int = Field(
+        default=14,
+        alias="REFRESH_TOKEN_EXPIRE_DAYS",
+    )
+    refresh_cookie_name: str = Field(
+        default="conductor_refresh",
+        alias="REFRESH_COOKIE_NAME",
+    )
+    cookie_secure: bool = Field(default=True, alias="COOKIE_SECURE")
+    cookie_samesite: Literal["lax", "strict", "none"] = Field(
+        default="lax",
+        alias="COOKIE_SAMESITE",
     )
 
     # Conductor control plane (Redis)

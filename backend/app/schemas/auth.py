@@ -43,5 +43,9 @@ class TokenResponse(BaseModel):
     user: UserResponse
 
 
+class LogoutResponse(BaseModel):
+    detail: str = "Logged out."
+
+
 class ErrorResponse(BaseModel):
     detail: str

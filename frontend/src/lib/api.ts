@@ -1,8 +1,67 @@
 export const API_BASE = import.meta.env.DEV
   ? ""
   : (import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000");
-export const TOKEN_KEY = "conductor_access_token";
-export const USER_KEY = "conductor_user";
+
+let accessToken: string | null = null;
+let authFailureHandler: (() => void) | null = null;
+let refreshInFlight: Promise<{ access_token: string; user: User } | null> | null = null;
+
+const AUTH_ENDPOINTS = new Set([
+  "/api/v1/auth/login",
+  "/api/v1/auth/register",
+  "/api/v1/auth/refresh",
+  "/api/v1/auth/logout",
+]);
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+export function setAccessToken(token: string | null): void {
+  accessToken = token;
+}
+
+export function clearAccessToken(): void {
+  accessToken = null;
+}
+
+export function setAuthFailureHandler(handler: (() => void) | null): void {
+  authFailureHandler = handler;
+}
+
+export async function refreshSession(): Promise<{ access_token: string; user: User } | null> {
+  if (refreshInFlight) {
+    return refreshInFlight;
+  }
+
+  refreshInFlight = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      if (!res.ok) {
+        clearAccessToken();
+        return null;
+      }
+      const data = (await res.json()) as { access_token?: string; user?: User };
+      if (!data?.access_token || !data?.user) {
+        clearAccessToken();
+        return null;
+      }
+      setAccessToken(data.access_token);
+      return { access_token: data.access_token, user: data.user };
+    } catch {
+      clearAccessToken();
+      return null;
+    } finally {
+      refreshInFlight = null;
+    }
+  })();
+
+  return refreshInFlight;
+}
 
 export interface User {
   id: string;
@@ -174,25 +233,40 @@ export class ApiError extends Error {
 
 export async function api<T>(
   path: string,
-  options: RequestInit & { token?: string | null } = {},
+  options: RequestInit & { token?: string | null; retryOnAuth?: boolean } = {},
 ): Promise<T> {
-  const { token, ...init } = options;
+  const { token, retryOnAuth, ...init } = options;
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(init.headers as Record<string, string>),
   };
-  const auth = token ?? localStorage.getItem(TOKEN_KEY);
+  const auth = token ?? getAccessToken();
   if (auth) headers.Authorization = `Bearer ${auth}`;
 
   let res: Response;
   try {
-    res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      credentials: "include",
+      headers,
+    });
   } catch {
     throw new ApiError(
       "Cannot reach the API. Start the backend (port 8000) or check VITE_API_BASE.",
       0,
     );
   }
+
+  const normalizedPath = path.split("?")[0];
+  if (res.status === 401 && retryOnAuth !== false && !AUTH_ENDPOINTS.has(normalizedPath)) {
+    const refreshed = await refreshSession();
+    if (refreshed) {
+      return api<T>(path, { ...options, token: refreshed.access_token, retryOnAuth: false });
+    }
+    clearAccessToken();
+    authFailureHandler?.();
+  }
+
   let body: unknown = {};
   try {
     body = await res.json();
