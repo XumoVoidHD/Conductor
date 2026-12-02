@@ -285,7 +285,8 @@ export interface BacktestCreateRequest {
 export interface BacktestListResponse {
   status?: string;
   message?: string;
-  jobs: BacktestJob[];
+  backtests: BacktestJob[];
+  items?: BacktestJob[];
   total: number;
   limit: number;
   offset: number;

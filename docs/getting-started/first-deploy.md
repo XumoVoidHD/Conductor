@@ -8,7 +8,7 @@ From a running stack ([Quickstart](quickstart.md)), deploy and run a strategy.
 
 1. Open http://127.0.0.1:5500 (or the port shown by `npm run dev` if developing locally)
 2. Register → Sign in
-3. (Optional) Use the header mode switcher — **Live** / **Paper** / **Backtest**. Today all modes behave the same; see [Trading modes](../guides/trading-modes.md).
+3. (Optional) Use the header mode switcher — **Live** / **Paper** / **Backtest**. Choose a compatible Broker Vault profile for Live/Paper; Backtest queues a job for future execution. See [Trading modes](../guides/trading-modes.md).
 4. Under **Strategies**, click **Deploy worker** on e.g. `running_ping`
 5. Wait until the node shows **Ready** / **Initializing** then Ready
 6. Click **Run**

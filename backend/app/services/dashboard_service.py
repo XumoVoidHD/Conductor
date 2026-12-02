@@ -474,17 +474,50 @@ class DashboardService:
                 return {"adapter": "bybit", "config": broker_config}, effective_mode
 
             if adapter == "interactive_brokers":
-                broker_config = {**meta, **decrypted_creds}
+                allowed_ib_creds = {
+                    k: decrypted_creds[k]
+                    for k in ("account_id", "ibg_host", "ibg_port", "ibg_client_id")
+                    if k in decrypted_creds
+                }
+                broker_config = {**meta, **allowed_ib_creds}
                 contracts = broker_config.get("load_contracts")
                 if not isinstance(contracts, list) or not contracts:
                     raise BadRequestError(
                         "Interactive Brokers profile requires non-empty 'load_contracts' in metadata.",
                     )
-                broker_config["environment"] = (
-                    "paper" if effective_mode == "paper" else profile_env
-                )
-                if effective_mode == "paper" and broker_config.get("ibg_port") is None:
-                    broker_config["ibg_port"] = 4002
+                ib_env = "paper" if effective_mode == "paper" else profile_env
+                raw_port = broker_config.get("ibg_port")
+                try:
+                    port_int = (
+                        int(raw_port)
+                        if raw_port is not None
+                        else (4002 if ib_env == "paper" else 4001)
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise BadRequestError(
+                        "Interactive Brokers profile has an invalid ibg_port.",
+                    ) from exc
+                account_upper = str(broker_config.get("account_id") or "").strip().upper()
+                if ib_env == "paper":
+                    if port_int in {4001, 7496}:
+                        raise BadRequestError(
+                            f"Refusing paper IBKR deploy with live port {port_int}.",
+                        )
+                    if not account_upper.startswith(("DU", "DF")):
+                        raise BadRequestError(
+                            "Refusing paper IBKR deploy without a paper account ID ('DU' or 'DF').",
+                        )
+                elif ib_env == "live":
+                    if port_int in {4002, 7497}:
+                        raise BadRequestError(
+                            f"Refusing live IBKR deploy with paper port {port_int}.",
+                        )
+                    if account_upper.startswith(("DU", "DF")):
+                        raise BadRequestError(
+                            "Refusing live IBKR deploy with a paper account ID ('DU' or 'DF').",
+                        )
+                broker_config["environment"] = ib_env
+                broker_config["ibg_port"] = port_int
                 if (
                     "instrument_id" not in strategy_config
                     and requires_market_data

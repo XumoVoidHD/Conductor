@@ -297,7 +297,7 @@ async function fetchAllBacktests(): Promise<{ jobs: BacktestJob[]; total: number
     const page = await api<BacktestListResponse>(
       `/api/v1/backtests?limit=${BACKTESTS_PAGE_SIZE}&offset=${offset}`,
     );
-    const items = page.jobs ?? [];
+    const items = page.backtests ?? page.items ?? [];
     all.push(...items);
     total = page.total ?? all.length;
     if (!page.has_more || items.length === 0) break;
@@ -395,31 +395,31 @@ export function DashboardPage() {
   }
 
   const statusQuery = useQuery({
-    queryKey: ["status"],
+    queryKey: ["status", user?.id],
     queryFn: () => api<{ redis_ok: boolean; user_id: string }>("/api/v1/status"),
     refetchInterval: 30_000,
   });
 
   const strategiesQuery = useQuery({
-    queryKey: ["strategies"],
+    queryKey: ["strategies", user?.id],
     queryFn: fetchAllStrategies,
     refetchInterval: 15_000,
   });
 
   const nodesQuery = useQuery({
-    queryKey: ["nodes"],
+    queryKey: ["nodes", user?.id],
     queryFn: fetchAllNodes,
     refetchInterval: 10_000,
   });
 
   const brokersQuery = useQuery({
-    queryKey: ["brokers"],
+    queryKey: ["brokers", user?.id],
     queryFn: fetchAllBrokers,
     refetchInterval: 30_000,
   });
 
   const backtestsQuery = useQuery({
-    queryKey: ["backtests"],
+    queryKey: ["backtests", user?.id],
     queryFn: fetchAllBacktests,
     refetchInterval: (query) => {
       const jobs = query.state.data?.jobs ?? [];
@@ -431,7 +431,7 @@ export function DashboardPage() {
   });
 
   const tradesQuery = useQuery({
-    queryKey: ["trades", tradesOffset, filterNode, filterBroker],
+    queryKey: ["trades", user?.id, tradesOffset, filterNode, filterBroker],
     queryFn: () => {
       const params = new URLSearchParams({
         limit: String(TRADES_PAGE_SIZE),
@@ -760,7 +760,7 @@ export function DashboardPage() {
   const strategyCount = strategies.length;
   const strategyModeDescription =
     mode === "backtest"
-      ? "Run historical backtests using the Backtest engine"
+      ? "Queue historical backtest jobs"
       : mode === "live"
         ? "Deploy a strategy to provision a live trading worker"
         : "Deploy a strategy to provision a paper trading worker";
@@ -901,7 +901,7 @@ export function DashboardPage() {
                           </Select>
                           {mode === "backtest" ? (
                             <p className="text-[11px] text-muted-foreground">
-                              Backtests run offline ({btSymbol.trim().toUpperCase() || "BTCUSDT"} · {btTimeframe}) — no live broker needed.
+                              Backtest jobs are queued ({btSymbol.trim().toUpperCase() || "BTCUSDT"} · {btTimeframe}) — no live broker needed.
                             </p>
                           ) : isPaperLiveMismatch ? (
                             <p className="text-[11px] text-amber-300">
@@ -1462,7 +1462,7 @@ export function DashboardPage() {
                   <CardTitle>Backtests</CardTitle>
                 </div>
                 <CardDescription>
-                  Launch historical strategy simulations and review completed performance metrics
+                  Queue historical strategy runs. Execution and performance results require a backtest worker.
                 </CardDescription>
               </div>
               <Button
@@ -1650,6 +1650,10 @@ export function DashboardPage() {
                                   </span>
                                 ))}
                               </div>
+                            ) : job.status.toLowerCase() === "queued" ? (
+                              <span className="text-xs text-muted-foreground">
+                                Queued — backtest execution is not yet available
+                              </span>
                             ) : (
                               <span className="text-muted-foreground">—</span>
                             )}

@@ -21,6 +21,17 @@ _COMPATIBLE_ENVIRONMENTS: dict[str, frozenset[str]] = {
     "interactive_brokers": frozenset({"paper", "live"}),
 }
 
+_ALLOWED_CREDENTIAL_KEYS: dict[str, frozenset[str]] = {
+    "bybit": frozenset({"api_key", "api_secret"}),
+    "interactive_brokers": frozenset(
+        {"account_id", "ibg_host", "ibg_port", "ibg_client_id"},
+    ),
+}
+
+_IBKR_LIVE_PORTS = frozenset({4001, 7496})
+_IBKR_PAPER_PORTS = frozenset({4002, 7497})
+_IBKR_PAPER_ACCOUNT_PREFIXES = ("DU", "DF")
+
 _ALLOWED_METADATA_KEYS: dict[str, frozenset[str]] = {
     "bybit": frozenset({"product_types", "instrument_ids", "load_all_instruments"}),
     "interactive_brokers": frozenset(
@@ -82,6 +93,14 @@ class BrokerProfileCreateRequest(BaseModel):
             )
 
         creds = dict(self.credentials)
+        allowed_creds = _ALLOWED_CREDENTIAL_KEYS[self.adapter]
+        unexpected_creds = sorted(set(creds) - allowed_creds)
+        if unexpected_creds:
+            raise ValueError(
+                f"Unexpected credential key(s) for adapter '{self.adapter}': "
+                f"{', '.join(unexpected_creds)}",
+            )
+
         if self.adapter == "bybit":
             creds["api_key"] = _require_non_empty_str(creds, "api_key", "bybit")
             creds["api_secret"] = _require_non_empty_str(creds, "api_secret", "bybit")
@@ -105,6 +124,28 @@ class BrokerProfileCreateRequest(BaseModel):
                 "interactive_brokers",
                 minimum=0,
             )
+            account_upper = creds["account_id"].upper()
+            port_val = creds["ibg_port"]
+            if self.environment == "paper":
+                if port_val in _IBKR_LIVE_PORTS:
+                    raise ValueError(
+                        f"IBKR paper profile cannot use live port {port_val} "
+                        "(use paper port such as 4002 or 7497).",
+                    )
+                if not account_upper.startswith(_IBKR_PAPER_ACCOUNT_PREFIXES):
+                    raise ValueError(
+                        "IBKR paper profile requires a paper account ID (prefix 'DU' or 'DF').",
+                    )
+            elif self.environment == "live":
+                if port_val in _IBKR_PAPER_PORTS:
+                    raise ValueError(
+                        f"IBKR live profile cannot use paper port {port_val} "
+                        "(use live port such as 4001 or 7496).",
+                    )
+                if account_upper.startswith(_IBKR_PAPER_ACCOUNT_PREFIXES):
+                    raise ValueError(
+                        "IBKR live profile cannot use a paper account ID (prefix 'DU' or 'DF').",
+                    )
 
         self.credentials = creds
 

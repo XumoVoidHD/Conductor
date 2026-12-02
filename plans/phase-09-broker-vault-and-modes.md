@@ -28,3 +28,19 @@ Replace the single shared `.env` Bybit API keys and hardcoded `"adapter": "bybit
 ## How to verify
 - Create two user accounts, add a different Broker Profile to each, verify User B gets `404`/`403` when attempting to deploy with User A's `broker_profile_id`, and verify `GET /api/v1/brokers` never returns plaintext secrets.
 - Deploy with `mode="paper"` and verify `bootstrap.json` receives the paper/testnet configuration.
+
+
+## Completion — 2026-12-02
+
+Implemented encrypted per-user broker profiles, masked CRUD responses, ownership
+checks, Live/Paper deploy routing, IBKR connection parameters and runtime guards,
+and the Backtest job API and dashboard list. Review findings are tracked in
+GitHub issues #7, #8, #9, and #10 and addressed by the Phase 9 follow-up commit.
+
+Backtest jobs persist as queued without fabricated results. Historical data loading
+and execution workers, and automatic IB Gateway sidecar lifecycle, remain follow-on
+work as allowed above. IBKR currently connects to an existing reachable gateway.
+
+Validation includes PostgreSQL integration coverage in `backend/tests/test_phase9.py`
+(using a temporary schema), vault masking and mode-safety regressions, direct
+trading adapter validation, and a production frontend build.

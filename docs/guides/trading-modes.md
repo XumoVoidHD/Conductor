@@ -1,59 +1,43 @@
 # Trading modes (Live / Paper / Backtest)
 
-The dashboard header includes an oval **mode switcher** with three options:
+The header mode switcher controls deployment requests. Select a compatible profile
+in **Broker Vault** before deploying a worker.
 
-| Mode | Target use | Backend today |
-|------|------------|---------------|
-| **Live** | Real broker connectivity (production or testnet keys from server config) | Default path — deploy/run uses live adapters |
-| **Paper** | Simulated fills without risking capital | **UI only** — planned: Nautilus **sandbox** / paper adapter profile on deploy |
-| **Backtest** | Historical replay and strategy validation | **UI only** — planned: backtest job or dedicated worker profile |
+| Mode | Broker routing | Current behavior |
+|------|----------------|------------------|
+| **Live** | Bybit mainnet or IBKR live account | Deploys a persistent trading node using the selected profile |
+| **Paper** | Bybit testnet/demo or IBKR paper account | Deploys a persistent node using the broker's test environment |
+| **Backtest** | No broker credentials required | Creates a persisted queued job; historical execution is not yet implemented |
 
----
+## Broker profiles
 
-## Current behavior
+Create profiles with `/api/v1/brokers` or the dashboard. Credentials are encrypted
+at rest with `BROKER_VAULT_KEY` and masked in API responses. Set a separate valid
+Fernet key in production and retain it across restarts to decrypt existing profiles.
+Profiles and backtest jobs are accessible only to their owner.
 
-- All three modes render the **same dashboard** (Strategies, Nodes, Trades, logs).
-- The selected mode is stored in the browser (`localStorage` key `conductor_trading_mode`) and restored on refresh.
-- **No API field** is sent yet — switching modes does not change deploy, broker config, or node runtime.
+Deploy requests to `/api/v1/dashboard/deploy` carry `mode` and `broker_profile_id`.
+The API rejects live profiles in Paper mode and paper/testnet profiles in Live mode.
+Legacy deployments without a profile use server Bybit credentials with the same
+mode compatibility checks.
 
-This is intentional scaffolding: the UI and `useTradingMode()` hook are in place before backend routing.
+IBKR profiles connect to an existing reachable TWS/Gateway using `account_id`,
+`ibg_host`, `ibg_port`, and `ibg_client_id`; instrument contracts belong in profile
+metadata. Paper profiles require a paper account prefix (`DU` or `DF`) and reject
+standard live ports (`4001`, `7496`). Live profiles reject paper accounts and paper
+ports (`4002`, `7497`). The API and trading adapter both enforce these checks.
+Automatic Gateway sidecar provisioning remains follow-on work.
 
----
+## Backtest jobs
 
-## Planned wiring
-
-### Paper (sandbox)
-
-1. Pass `trading_mode: "paper"` (or equivalent) on `POST /dashboard/deploy`.
-2. Conductor sets node env / bootstrap so the trading node uses Nautilus **sandbox** or a paper broker adapter.
-3. Optional: separate quota or labeling so paper nodes are visually distinct in the Nodes table.
-
-### Backtest
-
-1. `POST /dashboard/backtest` (or deploy with `mode=backtest`) enqueueing a bounded job.
-2. Results surface in a future **Backtest** panel (runs list, equity curve, fills).
-3. No long-lived `trading_nodes` row — or ephemeral rows that do not count toward live quota.
-
-### Live
-
-- Unchanged from today: Bybit testnet keys from server `.env`, durable node, TCP control + observe.
-
----
-
-## Frontend implementation
-
-| Piece | Location |
-|-------|----------|
-| Mode state + persistence | `frontend/src/lib/trading-mode-context.tsx` |
-| Oval switcher UI | `frontend/src/components/layout/trading-mode-switcher.tsx` |
-| Provider (dashboard only) | `frontend/src/App.tsx` → `TradingModeProvider` |
-
-When implementing backend support, read `mode` from `useTradingMode()` in deploy mutations and query keys (e.g. separate cache per mode once APIs diverge).
-
----
+The dashboard submits `/api/v1/backtests` with the strategy, symbol, timeframe,
+date range, initial balance, and configuration. Jobs persist as `queued` with no
+performance metrics or completion timestamp. The dashboard lists their status.
+A historical data source and execution worker are follow-on work; queued jobs do
+not currently execute, and the API does not synthesize results.
 
 ## See also
 
 - [Dashboard UI](dashboard.md)
 - [First deploy](../getting-started/first-deploy.md)
-- [Status & roadmap](../status-and-roadmap.md)
+- [Phase 9 implementation](../../plans/phase-09-broker-vault-and-modes.md)

@@ -120,14 +120,23 @@ def _is_secret_key(field_name: str) -> bool:
     return any(sub in lower for sub in _SECRET_SUBSTRINGS)
 
 
+def _mask_value(value: Any, *, force_mask: bool) -> Any:
+    """Recursively mask values when force_mask is active or any nested key is sensitive."""
+    if isinstance(value, dict):
+        return {
+            key: _mask_value(
+                val,
+                force_mask=force_mask or _is_secret_key(str(key)),
+            )
+            for key, val in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [_mask_value(item, force_mask=force_mask) for item in value]
+    return mask_secret(value) if force_mask else value
+
+
 def mask_credentials(creds: dict[str, Any]) -> dict[str, Any]:
-    """Return a copy of credentials with secret fields masked for API responses."""
-    masked: dict[str, Any] = {}
-    for key, value in (creds or {}).items():
-        if isinstance(value, dict):
-            masked[key] = mask_credentials(value)
-        elif _is_secret_key(str(key)):
-            masked[key] = mask_secret(value)
-        else:
-            masked[key] = value
-    return masked
+    """Return a copy of credentials with nested/list secret fields masked for API responses."""
+    if not isinstance(creds, dict):
+        return {}
+    return _mask_value(creds, force_mask=False)

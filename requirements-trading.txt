@@ -1,2 +1,2 @@
 redis>=5.0
-nautilus-trader
+nautilus-trader[ib]

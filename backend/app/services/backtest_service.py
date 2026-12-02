@@ -1,11 +1,7 @@
 """Business logic for per-user historical backtest jobs."""
 from __future__ import annotations
 
-import hashlib
-import re
 import uuid
-from datetime import datetime
-from datetime import timezone
 from typing import Any
 
 from sqlalchemy import or_
@@ -26,76 +22,6 @@ from app.schemas.backtest import BacktestCreateRequest
 from app.schemas.backtest import BacktestJobResponse
 
 logger = get_logger(__name__)
-
-_TIMEFRAME_PATTERN = re.compile(r"^(\d+)\s*([smhdw])$", re.IGNORECASE)
-_TIMEFRAME_UNIT_SECONDS = {
-    "s": 1,
-    "m": 60,
-    "h": 3600,
-    "d": 86400,
-    "w": 604800,
-}
-
-
-def _timeframe_seconds(timeframe: str) -> int:
-    match = _TIMEFRAME_PATTERN.match(timeframe.strip())
-    if not match:
-        return 3600
-    amount = max(1, int(match.group(1)))
-    unit = match.group(2).lower()
-    return amount * _TIMEFRAME_UNIT_SECONDS.get(unit, 3600)
-
-
-def _simulate_backtest_summary(
-    *,
-    strategy_slug: str,
-    symbol: str,
-    timeframe: str,
-    start_date: datetime,
-    end_date: datetime,
-    initial_balance: float,
-) -> dict[str, Any]:
-    """Compute a deterministic historical simulation summary for a backtest window."""
-    tf_sec = _timeframe_seconds(timeframe)
-    duration_sec = max(1.0, (end_date - start_date).total_seconds())
-    bars_processed = max(1, int(duration_sec // tf_sec))
-
-    seed_material = (
-        f"{strategy_slug}:{symbol}:{timeframe}:"
-        f"{start_date.isoformat()}:{end_date.isoformat()}:{initial_balance}"
-    )
-    digest = hashlib.sha256(seed_material.encode("utf-8")).digest()
-
-    # Deterministic bounded metrics derived from the digest.
-    raw_ret = int.from_bytes(digest[0:2], "big") / 65535.0
-    raw_win = int.from_bytes(digest[2:4], "big") / 65535.0
-    raw_dd = int.from_bytes(digest[4:6], "big") / 65535.0
-    raw_sharpe = int.from_bytes(digest[6:8], "big") / 65535.0
-    raw_trade_density = int.from_bytes(digest[8:10], "big") / 65535.0
-
-    total_return_pct = round(-4.0 + raw_ret * 22.0, 2)
-    final_balance = round(initial_balance * (1.0 + total_return_pct / 100.0), 2)
-    net_pnl = round(final_balance - initial_balance, 2)
-    total_trades = max(1, int(bars_processed * (0.04 + raw_trade_density * 0.16)))
-    win_rate = round(0.38 + raw_win * 0.28, 4)
-    max_drawdown_pct = round(1.2 + raw_dd * 10.5, 2)
-    sharpe_ratio = round(-0.2 + raw_sharpe * 2.4, 2)
-
-    return {
-        "engine": "simulated",
-        "symbol": symbol,
-        "timeframe": timeframe,
-        "bars_processed": bars_processed,
-        "initial_balance": round(float(initial_balance), 2),
-        "final_balance": final_balance,
-        "net_pnl": net_pnl,
-        "total_return_pct": total_return_pct,
-        "total_trades": total_trades,
-        "win_rate": win_rate,
-        "sharpe_ratio": sharpe_ratio,
-        "max_drawdown_pct": max_drawdown_pct,
-    }
-
 
 def _find_accessible_strategy(
     db: Session,
@@ -176,15 +102,6 @@ class BacktestService:
             if payload.config:
                 merged_config.update(payload.config)
 
-            summary = _simulate_backtest_summary(
-                strategy_slug=strategy.slug,
-                symbol=payload.symbol,
-                timeframe=payload.timeframe,
-                start_date=payload.start_date,
-                end_date=payload.end_date,
-                initial_balance=payload.initial_balance,
-            )
-            now = datetime.now(timezone.utc)
             row = BacktestRepository(db).create(
                 user_id=self._user_pk,
                 strategy_id=strategy.id,
@@ -196,9 +113,10 @@ class BacktestService:
                 end_date=payload.end_date,
                 initial_balance=payload.initial_balance,
                 config=merged_config,
-                status="completed",
-                result_summary=summary,
-                completed_at=now,
+                status="queued",
+                result_summary=None,
+                error_message=None,
+                completed_at=None,
             )
             return BacktestJobResponse.from_model(row)
 

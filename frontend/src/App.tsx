@@ -22,7 +22,7 @@ export function AppShell() {
 
   return user ? (
     <TradingModeProvider>
-      <DashboardPage />
+      <DashboardPage key={user.id} />
     </TradingModeProvider>
   ) : (
     <AuthPage />
