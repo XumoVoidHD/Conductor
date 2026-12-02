@@ -8,12 +8,16 @@ from trading_node.brokers.types import BrokerSetup
 
 DEFAULT_BROKER_ADAPTER = "bybit"
 
-SUPPORTED_BROKER_ADAPTERS = frozenset({"bybit", "interactive_brokers"})
+SUPPORTED_BROKER_ADAPTERS = frozenset({"binance", "bybit", "interactive_brokers"})
 
 BrokerBuilder = Callable[[dict[str, Any]], BrokerSetup]
 
 
 def _load_builder(adapter: str) -> BrokerBuilder:
+    if adapter == "binance":
+        from trading_node.brokers.binance import build_binance
+
+        return build_binance
     if adapter == "bybit":
         from trading_node.brokers.bybit import build_bybit
 
