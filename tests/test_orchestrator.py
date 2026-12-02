@@ -68,3 +68,38 @@ def test_handler_denies_other_owner_before_runtime_call():
             assert 'does not belong' in event.message
         start.assert_not_called()
         stop.assert_not_called()
+
+
+def test_restart_returns_initializing_without_blocking_wait_for_control():
+    from conductor_node.deploy import restart_trading_node
+
+    docker_node = RunningNode('fixture', 'alice', 'conductor-fixture', 9000, 'bybit', '/unused', 'docker', container_id='cid-1', deploy_status='STOPPED')
+    docker_node.is_alive = Mock(return_value=True)
+    registry = NodeRegistry()
+    registry.add(docker_node)
+    handler = CommandHandler(registry)
+
+    with (
+        patch('conductor_node.docker_runtime.container_exists', return_value=True),
+        patch('conductor_node.deploy.restart_trading_node_container') as restart_ctr,
+        patch('conductor_node.control_client.wait_for_control', side_effect=AssertionError('must not block on wait_for_control')) as wait_ctrl,
+        patch('conductor_node.handlers.is_control_ready', return_value=False),
+    ):
+        event = handler.handle(ConductorCommand('restart', user_id='alice', node_id='fixture'))
+        assert event.status == 'ok'
+        assert event.data['status'] == 'Initializing'
+        assert event.data['deploy_status'] == 'INITIALIZING'
+        assert event.data['ready'] is False
+        restart_ctr.assert_called_once_with('cid-1')
+        wait_ctrl.assert_not_called()
+
+    sub_node = RunningNode('sub-1', 'alice', '127.0.0.1', 9001, 'bybit', '/tmp/b.json', 'subprocess', process=Mock(poll=Mock(return_value=0)), deploy_status='STOPPED')
+    with (
+        patch('conductor_node.deploy.stop_trading_node') as stop_sub,
+        patch('conductor_node.deploy.subprocess.Popen', return_value=Mock(poll=Mock(return_value=None))) as popen_sub,
+        patch('conductor_node.control_client.wait_for_control', side_effect=AssertionError('must not block on wait_for_control')),
+    ):
+        restart_trading_node(sub_node)
+        stop_sub.assert_called_once_with(sub_node, graceful=True)
+        popen_sub.assert_called_once()
+        assert sub_node.deploy_status == 'INITIALIZING'

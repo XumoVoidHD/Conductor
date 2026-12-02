@@ -310,7 +310,7 @@ class CommandHandler:
             correlation_id=cmd.correlation_id,
             command=cmd.command,
             status="ok",
-            message="trading node restarted (strategy Ready — call run)",
+            message="trading node restarted — initializing until control is ready",
             user_id=node.user_id,
             node_id=node.node_id,
             data=self._node_data(node),

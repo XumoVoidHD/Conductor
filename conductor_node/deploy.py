@@ -293,7 +293,7 @@ def stop_trading_node(node: RunningNode, *, graceful: bool = True) -> None:
     node.deploy_status = "STOPPED"
 
 
-def start_trading_node(node: RunningNode) -> None:
+def start_trading_node(node: RunningNode, *, wait: bool = True) -> None:
     """Start a previously stopped node (same slot)."""
     if node.is_alive():
         node.deploy_status = "DEPLOYED"
@@ -307,10 +307,13 @@ def start_trading_node(node: RunningNode) -> None:
                 f"container {node.container_id or node.node_id} not found — redeploy the node",
             )
         start_trading_node_container(node.container_id)
-        from conductor_node.control_client import wait_for_control
+        if wait:
+            from conductor_node.control_client import wait_for_control
 
-        wait_for_control(node.control_host, node.control_port)
-        node.deploy_status = "DEPLOYED"
+            wait_for_control(node.control_host, node.control_port)
+            node.deploy_status = "DEPLOYED"
+        else:
+            node.deploy_status = "INITIALIZING"
         return
 
     env = os.environ.copy()
@@ -321,14 +324,17 @@ def start_trading_node(node: RunningNode) -> None:
         cwd=str(REPO_ROOT),
         env=env,
     )
-    from conductor_node.control_client import wait_for_control
+    if wait:
+        from conductor_node.control_client import wait_for_control
 
-    wait_for_control(node.control_host, node.control_port)
-    node.deploy_status = "DEPLOYED"
+        wait_for_control(node.control_host, node.control_port)
+        node.deploy_status = "DEPLOYED"
+    else:
+        node.deploy_status = "INITIALIZING"
 
 
 def restart_trading_node(node: RunningNode) -> None:
-    """Restart the container/process; strategy comes back STOPPED."""
+    """Restart the container/process; strategy comes back STOPPED (Initializing until control is ready)."""
     if node.runtime == "docker":
         from conductor_node.docker_runtime import container_exists
 
@@ -337,14 +343,11 @@ def restart_trading_node(node: RunningNode) -> None:
                 f"container {node.container_id or node.node_id} not found — redeploy the node",
             )
         restart_trading_node_container(node.container_id)
-        from conductor_node.control_client import wait_for_control
-
-        wait_for_control(node.control_host, node.control_port)
-        node.deploy_status = "DEPLOYED"
+        node.deploy_status = "INITIALIZING"
         return
 
     stop_trading_node(node, graceful=True)
-    start_trading_node(node)
+    start_trading_node(node, wait=False)
 
 
 def delete_trading_node(node: RunningNode, *, graceful: bool = True) -> None:
