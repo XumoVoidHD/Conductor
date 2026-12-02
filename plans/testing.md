@@ -1,11 +1,11 @@
-# Strategy & Binance End-to-End Test Plan
+# Strategy & Bybit End-to-End Test Plan
 
 ## Goal
 
-Validate that Conductor works end-to-end across all existing strategies — starting with **`running_ping`** and **`hello_bars`**, then **`ema_cross`** and **`rsi_cross`** — running against **Binance** (in Paper / Testnet / Demo mode).
+Validate that Conductor works end-to-end across all existing strategies — starting with **`running_ping`** and **`hello_bars`**, then **`ema_cross`** and **`rsi_cross`** — running against **Bybit** (in Paper / Testnet / Demo mode).
 
 **Scope note:** The goal is **not** to evaluate trading alpha or profitability. Every test checks **basic functional correctness**:
-- Does the strategy boot and connect to Binance cleanly?
+- Does the strategy boot and connect to Bybit cleanly?
 - Is it receiving live bars and (where applicable) historical warmup bars?
 - Are indicators initializing and updating as expected?
 - Do basic order entry, fill reporting, position tracking, and exit/close mechanics work?
@@ -15,22 +15,26 @@ Validate that Conductor works end-to-end across all existing strategies — star
 
 ## Current Codebase Notes & Setup Facts
 
-### 1. Binance Adapter Support
+### 1. Bybit Adapter & Credentials Setup
 
-Conductor supports `binance` across all layers (`trading_node/brokers/binance.py`, `conductor_node/schemas.py`, `backend/app/schemas/broker.py`, `backend/app/services/dashboard_service.py`, `frontend/src/lib/api.ts`, and `frontend/src/pages/DashboardPage.tsx`), wrapping `nautilus_trader.adapters.binance` (`BinanceDataClientConfig`, `BinanceExecClientConfig`, `BinanceLiveDataClientFactory`, `BinanceLiveExecClientFactory`, `BinanceAccountType`, `BinanceEnvironment`).
+Conductor supports `bybit` end-to-end (`trading_node/brokers/bybit.py`, `conductor_node/schemas.py`, `backend/app/schemas/broker.py`, `backend/app/services/dashboard_service.py`, `frontend/src/lib/api.ts`, and `frontend/src/pages/DashboardPage.tsx`), wrapping `nautilus_trader.adapters.bybit` (`BybitDataClientConfig`, `BybitExecClientConfig`, `BybitLiveDataClientFactory`, `BybitLiveExecClientFactory`, `BybitEnvironment`, `BybitProductType`).
 
-### 2. Gap: Market-Data Strategies Must Be Deployed via API (`POST /api/v1/nodes`) with `config` Overrides
+There are two ways to supply Bybit credentials when deploying in `mode: "paper"`:
+1. **Server `.env` default (quickest):** Leave `broker_profile_id` unset (`Server default (.env)` in the UI). `DashboardService._resolve_deploy_broker_and_mode` injects `BYBIT_TESTNET_API_KEY` / `BYBIT_TESTNET_API_SECRET` (when `BYBIT_ENVIRONMENT=testnet`), `BYBIT_PRODUCT_TYPE` (default `linear`), and `BYBIT_INSTRUMENT_ID` (default `BTCUSDT-LINEAR.BYBIT`).
+2. **Per-user Broker Vault profile:** Save a Bybit `testnet` or `demo` profile via `POST /api/v1/brokers` (or the UI **Broker vault**) and select it at deploy time.
 
-- `backend/app/catalog/strategies.py` seeds `hello_bars` and `ema_cross` with **Bybit** defaults (`BTCUSDT-LINEAR.BYBIT` and `BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL`).
+### 2. Strategy Defaults & UI vs. API Config Overrides
+
+- `backend/app/catalog/strategies.py` already seeds `hello_bars` and `ema_cross` with Bybit Linear defaults (`BTCUSDT-LINEAR.BYBIT`, `BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL`, `trade_size: "0.001"`).
+  - As a result, **`running_ping`**, **`hello_bars`**, and **`ema_cross`** can all be deployed directly from the **Dashboard UI** using their default settings!
+  - Use `POST /api/v1/nodes` (`curl` or Bruno) when you want faster test parameters (e.g. `buy_after_bars: 1`, `sell_after_bars: 3`, or shorter EMA periods) or to test Spot (`BTCUSDT-SPOT.BYBIT`).
 - `strategies/rsi_cross.py` is **not** in `GLOBAL_STRATEGY_SEEDS` and defines no defaults for `instrument_id`, `bar_type`, or `trade_size`.
-- `frontend/src/pages/DashboardPage.tsx` currently calls `POST /api/v1/nodes` with `{ strategy_id, mode, broker_profile_id }` and **no per-deploy `config` override form** (tracked in `plans/plan-01-settings-and-deploy-flow.md`).
-
-**Testing implication:** `running_ping` can be deployed from either the UI or API, while **`hello_bars`**, **`ema_cross`**, and **`rsi_cross`** must be deployed via `POST /api/v1/nodes` (`curl` or Bruno) with explicit Binance `config` overrides so they do not attempt to subscribe to `BTCUSDT-LINEAR.BYBIT`.
+- `frontend/src/pages/DashboardPage.tsx` currently calls `POST /api/v1/nodes` with `{ strategy_id, mode, broker_profile_id }` and **no per-deploy `config` override form** (tracked in `plans/plan-01-settings-and-deploy-flow.md`). Therefore, **`rsi_cross`** must be registered first and deployed via `POST /api/v1/nodes` with explicit `config` (`instrument_id`, `bar_type`, `trade_size`).
 
 ### 3. Expected Lifecycle Behavior
 
 - **Nodes deploy in `Ready` (`STOPPED`) state:** Newly deployed containers initialize Nautilus and wait on the TCP control socket; you must call `POST /api/v1/nodes/{node_id}/run` (or click **Run** in the UI) to call `strategy.on_start()`.
-- **Backtest mode is queued-only:** `POST /api/v1/backtests` creates a persisted `queued` record with no execution worker yet (`docs/guides/trading-modes.md`). Use `mode: "paper"` (Binance Testnet/Demo) to verify strategy execution.
+- **Backtest mode is queued-only:** `POST /api/v1/backtests` creates a persisted `queued` record with no execution worker yet (`docs/guides/trading-modes.md`). Use `mode: "paper"` (Bybit Testnet/Demo) to verify strategy execution.
 - **Quota is 2 nodes per user by default:** `users.trading_nodes = 2`. Stopping a node keeps its quota slot occupied; `DELETE /api/v1/nodes/{node_id}` is required to free a slot between tests.
 
 ---
@@ -39,40 +43,38 @@ Conductor supports `binance` across all layers (`trading_node/brokers/binance.py
 
 | Order | Slug | Source | Seeded Globally | Market Data | Orders / Behavior | Primary Verification Target |
 |---|---|---|---|---|---|---|
-| **1A** | `running_ping` | `strategies/running_ping.py` | Yes | No | Prints `"running"` every `10s` in a daemon thread; no orders | Control plane, Binance client boot, WebSocket logs, TCP lifecycle, quota |
+| **1A** | `running_ping` | `strategies/running_ping.py` | Yes | No | Prints `"running"` every `10s` in a daemon thread; no orders | Control plane, Bybit client boot, WebSocket logs, TCP lifecycle, quota |
 | **1B** | `hello_bars` | `strategies/hello_bars.py` | Yes | Yes (1m bars) | Subscribes to bars; market BUY at `buy_after_bars` (3); `close_all_positions` at `sell_after_bars` (8) | Live bar ingestion, order submit, fill & position observe (`Trades` / `snapshot`), close round-trip |
 | **2A** | `ema_cross` | `strategies/ema_cross.py` | Yes | Yes (1d history + 1m bars) | `request_bars` warmup + `ExponentialMovingAverage` (10/20); long-only cross + `close_positions_on_stop` | Historical kline backfill, `snapshot.indicators`, signal entries/exits, stop-close behavior |
 | **2B** | `rsi_cross` | `strategies/rsi_cross.py` | **No** (register first) | Yes (1d history + 1m bars) | `request_bars` warmup + `RelativeStrengthIndex` (7/14); long-only cross + `close_positions_on_stop` | Vault registration (`POST /api/v1/strategies`), access sharing, required-field validation, RSI execution |
 
 ---
 
-## Binance Environment & Instrument Reference
+## Bybit Environment & Instrument Reference
 
-In `nautilus_trader` (`1.231.0`), `BinanceEnvironment` supports `TESTNET`, `DEMO`, and `LIVE`, and `BinanceAccountType` supports `SPOT`, `MARGIN`, `ISOLATED_MARGIN`, `USDT_FUTURES`, and `COIN_FUTURES`.
+In `trading_node/brokers/bybit.py`, `environment` maps `testnet`/`paper` → `BybitEnvironment.TESTNET`, `demo` → `BybitEnvironment.DEMO`, and `mainnet` → `BybitEnvironment.MAINNET`. Supported `product_types` are `linear`, `spot`, `inverse`, and `option`.
 
-> **Safety rule:** Run **Phases 1–3 strictly in `mode: "paper"`** using Binance **Testnet / Demo** API keys (never Mainnet keys) until every check passes cleanly.
+> **Safety rule:** Run **Phases 1–3 strictly in `mode: "paper"`** using Bybit **Testnet / Demo** API keys (never Mainnet keys) until every check passes cleanly.
 
-Verified Nautilus instrument ID and bar type formats (from `nautilus_trader.adapters.binance.common.symbol.BinanceSymbol.parse_as_nautilus`):
-
-| Binance Account Type | Nautilus `instrument_id` | Nautilus 1m `bar_type` | Notes |
+| Bybit Product Type | Nautilus `instrument_id` | Nautilus 1m `bar_type` | Notes |
 |---|---|---|---|
-| `SPOT` | `BTCUSDT.BINANCE` | `BTCUSDT.BINANCE-1-MINUTE-LAST-EXTERNAL` | Testnet REST: `https://testnet.binance.vision`; Demo REST: `https://demo-api.binance.com` |
-| `USDT_FUTURES` | `BTCUSDT-PERP.BINANCE` | `BTCUSDT-PERP.BINANCE-1-MINUTE-LAST-EXTERNAL` | Testnet/Demo REST: `https://demo-fapi.binance.com` |
+| `linear` (default) | `BTCUSDT-LINEAR.BYBIT` | `BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL` | Default in `.env` and `GLOBAL_STRATEGY_SEEDS` |
+| `spot` | `BTCUSDT-SPOT.BYBIT` | `BTCUSDT-SPOT.BYBIT-1-MINUTE-LAST-EXTERNAL` | `bybit.py` enables `use_spot_position_reports=True` by default for spot-only profiles |
 
-### Binance-Specific Pitfalls to Watch During Testing
+### Bybit-Specific Pitfalls to Watch During Testing
 
-1. **Lot size & minimum notional:** Set `trade_size` explicitly (e.g. `"0.001"` or `"0.002"` BTC, whatever satisfies the testnet symbol's `MIN_NOTIONAL` and `LOT_SIZE` filters). Note that `HelloBarsConfig` in Python has a fallback default `Decimal("100_000")` if `default_config` is bypassed.
-2. **Spot vs. Futures position tracking (`HelloBars`, `EmaCross`, `RsiCross`):** All three strategies check `self.portfolio.is_flat(self.config.instrument_id)` and exit via `self.close_all_positions(self.config.instrument_id)`. Verify this explicitly on both `USDT_FUTURES` and `SPOT` (if testing Spot), because cash-account Spot fills vs. netted Futures positions can behave differently for `is_flat` and `close_all_positions`.
-3. **API key permissions & IP rules:** Ensure testnet/demo API keys allow Spot/Futures trading as applicable, use HMAC or Ed25519 keys (Nautilus `BinanceLiveExecClientFactory` rejects `RSA` keys), and are reachable from the Docker host network.
+1. **Testnet balance & minimum order size:** Ensure your Bybit Testnet/Demo account holds enough USDT (for `linear` / `spot`) to satisfy Bybit's minimum order quantity/notional (`0.001` BTC on `BTCUSDT-LINEAR.BYBIT`). Note that `HelloBarsConfig` in Python has a fallback default `Decimal("100_000")` if `default_config` is bypassed.
+2. **Testnet vs. Demo endpoints:** Ensure your API key matches the configured environment (`testnet` vs `demo` — Bybit Testnet and Bybit Demo Trading use separate API keys).
+3. **Spot vs. Linear position tracking (`HelloBars`, `EmaCross`, `RsiCross`):** Test **`linear`** first (`BTCUSDT-LINEAR.BYBIT`), as perpetual positions track cleanly with `self.portfolio.is_flat(...)` and `self.close_all_positions(...)`. If also testing `spot`, verify `use_spot_position_reports` behavior explicitly.
 4. **Compose HTTP/API entrypoint:** `conductor-core/docker-compose.yml` exposes `frontend` on `http://127.0.0.1:5500`, and `frontend/nginx.conf` proxies `/api/` (HTTP + WebSocket) to `backend:8000`. Use `http://127.0.0.1:5500` when hitting the Docker Compose stack, or `http://127.0.0.1:8000` when running `uvicorn` directly on the host.
 
 ---
 
 ## Phased Test Plan
 
-### Phase 0 — Baseline & Binance Wiring Gate
+### Phase 0 — Baseline & Stack Health Checks
 
-#### 0.1 Automated Baseline (Runnable Before Any Binance Changes)
+#### 0.1 Automated Baseline
 
 Run the existing automated suites documented in `docs/phase-11-testing.md`:
 
@@ -83,50 +85,43 @@ Run the existing automated suites documented in `docs/phase-11-testing.md`:
 
 **Expected:** All suites pass with zero failures or skipped assertions.
 
-#### 0.2 Live Compose Stack Health (Runnable Today)
+#### 0.2 Live Compose Stack Health
 
 1. Verify containers are healthy: `docker compose -f conductor-core/docker-compose.yml ps` (`postgres`, `redis`, `backend`, `conductor`, `frontend`).
 2. `GET /api/v1/health/ready` → `200` with `{"status": "ok", "checks": {"postgres": "ok", "redis": "ok"}}`.
 3. Register & log in a test account (`POST /api/v1/auth/register`, `POST /api/v1/auth/login`) and verify `GET /api/v1/status` returns `{"redis_ok": true, "user_id": "<username>"}`.
 4. `GET /api/v1/strategies` returns `running_ping`, `hello_bars`, `ema_cross` (and does **not** yet include `rsi_cross`).
 
-#### 0.3 Binance Adapter Prerequisite Verification
+#### 0.3 Bybit Credentials & Mode-Guard Check
 
-Once the Binance adapter is implemented in `trading_node/brokers/binance.py` and allowed in `conductor_node`, `backend`, and `frontend`:
-
-1. Add unit tests mirroring `trading_node/tests/test_interactive_brokers.py` for `build_binance(...)` covering:
-   - Missing `api_key` / `api_secret` validation
-   - Environment mapping (`testnet`, `demo`, `paper`, `mainnet`/`live`)
-   - Account type mapping (`spot`, `usdt_futures`, `coin_futures`, `margin`)
-   - Instrument loading (`instrument_ids` vs `load_all_instruments`)
-   - Mode-safety guards (blocking `mainnet`/`live` profiles in `mode="paper"` and blocking `testnet`/`demo`/`paper` profiles in `mode="live"`)
-2. Rebuild all four images (`trading-node`, `conductor`, `backend`, `frontend`) and recreate the stack.
+1. Confirm either server `.env` has valid `BYBIT_TESTNET_API_KEY` / `BYBIT_TESTNET_API_SECRET` (with `BYBIT_ENVIRONMENT=testnet`) or you have a valid Bybit Testnet/Demo key pair ready for **Broker Vault**.
+2. Verify `build_bybit(...)` in `trading_node/brokers/bybit.py` builds a `TradingNode` cleanly and `DashboardService` enforces mode compatibility (blocking `mainnet` profiles in `mode="paper"` and blocking `testnet`/`paper`/`demo` profiles in `mode="live"`).
 
 ---
 
-### Phase 1A — Initial Smoke Test: `running_ping` on Binance
+### Phase 1A — Initial Smoke Test: `running_ping` on Bybit
 
-**Objective:** Prove that a Binance-backed `TradingNode` boots, connects to Binance, runs `RunningPing`, streams logs, and supports every control/observe command without placing any trades.
+**Objective:** Prove that a Bybit-backed `TradingNode` boots, connects to Bybit, runs `RunningPing`, streams logs, and supports every control/observe command without placing any trades.
 
 #### Test 1A.1 — Broker Vault Setup & Secret Safety
 
-1. Create a Binance Paper/Testnet profile via UI (**Broker vault**) or `POST /api/v1/brokers`:
-   - `adapter: "binance"`, `environment: "testnet"` (or `"demo"`), valid Testnet/Demo `api_key` and `api_secret`, metadata targeting your test account type and instrument (e.g. `BTCUSDT.BINANCE` or `BTCUSDT-PERP.BINANCE`).
+1. Create a Bybit Testnet (or Demo) profile via UI (**Broker vault**) or `POST /api/v1/brokers`:
+   - `adapter: "bybit"`, `environment: "testnet"` (or `"demo"`), valid Testnet/Demo `api_key` and `api_secret`, `metadata: {"product_types": ["linear"], "instrument_ids": ["BTCUSDT-LINEAR.BYBIT"]}` *(or test `.env` default directly)*.
 2. Inspect `POST /api/v1/brokers` and `GET /api/v1/brokers`:
    - **Expected:** `201 Created` / `200 OK`; `masked_credentials` shows only `****<last4>`; plaintext keys are never returned.
 3. Negative mode-safety check:
-   - Create a dummy `"mainnet"` Binance profile and attempt `POST /api/v1/nodes` with `strategy_id: "running_ping"`, `mode: "paper"`, and that mainnet `broker_profile_id`.
+   - Create a dummy `"mainnet"` Bybit profile and attempt `POST /api/v1/nodes` with `strategy_id: "running_ping"`, `mode: "paper"`, and that mainnet `broker_profile_id`.
    - **Expected:** `400 Bad Request` rejecting mainnet profile in paper mode; no container spawned. Delete the dummy mainnet profile afterward.
 
 #### Test 1A.2 — Deploy & Start `running_ping`
 
-1. Deploy `running_ping` in `mode: "paper"` with the Binance Testnet profile (UI **Deploy paper worker** or `POST /api/v1/nodes`).
+1. Deploy `running_ping` in `mode: "paper"` using your Bybit Testnet profile (or `Server default (.env)` via UI **Deploy paper worker** / `POST /api/v1/nodes`).
    - **Expected:** `201 Created` with `node_id` (e.g. `tn-xxxxxxxx`).
 2. Poll `GET /api/v1/nodes/{node_id}` (or watch UI **Trading nodes**):
-   - **Expected:** Transitions `Initializing` → `Ready` (`strategy: "stopped"`, `trading_mode: "paper"`, `broker_adapter: "binance"`).
+   - **Expected:** Transitions `Initializing` → `Ready` (`strategy: "stopped"`, `trading_mode: "paper"`, `broker_adapter: "bybit"`).
    - **Expected:** `docker ps --filter label=conductor.role=trading-node` shows `conductor-<node_id>` running on `conductor-net`.
 3. Verify `GET /api/v1/nodes/{node_id}/snapshot` before running:
-   - **Expected:** `reachable: true`, `snapshot.health.node_running: true`, `snapshot.health.data_engine_running: true`, `snapshot.health.exec_engine_running: true`, `snapshot.health.risk_engine_running: true`, `snapshot.strategy.state: "stopped"`, and `snapshot.balances` populated from Binance Testnet (proving authenticated Binance connection!).
+   - **Expected:** `reachable: true`, `snapshot.health.node_running: true`, `snapshot.health.data_engine_running: true`, `snapshot.health.exec_engine_running: true`, `snapshot.health.risk_engine_running: true`, `snapshot.strategy.state: "stopped"`, and `snapshot.balances` populated from Bybit Testnet (proving authenticated Bybit connection!).
 4. Start the strategy via UI **Run** or `POST /api/v1/nodes/{node_id}/run`:
    - **Expected:** `200 OK`, status becomes `Running`.
 
@@ -150,48 +145,46 @@ Once the Binance adapter is implemented in `trading_node/brokers/binance.py` and
 
 ---
 
-### Phase 1B — Initial Trading Execution Test: `hello_bars` on Binance
+### Phase 1B — Initial Trading Execution Test: `hello_bars` on Bybit
 
-**Objective:** Verify real-time Binance bar delivery, strategy order generation, order fills, position opening/closing, and Conductor observe accuracy (`Trades`, `Traders`, `Snapshot`).
+**Objective:** Verify real-time Bybit bar delivery, strategy order generation, order fills, position opening/closing, and Conductor observe accuracy (`Trades`, `Traders`, `Snapshot`).
 
 #### Test 1B.1 — Fast Round-Trip (`buy_after_bars: 1`, `sell_after_bars: 3`)
 
-1. Deploy `hello_bars` via `POST /api/v1/nodes` in `mode: "paper"` with your Binance Testnet/Demo `broker_profile_id` and explicit `config` overrides:
-   - For **USDT-M Futures** (recommended first if testing `close_all_positions` / netted position lifecycle):
-     ```json
-     {
-       "strategy_id": "hello_bars",
-       "mode": "paper",
-       "broker_profile_id": "<binance-profile-uuid>",
-       "config": {
-         "instrument_id": "BTCUSDT-PERP.BINANCE",
-         "bar_type": "BTCUSDT-PERP.BINANCE-1-MINUTE-LAST-EXTERNAL",
-         "trade_size": "0.002",
-         "buy_after_bars": 1,
-         "sell_after_bars": 3
-       }
+1. Deploy `hello_bars` via `POST /api/v1/nodes` in `mode: "paper"` (omit `broker_profile_id` for `.env` default or pass your Bybit Testnet `broker_profile_id`) with fast bar counts:
+   ```json
+   {
+     "strategy_id": "hello_bars",
+     "mode": "paper",
+     "config": {
+       "instrument_id": "BTCUSDT-LINEAR.BYBIT",
+       "bar_type": "BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL",
+       "trade_size": "0.001",
+       "buy_after_bars": 1,
+       "sell_after_bars": 3
      }
-     ```
-   - *(Repeat as Test 1B.2 for **Spot** using `BTCUSDT.BINANCE` and `BTCUSDT.BINANCE-1-MINUTE-LAST-EXTERNAL` if Spot support is also in scope; confirm specifically whether Spot `portfolio.is_flat` and `close_all_positions` trigger and settle as expected.)*
+   }
+   ```
+   *(Optionally repeat as Test 1B.2 for Spot using `BTCUSDT-SPOT.BYBIT` and `BTCUSDT-SPOT.BYBIT-1-MINUTE-LAST-EXTERNAL` with a Spot Bybit profile to verify `use_spot_position_reports`.)*
 2. Wait for `Ready`, then call `POST /api/v1/nodes/{node_id}/run`.
 3. Verify startup in logs and snapshot:
-   - **Expected:** Logs contain `HelloBars started on ...` (must **not** log `Instrument not in cache`).
-   - **Expected:** `GET /api/v1/nodes/{node_id}/snapshot` lists the Binance `bar_type` under `market_data_subscriptions.bars` and the instrument under `instruments`.
+   - **Expected:** Logs contain `HelloBars started on BTCUSDT-LINEAR.BYBIT` (must **not** log `Instrument not in cache`).
+   - **Expected:** `GET /api/v1/nodes/{node_id}/snapshot` lists `BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL` under `market_data_subscriptions.bars` and `BTCUSDT-LINEAR.BYBIT` under `instruments`.
 4. Wait ~1 minute (Bar #1 close):
-   - **Expected:** Logs show `Bar #1 close=<price>` and `Submitted BUY <qty>`.
+   - **Expected:** Logs show `Bar #1 close=<price>` and `Submitted BUY 0.001`.
    - **Expected:** `GET /api/v1/nodes/{node_id}/snapshot` shows `fills_total >= 1`, `positions.open_count == 1`, `orders.closed_count >= 1`.
    - **Expected:** `GET /api/v1/traders` shows `positions_open: 1`, `reachable: true`.
    - **Expected:** `GET /api/v1/trades` and UI **Trades** panel show the open position and buy fill under `positions` and `fills`.
-   - **Expected:** Binance Testnet/Demo account reflects the matching filled BUY order / open position.
+   - **Expected:** Bybit Testnet/Demo account reflects the matching filled BUY order / open position.
 5. Wait ~2 more minutes (Bar #2 and Bar #3 close):
    - **Expected:** Logs show `Bar #2 close=...`, `Bar #3 close=...`, and `Requested close all positions`.
-   - **Expected:** Closing SELL market order executes on Binance; `snapshot.positions.open_count == 0`, `snapshot.positions.closed_count >= 1`, and `fills_total >= 2`.
-   - **Expected:** Binance Testnet/Demo position returns to flat (`0`).
+   - **Expected:** Closing SELL market order executes on Bybit; `snapshot.positions.open_count == 0`, `snapshot.positions.closed_count >= 1`, and `fills_total >= 2`.
+   - **Expected:** Bybit Testnet/Demo position returns to flat (`0`).
 6. Halt (`POST /api/v1/nodes/{node_id}/halt`) and delete (`DELETE /api/v1/nodes/{node_id}`).
 
-#### Test 1B.3 — Default Config Round-Trip (`buy_after_bars: 3`, `sell_after_bars: 8`)
+#### Test 1B.3 — UI Default Config Round-Trip (`buy_after_bars: 3`, `sell_after_bars: 8`)
 
-Repeat Test 1B.1 omitting `buy_after_bars` and `sell_after_bars` (still overriding `instrument_id`, `bar_type`, `trade_size` for Binance) to verify default `HelloBarsConfig` timing (~8–9 minutes total):
+Deploy `hello_bars` directly from the **Dashboard UI** (**Deploy paper worker** → **Run**) using seeded `default_config` (`BTCUSDT-LINEAR.BYBIT`, `trade_size: "0.001"`, `buy_after_bars: 3`, `sell_after_bars: 8`, ~8–9 minutes total):
 - Bars 1–2: log closes only, flat (`positions.open_count == 0`).
 - Bar 3: BUY submitted and filled.
 - Bars 4–7: position held open across multiple bar ticks.
@@ -200,22 +193,21 @@ Repeat Test 1B.1 omitting `buy_after_bars` and `sell_after_bars` (still overridi
 
 ---
 
-### Phase 2A — Indicator & Historical Warmup Test: `ema_cross` on Binance
+### Phase 2A — Indicator & Historical Warmup Test: `ema_cross` on Bybit
 
-**Objective:** Verify historical bar backfill (`self.request_bars` over Binance REST), Nautilus indicator initialization, indicator snapshots, crossover orders, and `close_positions_on_stop`.
+**Objective:** Verify historical bar backfill (`self.request_bars` over Bybit REST), Nautilus indicator initialization, indicator snapshots, crossover orders, and `close_positions_on_stop`.
 
 #### Test 2A.1 — Historical Warmup + Fast Crossover (`request_historical_bars: true`)
 
-1. Deploy `ema_cross` via `POST /api/v1/nodes` (`mode: "paper"`, Binance `broker_profile_id`) with fast test periods:
+1. Deploy `ema_cross` via `POST /api/v1/nodes` (`mode: "paper"`) with fast test periods (or deploy directly from UI with default `10`/`20`):
    ```json
    {
      "strategy_id": "ema_cross",
      "mode": "paper",
-     "broker_profile_id": "<binance-profile-uuid>",
      "config": {
-       "instrument_id": "BTCUSDT-PERP.BINANCE",
-       "bar_type": "BTCUSDT-PERP.BINANCE-1-MINUTE-LAST-EXTERNAL",
-       "trade_size": "0.002",
+       "instrument_id": "BTCUSDT-LINEAR.BYBIT",
+       "bar_type": "BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL",
+       "trade_size": "0.001",
        "fast_ema_period": 3,
        "slow_ema_period": 6,
        "request_historical_bars": true,
@@ -225,7 +217,7 @@ Repeat Test 1B.1 omitting `buy_after_bars` and `sell_after_bars` (still overridi
    ```
 2. Call `POST /api/v1/nodes/{node_id}/run`.
 3. Check logs and `GET /api/v1/nodes/{node_id}/snapshot` within the first 1–2 minutes:
-   - **Expected:** Historical 1-day bar request succeeds without Binance API errors.
+   - **Expected:** Historical 1-day bar request succeeds without Bybit API errors.
    - **Expected:** `snapshot.indicators` shows both `ExponentialMovingAverage` indicators with `initialized: true` and numeric `value`.
    - **Expected:** On each new 1m bar, logs `Bar close=... fast_ema=... slow_ema=...`.
    - **Expected:** If `fast >= slow` while flat, submits BUY; if `fast < slow` while long, logs `Fast EMA below slow — closed long` and closes position.
@@ -240,7 +232,7 @@ Repeat Test 1B.1 omitting `buy_after_bars` and `sell_after_bars` (still overridi
 #### Test 2A.3 — `close_positions_on_stop: true` Check
 
 1. While `ema_cross` holds an open long position, call `POST /api/v1/nodes/{node_id}/halt` (or `DELETE /api/v1/nodes/{node_id}` with graceful shutdown).
-   - **Expected:** `on_stop()` calls `close_all_positions`, logs `EmaCross stopped`, and closes the open position on Binance before/during shutdown.
+   - **Expected:** `on_stop()` calls `close_all_positions`, logs `EmaCross stopped`, and closes the open position on Bybit before/during shutdown.
 
 #### Test 2A.4 — Invalid Parameter Guard (`fast >= slow`)
 
@@ -249,9 +241,9 @@ Repeat Test 1B.1 omitting `buy_after_bars` and `sell_after_bars` (still overridi
 
 ---
 
-### Phase 2B — Strategy Vault Registration & Execution: `rsi_cross` on Binance
+### Phase 2B — Strategy Vault Registration & Execution: `rsi_cross` on Bybit
 
-**Objective:** Verify registering an unseeded strategy from `strategies/rsi_cross.py`, multi-user strategy access control, required-field error handling, and RSI strategy execution on Binance.
+**Objective:** Verify registering an unseeded strategy from `strategies/rsi_cross.py`, multi-user strategy access control, required-field error handling, and RSI strategy execution on Bybit.
 
 #### Test 2B.1 — Strategy Registration & Access Control
 
@@ -273,18 +265,17 @@ Repeat Test 1B.1 omitting `buy_after_bars` and `sell_after_bars` (still overridi
 Because `RsiCrossConfig` has no defaults for `instrument_id`, `bar_type`, or `trade_size`:
 1. Deploy `rsi_cross` with `"config": {}` and verify the worker fails cleanly during startup (does not silently place orders with bad defaults). Delete the failed node.
 
-#### Test 2B.3 — Live/Paper Execution on Binance
+#### Test 2B.3 — Paper Execution on Bybit
 
-1. Deploy `rsi_cross` via `POST /api/v1/nodes` (`mode: "paper"`, Binance `broker_profile_id`):
+1. Deploy `rsi_cross` via `POST /api/v1/nodes` (`mode: "paper"`):
    ```json
    {
      "strategy_id": "rsi_cross",
      "mode": "paper",
-     "broker_profile_id": "<binance-profile-uuid>",
      "config": {
-       "instrument_id": "BTCUSDT-PERP.BINANCE",
-       "bar_type": "BTCUSDT-PERP.BINANCE-1-MINUTE-LAST-EXTERNAL",
-       "trade_size": "0.002",
+       "instrument_id": "BTCUSDT-LINEAR.BYBIT",
+       "bar_type": "BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL",
+       "trade_size": "0.001",
        "fast_rsi_period": 3,
        "slow_rsi_period": 6,
        "request_historical_bars": true,
@@ -295,16 +286,16 @@ Because `RsiCrossConfig` has no defaults for `instrument_id`, `bar_type`, or `tr
 2. Call `POST /api/v1/nodes/{node_id}/run`.
 3. Verify:
    - Historical bars warm up both `RelativeStrengthIndex` indicators.
-   - `snapshot.indicators` shows both RSI indicators initialized with values in `[0, 100]` (or Nautilus's normalized range).
+   - `snapshot.indicators` shows both RSI indicators initialized.
    - Bar logs show `Bar close=... fast_rsi=... slow_rsi=...`.
-   - Entry/exit orders and `close_positions_on_stop` on `halt` settle on Binance Testnet/Demo and appear in `GET /api/v1/trades`.
+   - Entry/exit orders and `close_positions_on_stop` on `halt` settle on Bybit Testnet/Demo and appear in `GET /api/v1/trades`.
 4. Delete node to free quota.
 
 ---
 
 ### Phase 3 — Cross-Cutting Platform & Resilience Checks
 
-Run these checks with active Binance nodes to prove platform guarantees hold under real workloads:
+Run these checks with active Bybit nodes to prove platform guarantees hold under real workloads:
 
 1. **Concurrent multi-strategy execution & unique ports:**
    - Deploy `running_ping` and `hello_bars` simultaneously (2/2 quota).
@@ -323,11 +314,11 @@ Run these checks with active Binance nodes to prove platform guarantees hold und
    - With a node active in Postgres, manually run `docker rm -f conductor-<node_id>`.
    - Call `POST /api/v1/nodes/{node_id}/run` → `410 Gone` (`node_gone`), DB row soft-deleted, quota freed.
 5. **Orchestrator Restart Reconciliation:**
-   - With one Binance node `Running`, restart Conductor (`docker compose -f conductor-core/docker-compose.yml restart conductor`).
+   - With one Bybit node `Running`, restart Conductor (`docker compose -f conductor-core/docker-compose.yml restart conductor`).
    - Call `GET /api/v1/nodes`, `POST /api/v1/nodes/{node_id}/halt`, and `DELETE /api/v1/nodes/{node_id}` → `reconcile_registry` recovers ownership and control port, and commands succeed.
 6. **Audit Trail & Log Secret Hygiene:**
    - Call `GET /api/v1/audit` → verify `auth.login`, `strategy.register`, `strategy.grant_access`, `node.deploy`, and `node.action` entries with matching `X-Request-ID`.
-   - Inspect `docker logs conductor-backend`, `docker logs conductor-orchestrator`, and `docker logs conductor-<node_id>` → verify zero plaintext Binance `api_key` or `api_secret` strings appear anywhere in logs.
+   - Inspect `docker logs conductor-backend`, `docker logs conductor-orchestrator`, and `docker logs conductor-<node_id>` → verify zero plaintext Bybit `api_key` or `api_secret` strings appear anywhere in logs.
 
 ---
 
@@ -335,10 +326,10 @@ Run these checks with active Binance nodes to prove platform guarantees hold und
 
 **Precondition:** Phases 0–3 passed 100% with zero unexplained errors.
 
-1. Create a Binance `mainnet` profile in Broker Vault using an API key restricted to trading only (**withdrawals disabled**) and minimal account balance.
+1. Create a Bybit `mainnet` profile in Broker Vault using an API key restricted to trading only (**withdrawals disabled**) and minimal account balance.
 2. Confirm `mode: "paper"` rejects this mainnet profile (`400 Bad Request`).
 3. Deploy and run **`running_ping`** in `mode: "live"` first (verifies Mainnet authentication + balances + logs with **zero order risk**), then halt and delete.
-4. Optionally run one minimal-size **`hello_bars`** round-trip (`buy_after_bars: 1`, `sell_after_bars: 2`, minimum exchange notional), verify fill + position close back to flat on Binance Mainnet, then halt and delete.
+4. Optionally run one minimal-size **`hello_bars`** round-trip (`buy_after_bars: 1`, `sell_after_bars: 2`, `trade_size: "0.001"`), verify fill + position close back to flat on Bybit Mainnet, then halt and delete.
 
 ---
 
@@ -346,10 +337,9 @@ Run these checks with active Binance nodes to prove platform guarantees hold und
 
 Testing is considered successful ("everything runs as expected") when all of the following are true:
 
-- [ ] Phase 0 automated suites, OpenAPI/Bruno contract check, and frontend build pass
-- [x] Binance adapter is wired across `trading_node`, `conductor_node`, `backend`, and `frontend` with unit tests
-- [ ] `running_ping` deploys, starts, streams `"running"` logs every 10s, and passes `halt` / `reset` / `stop` / `restart` / `delete` on Binance Testnet/Demo
-- [ ] `hello_bars` subscribes to Binance 1m bars, submits BUY at `buy_after_bars`, exposes open position & fill in `snapshot` / `trades` / `traders` / UI, and closes flat at `sell_after_bars`
-- [ ] `ema_cross` warms up from Binance historical bars (and live-only when `request_historical_bars: false`), reports initialized EMAs in `snapshot.indicators`, and closes open positions on stop
-- [ ] `rsi_cross` registers via `POST /api/v1/strategies`, enforces ownership/sharing via `/access`, warms up RSI indicators, and trades cleanly on Binance Testnet/Demo
+- [x] Phase 0 automated suites, OpenAPI/Bruno contract check, and frontend build pass
+- [ ] `running_ping` deploys, starts, streams `"running"` logs every 10s, and passes `halt` / `reset` / `stop` / `restart` / `delete` on Bybit Testnet/Demo
+- [ ] `hello_bars` subscribes to Bybit 1m bars, submits BUY at `buy_after_bars`, exposes open position & fill in `snapshot` / `trades` / `traders` / UI, and closes flat at `sell_after_bars`
+- [ ] `ema_cross` warms up from Bybit historical bars (and live-only when `request_historical_bars: false`), reports initialized EMAs in `snapshot.indicators`, and closes open positions on stop
+- [ ] `rsi_cross` registers via `POST /api/v1/strategies`, enforces ownership/sharing via `/access`, warms up RSI indicators, and trades cleanly on Bybit Testnet/Demo
 - [ ] Concurrent nodes, quota limits, idempotency, cross-tenant denial, gone-node recovery, orchestrator restart reconciliation, and secret-free logs all pass
