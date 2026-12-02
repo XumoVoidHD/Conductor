@@ -3,16 +3,16 @@
 name: conductor-core
 
 # Start one service:
-#   docker compose -f conductor-core/compose.yaml up -d postgres
-#   docker compose -f conductor-core/compose.yaml up -d redis
-#   docker compose -f conductor-core/compose.yaml up -d backend
-#   docker compose -f conductor-core/compose.yaml up -d conductor
-#   docker compose -f conductor-core/compose.yaml up -d frontend
+#   docker compose -f conductor-core/docker-compose.yml up -d postgres
+#   docker compose -f conductor-core/docker-compose.yml up -d redis
+#   docker compose -f conductor-core/docker-compose.yml up -d backend
+#   docker compose -f conductor-core/docker-compose.yml up -d conductor
+#   docker compose -f conductor-core/docker-compose.yml up -d frontend
 # Or all core services:
-#   docker compose -f conductor-core/compose.yaml up -d
+#   docker compose -f conductor-core/docker-compose.yml up -d
 #
 # Build trading-node image (not started by compose):
-#   docker compose -f conductor-core/compose.yaml --profile build build trading-node
+#   docker compose -f conductor-core/docker-compose.yml --profile build build trading-node
 
 services:
   postgres:
