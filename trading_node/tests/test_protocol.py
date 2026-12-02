@@ -200,10 +200,19 @@ def test_run_node_skips_stop_strategy_when_not_running():
 
 def test_snapshot_serializes_nautilus_enums_as_names_and_handles_canceled_orders():
     from nautilus_trader.common.enums import ComponentState
-    from nautilus_trader.model.enums import AccountType, OrderSide, OrderStatus, OrderType, PositionSide
+    from nautilus_trader.model.enums import (
+        AccountType,
+        AssetClass,
+        InstrumentClass,
+        OrderSide,
+        OrderStatus,
+        OrderType,
+        PositionSide,
+    )
     from nautilus_trader.model.identifiers import ClientOrderId, InstrumentId, PositionId, StrategyId
     from nautilus_trader.model.objects import Price, Quantity
-    from trading_node.snapshot import build_node_snapshot
+    from trading_node.runtime import _StreamTee
+    from trading_node.snapshot import _enum_str, _to_jsonable, build_node_snapshot
 
     inflight_order = SimpleNamespace(
         client_order_id=ClientOrderId('O-1'),
@@ -217,6 +226,21 @@ def test_snapshot_serializes_nautilus_enums_as_names_and_handles_canceled_orders
         leaves_qty=Quantity.from_str('0.001'),
         price=None,
         avg_px=0.0,
+        strategy_id=StrategyId('HelloBars-000'),
+    )
+    filled_order = SimpleNamespace(
+        client_order_id=ClientOrderId('O-3'),
+        venue_order_id='V-3',
+        instrument_id=InstrumentId.from_str('BTCUSDT-LINEAR.BYBIT'),
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        status=OrderStatus.FILLED,
+        quantity=Quantity.from_str('0.001'),
+        filled_qty=Quantity.from_str('0.001'),
+        leaves_qty=Quantity.from_str('0.000'),
+        price=None,
+        avg_px=59500.0,
+        ts_last=123456,
         strategy_id=StrategyId('HelloBars-000'),
     )
     canceled_order = SimpleNamespace(
@@ -254,21 +278,32 @@ def test_snapshot_serializes_nautilus_enums_as_names_and_handles_canceled_orders
         base_currency='USDT',
         balances=lambda: {},
     )
+    instrument = SimpleNamespace(
+        id=InstrumentId.from_str('BTCUSDT-LINEAR.BYBIT'),
+        raw_symbol='BTCUSDT',
+        asset_class=AssetClass.CRYPTOCURRENCY,
+        instrument_class=InstrumentClass.SWAP,
+        price_precision=2,
+        size_precision=3,
+        price_increment=Price.from_str('0.01'),
+        size_increment=Quantity.from_str('0.001'),
+        multiplier=1,
+    )
 
     cache = Mock()
     cache.positions_open.return_value = [open_position]
     cache.positions_closed.return_value = []
     cache.orders_open.return_value = []
-    cache.orders_closed.return_value = [canceled_order]
+    cache.orders_closed.return_value = [canceled_order, filled_order]
     cache.orders_inflight.return_value = [inflight_order]
-    cache.orders.return_value = [inflight_order, canceled_order]
+    cache.orders.return_value = [inflight_order, canceled_order, filled_order]
     cache.accounts.return_value = [account]
-    cache.instruments.return_value = []
+    cache.instruments.return_value = [instrument]
     cache.bar_types.return_value = []
     cache.positions_open_count.return_value = 1
     cache.positions_closed_count.return_value = 0
     cache.orders_open_count.return_value = 0
-    cache.orders_closed_count.return_value = 1
+    cache.orders_closed_count.return_value = 2
 
     node = Mock()
     node.trader_id = 'CONDUCTOR-TEST'
@@ -284,7 +319,7 @@ def test_snapshot_serializes_nautilus_enums_as_names_and_handles_canceled_orders
             is_degraded=False,
             is_faulted=False,
             is_disposed=False,
-            order_id_count=2,
+            order_id_count=3,
             indicators_initialized=True,
             config=SimpleNamespace(__dict__={}),
             registered_indicators=[],
@@ -301,8 +336,8 @@ def test_snapshot_serializes_nautilus_enums_as_names_and_handles_canceled_orders
             is_bypassed=False,
             is_degraded=False,
             is_faulted=False,
-            command_count=2,
-            event_count=2,
+            command_count=3,
+            event_count=3,
             max_notionals_per_order=lambda: {},
             max_order_submit_rate='100/00:00:01',
             max_order_modify_rate='100/00:00:01',
@@ -316,6 +351,21 @@ def test_snapshot_serializes_nautilus_enums_as_names_and_handles_canceled_orders
     assert snap['orders']['closed'][0]['side'] == 'SELL'
     assert snap['orders']['closed'][0]['order_type'] == 'LIMIT'
     assert snap['orders']['closed'][0]['status'] == 'CANCELED'
+    assert snap['fills'][0]['side'] == 'BUY'
+    assert snap['fills'][0]['status'] == 'FILLED'
     assert snap['positions']['open'][0]['side'] == 'LONG'
     assert snap['balances'][0]['account_type'] == 'MARGIN'
+    assert snap['instruments'][0]['asset_class'] == 'CRYPTOCURRENCY'
+    assert snap['instruments'][0]['instrument_class'] == 'SWAP'
     assert snap['risk']['state'] == 'RUNNING'
+
+    assert _enum_str(SimpleNamespace(name='NON_ENUM')) != 'NON_ENUM'
+    assert _to_jsonable({'side': OrderSide.BUY, 'n': 1, 'flag': True}) == {'side': 'BUY', 'n': 1, 'flag': True}
+
+    orig = SimpleNamespace(write=lambda d: len(d), flush=lambda: None, isatty=lambda: False, encoding='utf-8', fileno=lambda: 1)
+    pub = SimpleNamespace(publish_log=Mock())
+    tee = _StreamTee(orig, pub, level='INFO')
+    assert tee.encoding == 'utf-8'
+    assert tee.fileno() == 1
+    tee.write('hello\n')
+    pub.publish_log.assert_called_once_with('hello', level='INFO')

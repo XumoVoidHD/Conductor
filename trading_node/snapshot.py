@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from datetime import timezone
+from enum import Enum
 from typing import Any
 
 from nautilus_trader.live.node import TradingNode
@@ -30,9 +31,10 @@ def _safe_str(value: Any) -> str | None:
 def _enum_str(value: Any) -> str | None:
     if value is None:
         return None
-    name = getattr(value, "name", None)
-    if isinstance(name, str) and name:
-        return name
+    if isinstance(value, Enum) or (isinstance(value, int) and not isinstance(value, bool)):
+        name = getattr(value, "name", None)
+        if isinstance(name, str) and name:
+            return name
     return _safe_str(value)
 
 

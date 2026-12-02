@@ -60,7 +60,7 @@ class WorkerState:
             self.log_publisher.publish_log(message, level="ERROR")
 
 
-class _StreamTee(TextIO):
+class _StreamTee:
     """Mirror stdout/stderr lines to the observe log publisher."""
 
     def __init__(self, original: TextIO, publisher: LogPublisher, *, level: str) -> None:
