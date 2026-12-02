@@ -16,11 +16,13 @@ auth:bearer {
 
 headers {
   Content-Type: application/json
+  Idempotency-Key: {{idempotencyKey}}
 }
 
 body:json {
   {
-    "strategy_id": "running_ping"
+    "strategy_id": "{{strategySlug}}",
+    "mode": "paper"
   }
 }
 

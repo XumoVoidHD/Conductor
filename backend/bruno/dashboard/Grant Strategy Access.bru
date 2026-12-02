@@ -1,0 +1,19 @@
+meta {
+  name: Grant Strategy Access
+  type: http
+  seq: 20
+}
+
+post {
+  url: {{baseUrl}}/api/v1/strategies/{{strategySlug}}/access
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  { "username": "{{targetUsername}}" }
+}
