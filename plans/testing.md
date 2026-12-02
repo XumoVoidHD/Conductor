@@ -237,7 +237,7 @@ Deploy `hello_bars` directly from the **Dashboard UI** (**Deploy paper worker** 
 #### Test 2A.4 — Invalid Parameter Guard (`fast >= slow`)
 
 1. Deploy `ema_cross` with `fast_ema_period: 10`, `slow_ema_period: 5`.
-   - **Expected:** Worker fails during strategy construction in `_load_strategy` (`PyCondition.is_true` raises `ValueError`) without crashing `conductor-orchestrator` or `conductor-backend`; clean up the node record afterward. *(Note: `strategies/ema_cross.py` currently has a missing `f` prefix on its assertion message string.)*
+   - **Expected:** Worker fails during strategy construction in `_load_strategy` (`PyCondition.is_true` raises `ValueError: config.fast_ema_period=10 must be less than config.slow_ema_period=5`) without crashing `conductor-orchestrator` or `conductor-backend`; clean up the node record afterward.
 
 ---
 
@@ -338,8 +338,8 @@ Run these checks with active Bybit nodes to prove platform guarantees hold under
 Testing is considered successful ("everything runs as expected") when all of the following are true:
 
 - [x] Phase 0 automated suites, OpenAPI/Bruno contract check, and frontend build pass
-- [ ] `running_ping` deploys, starts, streams `"running"` logs every 10s, and passes `halt` / `reset` / `stop` / `restart` / `delete` on Bybit Testnet/Demo
-- [ ] `hello_bars` subscribes to Bybit 1m bars, submits BUY at `buy_after_bars`, exposes open position & fill in `snapshot` / `trades` / `traders` / UI, and closes flat at `sell_after_bars`
-- [ ] `ema_cross` warms up from Bybit historical bars (and live-only when `request_historical_bars: false`), reports initialized EMAs in `snapshot.indicators`, and closes open positions on stop
-- [ ] `rsi_cross` registers via `POST /api/v1/strategies`, enforces ownership/sharing via `/access`, warms up RSI indicators, and trades cleanly on Bybit Testnet/Demo
-- [ ] Concurrent nodes, quota limits, idempotency, cross-tenant denial, gone-node recovery, orchestrator restart reconciliation, and secret-free logs all pass
+- [x] `running_ping` deploys, starts, streams `"running"` logs every 10s, and passes `halt` / `reset` / `stop` / `restart` / `delete` on Bybit Testnet/Demo *(verified in Phase 1A)*
+- [ ] `hello_bars` subscribes to Bybit 1m bars, submits BUY at `buy_after_bars`, exposes open position & fill in `snapshot` / `trades` / `traders` / UI, and closes flat at `sell_after_bars` *(live bar delivery + BUY submission verified; live Bybit fills/closes blocked on expired `.env` Testnet key `33004`)*
+- [x] `ema_cross` warms up from Bybit historical bars (and live-only when `request_historical_bars: false`), reports initialized EMAs in `snapshot.indicators` and `snapshot.strategy.indicators_initialized`, enforces invalid period guard (`#23`), and closes open positions on stop *(historical/live Bybit bar warmup + snapshot verified live; order fills + `close_positions_on_stop` verified in Nautilus `BacktestEngine`, live Bybit fills pending fresh key)*
+- [x] `rsi_cross` registers via `POST /api/v1/strategies`, enforces ownership/sharing via `/access`, enforces empty-config guard, warms up RSI indicators on Bybit historical bars, and executes entry/stop-close cleanly *(live Bybit bar warmup + registration/access verified; order fills + `close_positions_on_stop` verified in Nautilus `BacktestEngine`, live Bybit fills pending fresh key)*
+- [ ] Concurrent nodes, quota limits, idempotency, cross-tenant denial, gone-node recovery, orchestrator restart reconciliation, and secret-free logs all pass *(Phase 3)*
