@@ -80,6 +80,52 @@ class VaultSafetyTests(unittest.TestCase):
         with self.assertRaises(BadRequestError):
             resolve(ib_credentials("U12345", 4001), env="live")
 
+    def test_binance_profile_validation_and_deploy_resolution(self):
+        BrokerProfileCreateRequest(
+            label="bn-futures",
+            adapter="binance",
+            environment="testnet",
+            credentials={"api_key": "bn-key", "api_secret": "bn-secret"},
+            metadata={"account_type": "USDT_FUTURES", "instrument_ids": ["BTCUSDT-PERP.BINANCE"]},
+        )
+        with self.assertRaises(ValidationError):
+            BrokerProfileCreateRequest(
+                label="bn-bad-acct",
+                adapter="binance",
+                environment="testnet",
+                credentials={"api_key": "bn-key", "api_secret": "bn-secret"},
+                metadata={"account_type": "invalid_type"},
+            )
+        service = object.__new__(DashboardService)
+        service._settings = get_settings()
+        profile = SimpleNamespace(
+            id=uuid.uuid4(),
+            adapter="binance",
+            environment="testnet",
+            encrypted_credentials=encrypt_credentials({"api_key": "bn-key", "api_secret": "bn-secret"}),
+            metadata={"account_type": "spot"},
+        )
+        strategy_cfg: dict = {}
+        broker, mode = service._resolve_deploy_broker_and_mode(
+            profile=profile,
+            mode="paper",
+            strategy_config=strategy_cfg,
+            requires_market_data=True,
+        )
+        self.assertEqual(mode, "paper")
+        self.assertEqual(broker["adapter"], "binance")
+        self.assertEqual(broker["config"]["environment"], "testnet")
+        self.assertEqual(broker["config"]["account_type"], "spot")
+        self.assertEqual(broker["config"]["instrument_ids"], ["BTCUSDT.BINANCE"])
+        self.assertEqual(strategy_cfg["instrument_id"], "BTCUSDT.BINANCE")
+        with self.assertRaises(BadRequestError):
+            service._resolve_deploy_broker_and_mode(
+                profile=profile,
+                mode="live",
+                strategy_config={},
+                requires_market_data=False,
+            )
+
 
 @unittest.skipUnless(os.getenv("PHASE9_TEST_DATABASE") == "1", "requires opt-in PostgreSQL test schema")
 class PostgresIntegrationTests(unittest.TestCase):
