@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.db.models.user import User
+from app.schemas.common import ErrorEnvelope
 from app.schemas.strategy import StrategyGrantAccessRequest
 from app.schemas.strategy import StrategyGrantAccessResponse
 from app.schemas.strategy import StrategyListResponse
@@ -54,6 +55,9 @@ def list_strategies(
         "Full URI is source_url/source_path. ADMIN → SYSTEM/global; USER → owned."
     ),
     response_model=StrategyResponse,
+    responses={
+        409: {"model": ErrorEnvelope, "description": "Strategy slug already registered"},
+    },
 )
 def register_strategy(
     payload: StrategyRegisterRequest,

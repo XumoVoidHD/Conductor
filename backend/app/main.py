@@ -15,6 +15,7 @@ from app.core.database import engine
 from app.core.errors import register_exception_handlers
 from app.core.logging import get_logger
 from app.core.logging import setup_logging
+from app.schemas.common import DEFAULT_ERROR_RESPONSES
 
 setup_logging()
 logger = get_logger(__name__)
@@ -45,6 +46,7 @@ app = FastAPI(
     description="Conductor platform API — authentication and future control plane.",
     version="0.1.0",
     lifespan=lifespan,
+    responses=DEFAULT_ERROR_RESPONSES,
 )
 
 # Browser frontends (dev). Comma-separated origins via CORS_ORIGINS env.

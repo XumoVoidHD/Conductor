@@ -15,6 +15,9 @@ from app.core.deps import get_current_user
 from app.core.errors import AppError
 from app.db.models.user import User
 from app.schemas.common import DashboardStatusResponse
+from app.schemas.common import ErrorEnvelope
+from app.schemas.common import NODE_ACTION_ERROR_RESPONSES
+from app.schemas.common import NODE_DEPLOY_ERROR_RESPONSES
 from app.schemas.node import DeployNodeRequest
 from app.schemas.node import NodeActionResponse
 from app.schemas.node import NodeDeployResponse
@@ -97,6 +100,9 @@ def get_strategies(
         "Full URI is source_url/source_path. ADMIN → SYSTEM/global; USER → owned."
     ),
     response_model=StrategyResponse,
+    responses={
+        409: {"model": ErrorEnvelope, "description": "Strategy slug already registered"},
+    },
 )
 def register_strategy(
     payload: StrategyRegisterRequest,
@@ -155,6 +161,7 @@ def get_nodes(
         "(stopped nodes still count; delete to free a slot)."
     ),
     response_model=NodeDeployResponse,
+    responses=NODE_DEPLOY_ERROR_RESPONSES,
 )
 def deploy(
     payload: DeployNodeRequest,
@@ -173,6 +180,7 @@ def deploy(
     deprecated=True,
     summary="Start strategy (starts container if stopped)",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def run_node(
     payload: NodeActionRequest,
@@ -190,6 +198,7 @@ def run_node(
     summary="Stop trading node container/process",
     description="Stops the node but keeps the slot. Use /delete to free quota.",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def stop_node(
     payload: NodeActionRequest,
@@ -206,6 +215,7 @@ def stop_node(
     deprecated=True,
     summary="Node / strategy status",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def status_node(
     payload: NodeActionRequest,
@@ -223,6 +233,7 @@ def status_node(
     summary="Restart trading node",
     description="Restarts the container/process. Strategy comes back STOPPED.",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def restart_node(
     payload: NodeActionRequest,
@@ -240,6 +251,7 @@ def restart_node(
     summary="Delete trading node",
     description="Destroys the container/process and frees a trading_nodes slot.",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def delete_node(
     payload: NodeActionRequest,
@@ -256,6 +268,7 @@ def delete_node(
     deprecated=True,
     summary="Halt strategy only (node stays running)",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def halt_node(
     payload: NodeActionRequest,
@@ -317,6 +330,10 @@ def list_trades(
         "returns an offline snapshot from the database (reachable=false)."
     ),
     response_model=NodeSnapshotResponse,
+    responses={
+        404: {"model": ErrorEnvelope, "description": "Node not found"},
+        502: {"model": ErrorEnvelope, "description": "Trading node error"},
+    },
 )
 def snapshot_node(
     payload: NodeSnapshotRequest,

@@ -10,8 +10,9 @@ from app.api.v1 import logs
 from app.api.v1 import nodes
 from app.api.v1 import observe
 from app.api.v1 import strategies
+from app.schemas.common import DEFAULT_ERROR_RESPONSES
 
-api_router = APIRouter()
+api_router = APIRouter(responses=DEFAULT_ERROR_RESPONSES)
 api_router.include_router(health.router)
 api_router.include_router(auth.router)
 api_router.include_router(nodes.router)

@@ -11,6 +11,9 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.db.models.user import User
+from app.schemas.common import ErrorEnvelope
+from app.schemas.common import NODE_ACTION_ERROR_RESPONSES
+from app.schemas.common import NODE_DEPLOY_ERROR_RESPONSES
 from app.schemas.node import DeployNodeRequest
 from app.schemas.node import NodeActionResponse
 from app.schemas.node import NodeDeployResponse
@@ -57,6 +60,7 @@ def list_nodes(
         "(stopped nodes still count; delete to free a slot)."
     ),
     response_model=NodeDeployResponse,
+    responses=NODE_DEPLOY_ERROR_RESPONSES,
 )
 def deploy_node(
     payload: DeployNodeRequest,
@@ -75,6 +79,7 @@ def deploy_node(
     summary="Get trading node details",
     description="Probe live status from Conductor and return node metadata.",
     response_model=NodeResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def get_node(
     node_id: str,
@@ -89,6 +94,7 @@ def get_node(
     summary="Delete trading node",
     description="Destroys the container/process and frees a trading_nodes slot.",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def delete_node(
     node_id: str,
@@ -102,6 +108,7 @@ def delete_node(
     "/{node_id}/run",
     summary="Start strategy (starts container if stopped)",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def run_node(
     node_id: str,
@@ -116,6 +123,7 @@ def run_node(
     summary="Stop trading node container/process",
     description="Stops the node but keeps the slot. Delete the node to free quota.",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def stop_node(
     node_id: str,
@@ -130,6 +138,7 @@ def stop_node(
     summary="Restart trading node",
     description="Restarts the container/process. Strategy comes back STOPPED.",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def restart_node(
     node_id: str,
@@ -143,6 +152,7 @@ def restart_node(
     "/{node_id}/halt",
     summary="Halt strategy only (node stays running)",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def halt_node(
     node_id: str,
@@ -156,6 +166,7 @@ def halt_node(
     "/{node_id}/reset",
     summary="Reset strategy on a running trading node",
     response_model=NodeActionResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
 )
 def reset_node(
     node_id: str,
@@ -176,6 +187,10 @@ def reset_node(
         "returns an offline snapshot from the database (reachable=false)."
     ),
     response_model=NodeSnapshotResponse,
+    responses={
+        404: {"model": ErrorEnvelope, "description": "Node not found"},
+        502: {"model": ErrorEnvelope, "description": "Trading node error"},
+    },
 )
 def snapshot_node(
     node_id: str,
