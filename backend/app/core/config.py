@@ -56,6 +56,10 @@ class Settings(BaseSettings):
         default="conductor:events",
         alias="CONDUCTOR_EVENTS_KEY",
     )
+    conductor_reply_key_prefix: str = Field(
+        default="conductor:reply",
+        alias="CONDUCTOR_REPLY_KEY_PREFIX",
+    )
     dashboard_user_id: str = Field(default="dashboard", alias="DASHBOARD_USER_ID")
     conductor_event_timeout_sec: float = Field(
         default=20.0,
