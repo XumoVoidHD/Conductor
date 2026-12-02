@@ -141,3 +141,27 @@ async def test_idempotency_replay_conflict_and_user_scope(api):
             assert deploy.await_count == 2
     finally:
         await real.aclose()
+
+
+async def test_refresh_rotation_logout_and_database_isolation(api):
+    from app.core.config import get_settings
+    client, _ = api
+    # Fail immediately if any auth endpoint reaches the global application DB.
+    with patch('app.core.database.SessionLocal', side_effect=AssertionError('application database accessed')) as global_db:
+        owner, _ = await account(client, 'alice')
+        cookie_name = get_settings().refresh_cookie_name
+        original = client.cookies.get(cookie_name)
+        assert original
+        refresh = await client.post('/api/v1/auth/refresh')
+        assert refresh.status_code == 200, refresh.text
+        rotated = client.cookies.get(cookie_name)
+        assert rotated and rotated != original
+        me = await client.get('/api/v1/auth/me', headers={'Authorization': 'Bearer ' + refresh.json()['access_token']})
+        assert me.status_code == 200 and me.json()['id'] == owner['id']
+        assert (await client.post('/api/v1/auth/logout')).status_code == 200
+        assert client.cookies.get(cookie_name) is None
+        # Replaying the logged-out refresh token must stay revoked.
+        revoked = await client.post('/api/v1/auth/refresh', headers={'Cookie': f'{cookie_name}={rotated}'})
+        assert revoked.status_code == 401, revoked.text
+        assert (await client.post('/api/v1/auth/logout')).status_code == 200
+        global_db.assert_not_called()

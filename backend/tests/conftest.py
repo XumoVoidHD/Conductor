@@ -9,6 +9,7 @@ import pytest_asyncio
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import sessionmaker
 
+from app.core.database import get_db
 from app.core.deps import get_async_redis, get_session_factory
 from app.db.base import Base
 from app.main import app
@@ -43,7 +44,12 @@ def db_factory():
 
 @pytest_asyncio.fixture
 async def api(db_factory):
+    def isolated_db():
+        with db_factory() as db:
+            yield db
+
     redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    app.dependency_overrides[get_db] = isolated_db
     app.dependency_overrides[get_session_factory] = lambda: db_factory
     app.dependency_overrides[get_async_redis] = lambda: redis
     try:
