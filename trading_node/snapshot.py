@@ -27,6 +27,15 @@ def _safe_str(value: Any) -> str | None:
         return repr(value)
 
 
+def _enum_str(value: Any) -> str | None:
+    if value is None:
+        return None
+    name = getattr(value, "name", None)
+    if isinstance(name, str) and name:
+        return name
+    return _safe_str(value)
+
+
 def _safe_float(value: Any) -> float | None:
     if value is None:
         return None
@@ -37,7 +46,13 @@ def _safe_float(value: Any) -> float | None:
 
 
 def _to_jsonable(value: Any, *, depth: int = 0) -> Any:
-    if value is None or isinstance(value, (bool, int, float, str)):
+    if value is None:
+        return None
+    if isinstance(value, int) and not isinstance(value, bool):
+        name = getattr(value, "name", None)
+        if isinstance(name, str) and name:
+            return name
+    if isinstance(value, (bool, int, float, str)):
         return value
     if depth > 4:
         return _safe_str(value)
@@ -73,9 +88,9 @@ def _serialize_order(order: Any) -> dict[str, Any]:
         "client_order_id": _safe_str(getattr(order, "client_order_id", None)),
         "venue_order_id": _safe_str(getattr(order, "venue_order_id", None)),
         "instrument_id": _safe_str(getattr(order, "instrument_id", None)),
-        "side": _safe_str(getattr(order, "side", None)),
-        "order_type": _safe_str(getattr(order, "order_type", None)),
-        "status": _safe_str(getattr(order, "status", None)),
+        "side": _enum_str(getattr(order, "side", None)),
+        "order_type": _enum_str(getattr(order, "order_type", None)),
+        "status": _enum_str(getattr(order, "status", None)),
         "quantity": _safe_str(getattr(order, "quantity", None)),
         "filled_qty": _safe_str(getattr(order, "filled_qty", None)),
         "leaves_qty": _safe_str(getattr(order, "leaves_qty", None)),
@@ -89,7 +104,7 @@ def _serialize_position(position: Any) -> dict[str, Any]:
     return {
         "id": _safe_str(getattr(position, "id", None)),
         "instrument_id": _safe_str(getattr(position, "instrument_id", None)),
-        "side": _safe_str(getattr(position, "side", None)),
+        "side": _enum_str(getattr(position, "side", None)),
         "quantity": _safe_str(getattr(position, "quantity", None)),
         "peak_qty": _safe_str(getattr(position, "peak_qty", None)),
         "avg_px_open": _safe_str(getattr(position, "avg_px_open", None)),
@@ -123,7 +138,7 @@ def _serialize_account(account: Any) -> dict[str, Any]:
             )
     return {
         "id": _safe_str(getattr(account, "id", None)),
-        "account_type": _safe_str(getattr(account, "account_type", None)),
+        "account_type": _enum_str(getattr(account, "account_type", None)),
         "base_currency": _safe_str(getattr(account, "base_currency", None)),
         "balances": balances,
         "raw": _to_jsonable(account),
@@ -134,8 +149,8 @@ def _serialize_instrument(instrument: Any) -> dict[str, Any]:
     return {
         "id": _safe_str(getattr(instrument, "id", None)),
         "raw_symbol": _safe_str(getattr(instrument, "raw_symbol", None)),
-        "asset_class": _safe_str(getattr(instrument, "asset_class", None)),
-        "instrument_class": _safe_str(getattr(instrument, "instrument_class", None)),
+        "asset_class": _enum_str(getattr(instrument, "asset_class", None)),
+        "instrument_class": _enum_str(getattr(instrument, "instrument_class", None)),
         "price_precision": getattr(instrument, "price_precision", None),
         "size_precision": getattr(instrument, "size_precision", None),
         "price_increment": _safe_str(getattr(instrument, "price_increment", None)),
@@ -168,10 +183,10 @@ def _collect_fills(cache: Any) -> list[dict[str, Any]]:
                 {
                     "client_order_id": client_order_id,
                     "instrument_id": _safe_str(getattr(order, "instrument_id", None)),
-                    "side": _safe_str(getattr(order, "side", None)),
+                    "side": _enum_str(getattr(order, "side", None)),
                     "filled_qty": _safe_str(filled_qty),
                     "avg_px": _safe_str(getattr(order, "avg_px", None)),
-                    "status": _safe_str(getattr(order, "status", None)),
+                    "status": _enum_str(getattr(order, "status", None)),
                     "ts_last": _safe_str(getattr(order, "ts_last", None)),
                 },
             )
@@ -273,8 +288,8 @@ def _collect_risk(node: TradingNode) -> dict[str, Any]:
     if risk is None:
         return {}
     return {
-        "state": _safe_str(getattr(risk, "state", None)),
-        "trading_state": _safe_str(getattr(risk, "trading_state", None)),
+        "state": _enum_str(getattr(risk, "state", None)),
+        "trading_state": _enum_str(getattr(risk, "trading_state", None)),
         "is_running": bool(getattr(risk, "is_running", False)),
         "is_bypassed": bool(getattr(risk, "is_bypassed", False)),
         "is_degraded": bool(getattr(risk, "is_degraded", False)),

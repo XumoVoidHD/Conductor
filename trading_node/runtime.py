@@ -90,6 +90,9 @@ class _StreamTee(TextIO):
     def isatty(self) -> bool:
         return self._original.isatty()
 
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._original, name)
+
 
 def _install_observe_logging(bootstrap: TradingNodeBootstrap) -> LogPublisher | None:
     publisher = build_log_publisher(

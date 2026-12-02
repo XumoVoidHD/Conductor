@@ -196,3 +196,126 @@ def test_run_node_skips_stop_strategy_when_not_running():
         node.trader.stop_strategy.assert_called_once_with('RunningPing-000')
     finally:
         loop.close()
+
+
+def test_snapshot_serializes_nautilus_enums_as_names_and_handles_canceled_orders():
+    from nautilus_trader.common.enums import ComponentState
+    from nautilus_trader.model.enums import AccountType, OrderSide, OrderStatus, OrderType, PositionSide
+    from nautilus_trader.model.identifiers import ClientOrderId, InstrumentId, PositionId, StrategyId
+    from nautilus_trader.model.objects import Price, Quantity
+    from trading_node.snapshot import build_node_snapshot
+
+    inflight_order = SimpleNamespace(
+        client_order_id=ClientOrderId('O-1'),
+        venue_order_id=None,
+        instrument_id=InstrumentId.from_str('BTCUSDT-LINEAR.BYBIT'),
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        status=OrderStatus.SUBMITTED,
+        quantity=Quantity.from_str('0.001'),
+        filled_qty=Quantity.from_str('0.000'),
+        leaves_qty=Quantity.from_str('0.001'),
+        price=None,
+        avg_px=0.0,
+        strategy_id=StrategyId('HelloBars-000'),
+    )
+    canceled_order = SimpleNamespace(
+        client_order_id=ClientOrderId('O-2'),
+        venue_order_id='V-2',
+        instrument_id=InstrumentId.from_str('BTCUSDT-LINEAR.BYBIT'),
+        side=OrderSide.SELL,
+        order_type=OrderType.LIMIT,
+        status=OrderStatus.CANCELED,
+        quantity=Quantity.from_str('0.001'),
+        filled_qty=Quantity.from_str('0.000'),
+        leaves_qty=Quantity.from_str('0.000'),
+        price=Price.from_str('60000.0'),
+        avg_px=None,
+        strategy_id=StrategyId('HelloBars-000'),
+    )
+    open_position = SimpleNamespace(
+        id=PositionId('P-1'),
+        instrument_id=InstrumentId.from_str('BTCUSDT-LINEAR.BYBIT'),
+        side=PositionSide.LONG,
+        quantity=Quantity.from_str('0.001'),
+        peak_qty=Quantity.from_str('0.001'),
+        avg_px_open=59500.0,
+        avg_px_close=None,
+        realized_pnl=None,
+        unrealized_pnl=None,
+        ts_opened=1,
+        ts_closed=None,
+        is_open=True,
+        is_closed=False,
+    )
+    account = SimpleNamespace(
+        id='BYBIT-UNIFIED',
+        account_type=AccountType.MARGIN,
+        base_currency='USDT',
+        balances=lambda: {},
+    )
+
+    cache = Mock()
+    cache.positions_open.return_value = [open_position]
+    cache.positions_closed.return_value = []
+    cache.orders_open.return_value = []
+    cache.orders_closed.return_value = [canceled_order]
+    cache.orders_inflight.return_value = [inflight_order]
+    cache.orders.return_value = [inflight_order, canceled_order]
+    cache.accounts.return_value = [account]
+    cache.instruments.return_value = []
+    cache.bar_types.return_value = []
+    cache.positions_open_count.return_value = 1
+    cache.positions_closed_count.return_value = 0
+    cache.orders_open_count.return_value = 0
+    cache.orders_closed_count.return_value = 1
+
+    node = Mock()
+    node.trader_id = 'CONDUCTOR-TEST'
+    node.is_running.return_value = True
+    node.cache = cache
+    node.portfolio = None
+    node.trader.strategies.return_value = [
+        SimpleNamespace(
+            id='HelloBars-000',
+            state=ComponentState.RUNNING,
+            is_running=True,
+            is_stopped=False,
+            is_degraded=False,
+            is_faulted=False,
+            is_disposed=False,
+            order_id_count=2,
+            indicators_initialized=True,
+            config=SimpleNamespace(__dict__={}),
+            registered_indicators=[],
+        ),
+    ]
+    node.kernel = SimpleNamespace(
+        loop=object(),
+        data_engine=SimpleNamespace(is_running=True),
+        exec_engine=SimpleNamespace(is_running=True),
+        risk_engine=SimpleNamespace(
+            is_running=True,
+            state=ComponentState.RUNNING,
+            trading_state=None,
+            is_bypassed=False,
+            is_degraded=False,
+            is_faulted=False,
+            command_count=2,
+            event_count=2,
+            max_notionals_per_order=lambda: {},
+            max_order_submit_rate='100/00:00:01',
+            max_order_modify_rate='100/00:00:01',
+        ),
+    )
+
+    snap = build_node_snapshot(node, strategy_id='HelloBars-000', node_id='tn-1', user_id='alice')
+    assert snap['orders']['inflight'][0]['side'] == 'BUY'
+    assert snap['orders']['inflight'][0]['order_type'] == 'MARKET'
+    assert snap['orders']['inflight'][0]['status'] == 'SUBMITTED'
+    assert snap['orders']['closed'][0]['side'] == 'SELL'
+    assert snap['orders']['closed'][0]['order_type'] == 'LIMIT'
+    assert snap['orders']['closed'][0]['status'] == 'CANCELED'
+    assert snap['positions']['open'][0]['side'] == 'LONG'
+    assert snap['balances'][0]['account_type'] == 'MARGIN'
+    assert snap['risk']['state'] == 'RUNNING'
