@@ -3,15 +3,18 @@ from __future__ import annotations
 
 from typing import Any
 
+import redis.asyncio as aioredis
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import status
 from pydantic import BaseModel
 from pydantic import Field
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import sessionmaker
 
-from app.core.database import get_db
+from app.core.deps import get_async_redis
 from app.core.deps import get_current_user
+from app.core.deps import get_session_factory
 from app.core.errors import AppError
 from app.db.models.user import User
 from app.schemas.common import DashboardStatusResponse
@@ -55,8 +58,16 @@ class NodeSnapshotRequest(BaseModel):
     )
 
 
-def _service(current_user: User, db: Session) -> DashboardService:
-    return DashboardService(current_user, db)
+def _service(
+    current_user: User,
+    session_factory: sessionmaker[Session],
+    redis_client: aioredis.Redis,
+) -> DashboardService:
+    return DashboardService(
+        current_user,
+        session_factory=session_factory,
+        redis_client=redis_client,
+    )
 
 
 @router.get(
@@ -66,11 +77,12 @@ def _service(current_user: User, db: Session) -> DashboardService:
     description="Check Redis connectivity; user_id is the authenticated username.",
     response_model=DashboardStatusResponse,
 )
-def dashboard_status(
+async def dashboard_status(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).conductor_status()
+    return await _service(current_user, session_factory, redis_client).conductor_status()
 
 
 @router.get(
@@ -84,9 +96,10 @@ def dashboard_status(
 )
 def get_strategies(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).list_strategies()
+    return _service(current_user, session_factory, redis_client).list_strategies()
 
 
 @router.post(
@@ -104,12 +117,13 @@ def get_strategies(
         409: {"model": ErrorEnvelope, "description": "Strategy slug already registered"},
     },
 )
-def register_strategy(
+async def register_strategy(
     payload: StrategyRegisterRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).register_strategy(
+    return await _service(current_user, session_factory, redis_client).register_strategy(
         filename=payload.filename,
         source_url=payload.source_url,
         source_path=payload.source_path,
@@ -127,9 +141,13 @@ def grant_strategy_access(
     slug: str,
     payload: StrategyGrantAccessRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).grant_strategy_access(slug, payload.username)
+    return _service(current_user, session_factory, redis_client).grant_strategy_access(
+        slug,
+        payload.username,
+    )
 
 
 @router.get(
@@ -142,11 +160,12 @@ def grant_strategy_access(
     ),
     response_model=NodeListResponse,
 )
-def get_nodes(
+async def get_nodes(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).list_nodes()
+    return await _service(current_user, session_factory, redis_client).list_nodes()
 
 
 @router.post(
@@ -163,12 +182,13 @@ def get_nodes(
     response_model=NodeDeployResponse,
     responses=NODE_DEPLOY_ERROR_RESPONSES,
 )
-def deploy(
+async def deploy(
     payload: DeployNodeRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> NodeDeployResponse:
-    event = _service(current_user, db).deploy_strategy(
+    event = await _service(current_user, session_factory, redis_client).deploy_strategy(
         payload.strategy_id,
         config_overrides=payload.config or None,
     )
@@ -182,13 +202,17 @@ def deploy(
     response_model=NodeActionResponse,
     responses=NODE_ACTION_ERROR_RESPONSES,
 )
-def run_node(
+async def run_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> NodeActionResponse:
     return NodeActionResponse.from_event(
-        _service(current_user, db).node_action("run", payload.node_id),
+        await _service(current_user, session_factory, redis_client).node_action(
+            "run",
+            payload.node_id,
+        ),
     )
 
 
@@ -200,13 +224,17 @@ def run_node(
     response_model=NodeActionResponse,
     responses=NODE_ACTION_ERROR_RESPONSES,
 )
-def stop_node(
+async def stop_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> NodeActionResponse:
     return NodeActionResponse.from_event(
-        _service(current_user, db).node_action("stop", payload.node_id),
+        await _service(current_user, session_factory, redis_client).node_action(
+            "stop",
+            payload.node_id,
+        ),
     )
 
 
@@ -217,13 +245,17 @@ def stop_node(
     response_model=NodeActionResponse,
     responses=NODE_ACTION_ERROR_RESPONSES,
 )
-def status_node(
+async def status_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> NodeActionResponse:
     return NodeActionResponse.from_event(
-        _service(current_user, db).node_action("status", payload.node_id),
+        await _service(current_user, session_factory, redis_client).node_action(
+            "status",
+            payload.node_id,
+        ),
     )
 
 
@@ -235,13 +267,17 @@ def status_node(
     response_model=NodeActionResponse,
     responses=NODE_ACTION_ERROR_RESPONSES,
 )
-def restart_node(
+async def restart_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> NodeActionResponse:
     return NodeActionResponse.from_event(
-        _service(current_user, db).node_action("restart", payload.node_id),
+        await _service(current_user, session_factory, redis_client).node_action(
+            "restart",
+            payload.node_id,
+        ),
     )
 
 
@@ -253,13 +289,17 @@ def restart_node(
     response_model=NodeActionResponse,
     responses=NODE_ACTION_ERROR_RESPONSES,
 )
-def delete_node(
+async def delete_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> NodeActionResponse:
     return NodeActionResponse.from_event(
-        _service(current_user, db).node_action("delete", payload.node_id),
+        await _service(current_user, session_factory, redis_client).node_action(
+            "delete",
+            payload.node_id,
+        ),
     )
 
 
@@ -270,13 +310,17 @@ def delete_node(
     response_model=NodeActionResponse,
     responses=NODE_ACTION_ERROR_RESPONSES,
 )
-def halt_node(
+async def halt_node(
     payload: NodeActionRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> NodeActionResponse:
     return NodeActionResponse.from_event(
-        _service(current_user, db).node_action("halt", payload.node_id),
+        await _service(current_user, session_factory, redis_client).node_action(
+            "halt",
+            payload.node_id,
+        ),
     )
 
 
@@ -292,11 +336,12 @@ def halt_node(
     ),
     response_model=TraderListResponse,
 )
-def list_traders(
+async def list_traders(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).list_traders()
+    return await _service(current_user, session_factory, redis_client).list_traders()
 
 
 @router.get(
@@ -310,11 +355,12 @@ def list_traders(
     ),
     response_model=TradeOverviewResponse,
 )
-def list_trades(
+async def list_trades(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).list_trades()
+    return await _service(current_user, session_factory, redis_client).list_trades()
 
 
 @router.post(
@@ -335,10 +381,11 @@ def list_trades(
         502: {"model": ErrorEnvelope, "description": "Trading node error"},
     },
 )
-def snapshot_node(
+async def snapshot_node(
     payload: NodeSnapshotRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
     ref = payload.node_id or payload.container_name or payload.node
     if not ref:
@@ -347,4 +394,6 @@ def snapshot_node(
             "Provide node_id, container_name, or node",
             "validation_error",
         )
-    return _service(current_user, db).get_node_snapshot(ref)
+    return await _service(current_user, session_factory, redis_client).get_node_snapshot(
+        ref,
+    )

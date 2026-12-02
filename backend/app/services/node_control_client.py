@@ -1,45 +1,71 @@
-"""TCP client for trading-node control socket (API observe path).
+"""Async TCP client for trading-node control socket (API observe path).
 
 Reads a full newline-terminated reply so large snapshot JSON is supported.
 Backend talks to nodes directly on the Docker network — not via Conductor.
 """
 from __future__ import annotations
 
+import asyncio
 import json
-import socket
+import time
 from typing import Any
 
 
-def send_node_command(
+async def send_node_command(
     host: str,
     port: int,
     command: str,
     *,
     timeout_sec: float = 20.0,
 ) -> str:
+    deadline = time.monotonic() + max(float(timeout_sec), 0.1)
+
+    def _remaining() -> float:
+        rem = deadline - time.monotonic()
+        if rem <= 0:
+            raise TimeoutError(f"timed out after {timeout_sec}s")
+        return max(0.05, rem)
+
+    writer: asyncio.StreamWriter | None = None
     try:
-        with socket.create_connection((host, port), timeout=timeout_sec) as sock:
-            sock.sendall(f"{command.strip().lower()}\n".encode("utf-8"))
-            sock.settimeout(timeout_sec)
-            chunks: list[bytes] = []
-            while True:
-                data = sock.recv(65536)
-                if not data:
-                    break
-                chunks.append(data)
-                if b"\n" in data:
-                    break
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, port),
+            timeout=_remaining(),
+        )
+        writer.write(f"{command.strip().lower()}\n".encode("utf-8"))
+        await asyncio.wait_for(writer.drain(), timeout=_remaining())
+        chunks: list[bytes] = []
+        while True:
+            data = await asyncio.wait_for(
+                reader.read(65536),
+                timeout=_remaining(),
+            )
+            if not data:
+                break
+            chunks.append(data)
+            if b"\n" in data:
+                break
     except ConnectionRefusedError as exc:
         raise ConnectionError(f"cannot connect to trading node at {host}:{port}") from exc
+    except (asyncio.TimeoutError, TimeoutError) as exc:
+        detail = str(exc) or f"timed out after {timeout_sec}s"
+        raise ConnectionError(f"control socket error ({host}:{port}): {detail}") from exc
     except OSError as exc:
         raise ConnectionError(f"control socket error ({host}:{port}): {exc}") from exc
+    finally:
+        if writer is not None:
+            writer.close()
+            try:
+                await asyncio.wait_for(writer.wait_closed(), timeout=1.0)
+            except (OSError, asyncio.TimeoutError, TimeoutError):
+                pass
 
     return b"".join(chunks).decode("utf-8").strip()
 
 
-def fetch_node_snapshot(host: str, port: int, *, timeout_sec: float = 20.0) -> dict[str, Any]:
+async def fetch_node_snapshot(host: str, port: int, *, timeout_sec: float = 20.0) -> dict[str, Any]:
     """Request a full node snapshot over the control TCP socket."""
-    reply = send_node_command(host, port, "snapshot", timeout_sec=timeout_sec)
+    reply = await send_node_command(host, port, "snapshot", timeout_sec=timeout_sec)
     if reply.startswith("ERROR"):
         raise RuntimeError(reply)
     prefix = "OK SNAPSHOT "
@@ -99,19 +125,19 @@ def summary_from_full_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def fetch_node_summary(host: str, port: int, *, timeout_sec: float = 8.0) -> dict[str, Any]:
+async def fetch_node_summary(host: str, port: int, *, timeout_sec: float = 8.0) -> dict[str, Any]:
     """
     Lightweight trader summary.
 
     Prefers TCP ``summary``; falls back to full ``snapshot`` + trim for older nodes.
     """
     try:
-        reply = send_node_command(host, port, "summary", timeout_sec=timeout_sec)
+        reply = await send_node_command(host, port, "summary", timeout_sec=timeout_sec)
         return _parse_summary_payload(reply)
     except RuntimeError:
         pass
     except ConnectionError:
         raise
 
-    snapshot = fetch_node_snapshot(host, port, timeout_sec=max(timeout_sec, 15.0))
+    snapshot = await fetch_node_snapshot(host, port, timeout_sec=max(timeout_sec, 15.0))
     return summary_from_full_snapshot(snapshot)

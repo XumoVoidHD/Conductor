@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
+import redis.asyncio as aioredis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
@@ -37,9 +38,23 @@ async def lifespan(_app: FastAPI):
     except SQLAlchemyError:
         logger.exception("Database connection failed at startup")
         raise
-    yield
-    logger.info("Shutting down %s", settings.app_name)
-    engine.dispose()
+    _app.state.redis = aioredis.from_url(
+        settings.redis_url,
+        decode_responses=True,
+        socket_connect_timeout=5.0,
+        socket_timeout=10.0,
+        socket_keepalive=True,
+    )
+    try:
+        yield
+    finally:
+        logger.info("Shutting down %s", settings.app_name)
+        if getattr(_app.state, "redis", None) is not None:
+            try:
+                await _app.state.redis.aclose()
+            finally:
+                _app.state.redis = None
+        engine.dispose()
 
 
 app = FastAPI(

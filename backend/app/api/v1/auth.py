@@ -10,10 +10,13 @@ from fastapi.responses import JSONResponse
 import redis
 import redis.asyncio as aioredis
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import sessionmaker
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.deps import get_async_redis
 from app.core.deps import get_current_user
+from app.core.deps import get_session_factory
 from app.core.errors import NotFoundError
 from app.core.errors import ServiceUnavailableError
 from app.core.errors import UnauthorizedError
@@ -188,21 +191,17 @@ def me(current_user: User = Depends(get_current_user)) -> UserResponse:
 )
 async def issue_ws_ticket(
     payload: WsTicketRequest,
-    request: Request,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> WsTicketResponse:
-    row = TradingNodeRepository(db).get_by_node_id(payload.node_id)
-    if row is None or row.user_id != current_user.id:
-        raise NotFoundError(f"Node '{payload.node_id}' not found for your account.")
+    with session_factory() as db:
+        row = TradingNodeRepository(db).get_by_node_id(payload.node_id)
+        if row is None or row.user_id != current_user.id:
+            raise NotFoundError(f"Node '{payload.node_id}' not found for your account.")
 
     settings = get_settings()
-    redis_client = getattr(request.app.state, "redis", None)
-    own_client = None
     try:
-        if redis_client is None:
-            own_client = aioredis.from_url(settings.redis_url, decode_responses=True)
-            redis_client = own_client
         ticket = await create_ws_ticket(
             redis_client,
             user_id=current_user.id,
@@ -211,8 +210,5 @@ async def issue_ws_ticket(
         )
     except redis.RedisError as exc:
         raise ServiceUnavailableError("Redis unavailable.") from exc
-    finally:
-        if own_client is not None:
-            await own_client.aclose()
 
     return WsTicketResponse(ticket=ticket, expires_in=settings.ws_ticket_ttl_sec)

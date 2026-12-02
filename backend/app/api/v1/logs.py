@@ -36,16 +36,23 @@ async def _stream_node_logs_impl(
     own_client = None
     try:
         if redis_client is None:
-            own_client = aioredis.from_url(settings.redis_url, decode_responses=True)
+            own_client = aioredis.from_url(
+                settings.redis_url,
+                decode_responses=True,
+                socket_connect_timeout=5.0,
+                socket_timeout=10.0,
+                socket_keepalive=True,
+            )
             redis_client = own_client
-        consumed = await consume_ws_ticket(redis_client, ticket)
+        try:
+            consumed = await consume_ws_ticket(redis_client, ticket)
+        finally:
+            if own_client is not None:
+                await own_client.aclose()
     except redis.RedisError:
         await websocket.send_json({"error": "Authentication service unavailable."})
         await websocket.close(code=1011)
         return
-    finally:
-        if own_client is not None:
-            await own_client.aclose()
 
     if consumed is None or consumed[1] != node_id:
         await websocket.send_json({"error": "Invalid or expired WebSocket ticket."})
@@ -53,23 +60,31 @@ async def _stream_node_logs_impl(
         return
 
     ticket_user_id, _ = consumed
+    auth_error: tuple[str, int] | None = None
+    username = ""
+    runtime = ""
+    container_ref = ""
     db: Session = SessionLocal()
     try:
         user = UserRepository(db).get_by_id(ticket_user_id)
         if user is None or not user.is_active:
-            await websocket.send_json({"error": "User not found or inactive."})
-            await websocket.close(code=4401)
-            return
-        row = TradingNodeRepository(db).get_by_node_id(node_id)
-        if row is None or row.user_id != user.id:
-            await websocket.send_json({"error": "Node not found"})
-            await websocket.close(code=4404)
-            return
-        username = user.username
-        runtime = row.runtime
-        container_ref = _container_ref(row)
+            auth_error = ("User not found or inactive.", 4401)
+        else:
+            row = TradingNodeRepository(db).get_by_node_id(node_id)
+            if row is None or row.user_id != user.id:
+                auth_error = ("Node not found", 4404)
+            else:
+                username = user.username
+                runtime = row.runtime
+                container_ref = _container_ref(row)
     finally:
         db.close()
+
+    if auth_error is not None:
+        err_msg, close_code = auth_error
+        await websocket.send_json({"error": err_msg})
+        await websocket.close(code=close_code)
+        return
 
     try:
         await websocket.send_json({"type": "connected", "node_id": node_id})

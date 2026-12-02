@@ -1,9 +1,18 @@
 """Dashboard / Conductor control business logic."""
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime
+from datetime import timezone
+from types import SimpleNamespace
 from typing import Any
 
+import redis.asyncio as aioredis
+from sqlalchemy.orm import Session
+from sqlalchemy.orm import sessionmaker
+
 from app.core.config import get_settings
+from app.core.database import SessionLocal
 from app.core.errors import BadGatewayError
 from app.core.errors import BadRequestError
 from app.core.errors import ConflictError
@@ -22,19 +31,30 @@ logger = get_logger(__name__)
 
 
 class DashboardService:
-    def __init__(self, user: User, db: Session) -> None:
+    def __init__(
+        self,
+        user: User,
+        *,
+        session_factory: sessionmaker[Session] = SessionLocal,
+        redis_client: aioredis.Redis | None = None,
+    ) -> None:
         self._settings = get_settings()
-        self._conductor = ConductorClient()
-        self._db = db
-        self._strategies = StrategyRepository(db)
-        self._nodes = TradingNodeRepository(db)
+        self._session_factory = session_factory
+        self._conductor = ConductorClient(redis_client=redis_client)
         # Conductor multi-tenancy key = authenticated username (never trust client body).
-        self._user_id = user.username
         self._user = user
+        self._user_pk = user.id
+        self._user_id = user.username
+        self._user_role = user.role
+        self._max_trading_nodes = user.trading_nodes
+
+    async def aclose(self) -> None:
+        await self._conductor.aclose()
 
     def list_strategies(self) -> dict[str, Any]:
-        rows = self._strategies.list_accessible_for_user(self._user.id)
-        items = [StrategyRepository.to_api_dict(row) for row in rows]
+        with self._session_factory() as db:
+            rows = StrategyRepository(db).list_accessible_for_user(self._user_pk)
+            items = [StrategyRepository.to_api_dict(row) for row in rows]
         return {
             "strategies": items,
             "items": items,
@@ -44,7 +64,7 @@ class DashboardService:
             "has_more": False,
         }
 
-    def register_strategy(
+    async def register_strategy(
         self,
         *,
         filename: str | None = None,
@@ -64,18 +84,18 @@ class DashboardService:
                 )
         except ValueError as exc:
             raise BadRequestError(str(exc)) from exc
-        return self.register_strategy_from_location(location)
+        return await self.register_strategy_from_location(location)
 
-    def register_strategy_from_file(self, filename: str) -> dict[str, Any]:
+    async def register_strategy_from_file(self, filename: str) -> dict[str, Any]:
         from shared.artifacts import ArtifactLocation
 
         try:
             location = ArtifactLocation.local_strategies(filename)
         except ValueError as exc:
             raise BadRequestError(str(exc)) from exc
-        return self.register_strategy_from_location(location)
+        return await self.register_strategy_from_location(location)
 
-    def register_strategy_from_location(self, location) -> dict[str, Any]:
+    async def register_strategy_from_location(self, location) -> dict[str, Any]:
         """
         Register a strategy from ``source_url`` + ``source_path``.
 
@@ -95,77 +115,83 @@ class DashboardService:
             )
 
         try:
-            discovered = discover_strategy_from_location(location)
+            discovered = await asyncio.to_thread(discover_strategy_from_location, location)
         except FileNotFoundError as exc:
             raise NotFoundError(str(exc)) from exc
         except ValueError as exc:
             raise BadRequestError(str(exc)) from exc
 
-        if self._strategies.get_by_slug(discovered.slug) is not None:
-            raise ConflictError(
-                f"Strategy slug '{discovered.slug}' already registered.",
-            )
+        as_system = self._user_role == UserRole.ADMIN
+        with self._session_factory() as db:
+            strategies = StrategyRepository(db)
+            if strategies.get_by_slug(discovered.slug) is not None:
+                raise ConflictError(
+                    f"Strategy slug '{discovered.slug}' already registered.",
+                )
 
-        as_system = self._user.role == UserRole.ADMIN
-        strategy = self._strategies.create(
-            slug=discovered.slug,
-            name=discovered.name,
-            description=discovered.description,
-            module=discovered.module,
-            class_name=discovered.class_name,
-            config_class=discovered.config_class,
-            default_config=discovered.default_config,
-            requires_market_data=discovered.requires_market_data,
-            created_by_user_id=None if as_system else self._user.id,
-            is_global=as_system,
-            source_url=discovered.source_url,
-            source_path=discovered.source_path,
-        )
+            strategy = strategies.create(
+                slug=discovered.slug,
+                name=discovered.name,
+                description=discovered.description,
+                module=discovered.module,
+                class_name=discovered.class_name,
+                config_class=discovered.config_class,
+                default_config=discovered.default_config,
+                requires_market_data=discovered.requires_market_data,
+                created_by_user_id=None if as_system else self._user_pk,
+                is_global=as_system,
+                source_url=discovered.source_url,
+                source_path=discovered.source_path,
+            )
+            result = StrategyRepository.to_api_dict(strategy)
+
         logger.info(
             "Registered strategy slug=%s uri=%s as %s by user=%s",
             discovered.slug,
             discovered.source_uri,
-            "SYSTEM" if as_system else self._user.username,
-            self._user.username,
+            "SYSTEM" if as_system else self._user_id,
+            self._user_id,
         )
-        return StrategyRepository.to_api_dict(strategy)
+        return result
 
     def grant_strategy_access(self, slug: str, username: str) -> dict[str, Any]:
-        strategy = self._strategies.get_by_slug(slug)
-        if strategy is None:
-            raise NotFoundError(f"Unknown strategy '{slug}'.")
-        if strategy.is_global:
-            raise BadRequestError("Global strategies are already available to all users.")
-        if strategy.created_by_user_id != self._user.id:
-            raise ForbiddenError("Only the strategy owner can grant access.")
+        with self._session_factory() as db:
+            strategies = StrategyRepository(db)
+            strategy = strategies.get_by_slug(slug)
+            if strategy is None:
+                raise NotFoundError(f"Unknown strategy '{slug}'.")
+            if strategy.is_global:
+                raise BadRequestError("Global strategies are already available to all users.")
+            if strategy.created_by_user_id != self._user_pk:
+                raise ForbiddenError("Only the strategy owner can grant access.")
 
-        target = UserRepository(self._db).get_by_username(username)
-        if target is None:
-            raise NotFoundError(f"User '{username}' not found.")
-        if target.id == self._user.id:
-            raise BadRequestError("Owner already has access.")
+            target = UserRepository(db).get_by_username(username)
+            if target is None:
+                raise NotFoundError(f"User '{username}' not found.")
+            if target.id == self._user_pk:
+                raise BadRequestError("Owner already has access.")
 
-        self._strategies.grant_access(
-            strategy=strategy,
-            user_id=target.id,
-            granted_by_user_id=self._user.id,
-        )
+            strategies.grant_access(
+                strategy=strategy,
+                user_id=target.id,
+                granted_by_user_id=self._user_pk,
+            )
+            return {
+                "slug": strategy.slug,
+                "granted_to": target.username,
+                "granted_by": self._user_id,
+            }
+
+    async def conductor_status(self) -> dict[str, Any]:
         return {
-            "slug": strategy.slug,
-            "granted_to": target.username,
-            "granted_by": self._user.username,
-        }
-
-    def conductor_status(self) -> dict[str, Any]:
-        return {
-            "redis_ok": self._conductor.ping(),
+            "redis_ok": await self._conductor.ping(),
             "user_id": self._user_id,
         }
 
-    def _live_nodes_by_id(self) -> dict[str, dict[str, Any]]:
+    async def _live_nodes_by_id(self) -> dict[str, dict[str, Any]]:
         """Best-effort live probe from Conductor; empty if Conductor is down."""
         try:
-            event = self._conductor.enqueue_and_wait(
+            event = await self._conductor.enqueue_and_wait(
                 {
                     "command": "list",
                     "user_id": self._user_id,
@@ -181,24 +207,46 @@ class DashboardService:
         nodes = (event.get("data") or {}).get("nodes", [])
         return {str(n["node_id"]): n for n in nodes if n.get("node_id")}
 
-    def list_nodes(self) -> dict[str, Any]:
-        rows = self._nodes.list_active_for_user(self._user.id)
-        live_by_id = self._live_nodes_by_id()
+    async def list_nodes(self) -> dict[str, Any]:
+        with self._session_factory() as db:
+            rows = TradingNodeRepository(db).list_active_for_user(self._user_pk)
+            snaps = [self._snapshot_node_row(row) for row in rows]
 
-        nodes: list[dict[str, Any]] = []
-        for row in rows:
-            live = live_by_id.get(row.node_id)
-            if live and live.get("status") and live["status"] != row.status:
-                updated = self._nodes.update_status(
-                    row.node_id,
-                    status=str(live["status"]),
-                    control_host=live.get("control_host"),
-                    control_port=live.get("control_port"),
-                    container_id=live.get("container_id"),
-                )
-                if updated is not None:
-                    row = updated
-            nodes.append(TradingNodeRepository.to_api_dict(row, live=live))
+        live_by_id = await self._live_nodes_by_id()
+
+        pending_updates = [
+            (snap, live_by_id.get(snap.node_id))
+            for snap in snaps
+            if self._live_differs_from_row(snap, live_by_id.get(snap.node_id))
+        ]
+        updated_by_id: dict[str, dict[str, Any]] = {}
+        if pending_updates:
+            with self._session_factory() as db:
+                repo = TradingNodeRepository(db)
+                for snap, live in pending_updates:
+                    assert live is not None
+                    updated = repo.update_status(
+                        snap.node_id,
+                        status=str(live.get("status") or snap.status),
+                        control_host=live.get("control_host"),
+                        control_port=live.get("control_port"),
+                        container_id=live.get("container_id"),
+                    )
+                    if updated is not None:
+                        updated_by_id[snap.node_id] = TradingNodeRepository.to_api_dict(
+                            updated,
+                            live=live,
+                        )
+
+        nodes: list[dict[str, Any]] = [
+            updated_by_id[snap.node_id]
+            if snap.node_id in updated_by_id
+            else TradingNodeRepository.to_api_dict(
+                snap,
+                live=live_by_id.get(snap.node_id),
+            )
+            for snap in snaps
+        ]
 
         return {
             "status": "ok",
@@ -206,17 +254,17 @@ class DashboardService:
             "nodes": nodes,
             "items": nodes,
             "node_count": len(nodes),
-            "max_trading_nodes": self._user.trading_nodes,
+            "max_trading_nodes": self._max_trading_nodes,
             "total": len(nodes),
             "limit": len(nodes) or 50,
             "offset": 0,
             "has_more": False,
         }
 
-    def _assert_node_quota(self) -> None:
+    def _assert_node_quota(self, db: Session) -> None:
         """Stopped nodes still count — only delete frees a slot."""
-        used = self._nodes.count_active_for_user(self._user.id)
-        limit = int(self._user.trading_nodes)
+        used = TradingNodeRepository(db).count_active_for_user(self._user_pk)
+        limit = int(self._max_trading_nodes)
         if used >= limit:
             raise QuotaExceededError(
                 (
@@ -227,17 +275,34 @@ class DashboardService:
                 meta={"node_count": used, "max_trading_nodes": limit},
             )
 
-    def deploy_strategy(
+    async def deploy_strategy(
         self,
         strategy_id: str,
         *,
         config_overrides: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        self._assert_node_quota()
+        with self._session_factory() as db:
+            self._assert_node_quota(db)
 
-        strategy = self._strategies.get_accessible_by_slug(self._user.id, strategy_id)
-        if strategy is None:
-            raise NotFoundError(f"Unknown or inaccessible strategy '{strategy_id}'")
+            strategy = StrategyRepository(db).get_accessible_by_slug(
+                self._user_pk,
+                strategy_id,
+            )
+            if strategy is None:
+                raise NotFoundError(f"Unknown or inaccessible strategy '{strategy_id}'")
+
+            strategy_pk = strategy.id
+            slug = strategy.slug
+            name = strategy.name
+            module = strategy.module
+            class_name = strategy.class_name
+            config_class = strategy.config_class
+            default_config = dict(strategy.default_config or {})
+            requires_market_data = bool(strategy.requires_market_data)
+            source_url = strategy.source_url
+            source_path = strategy.source_path
+            source_uri = strategy.source_uri
+            creator_label = strategy.creator_label
 
         api_key, api_secret = self._settings.bybit_credentials()
         if not api_key or not api_secret:
@@ -246,19 +311,19 @@ class DashboardService:
                 "(BYBIT_TESTNET_API_KEY / BYBIT_TESTNET_API_SECRET).",
             )
 
-        strategy_config = dict(strategy.default_config or {})
+        strategy_config = dict(default_config)
         if config_overrides:
             strategy_config.update(config_overrides)
 
         instrument_id = self._settings.bybit_instrument_id
-        if "instrument_id" not in strategy_config and strategy.requires_market_data:
+        if "instrument_id" not in strategy_config and requires_market_data:
             strategy_config["instrument_id"] = instrument_id
 
         command = {
             "command": "deploy",
             "user_id": self._user_id,
             "payload": {
-                "max_trading_nodes": self._user.trading_nodes,
+                "max_trading_nodes": self._max_trading_nodes,
                 "broker": {
                     "adapter": "bybit",
                     "config": {
@@ -270,24 +335,24 @@ class DashboardService:
                     },
                 },
                 "strategy": {
-                    "module": strategy.module,
-                    "class_name": strategy.class_name,
-                    "config_class": strategy.config_class,
+                    "module": module,
+                    "class_name": class_name,
+                    "config_class": config_class,
                     "config": strategy_config,
-                    "source_url": strategy.source_url,
-                    "source_path": strategy.source_path,
+                    "source_url": source_url,
+                    "source_path": source_path,
                 },
             },
         }
         logger.info(
             "Deploying strategy_id=%s uri=%s user_id=%s created_by=%s quota=%s",
             strategy_id,
-            strategy.source_uri,
+            source_uri,
             self._user_id,
-            strategy.creator_label,
-            self._user.trading_nodes,
+            creator_label,
+            self._max_trading_nodes,
         )
-        event = self._conductor.enqueue_and_wait(command)
+        event = await self._conductor.enqueue_and_wait(command)
         self._raise_if_error(event)
 
         data = event.get("data") or {}
@@ -296,89 +361,98 @@ class DashboardService:
             container_name = (
                 f"conductor-{node_id}" if data.get("runtime") == "docker" else None
             )
-            self._nodes.create(
-                node_id=node_id,
-                user_id=self._user.id,
-                strategy_id=strategy.id,
-                strategy_slug=strategy.slug,
-                strategy_name=strategy.name,
-                strategy_module=strategy.module,
-                strategy_class_name=strategy.class_name,
-                strategy_config=strategy_config,
-                broker_adapter=str(data.get("broker_adapter") or "bybit"),
-                runtime=str(data.get("runtime") or "docker"),
-                status=str(data.get("status") or "Initializing"),
-                control_host=data.get("control_host"),
-                control_port=data.get("control_port"),
-                container_id=data.get("container_id"),
-                container_name=container_name,
-                bootstrap_path=data.get("bootstrap_path"),
-            )
+            with self._session_factory() as db:
+                TradingNodeRepository(db).create(
+                    node_id=node_id,
+                    user_id=self._user_pk,
+                    strategy_id=strategy_pk,
+                    strategy_slug=slug,
+                    strategy_name=name,
+                    strategy_module=module,
+                    strategy_class_name=class_name,
+                    strategy_config=strategy_config,
+                    broker_adapter=str(data.get("broker_adapter") or "bybit"),
+                    runtime=str(data.get("runtime") or "docker"),
+                    status=str(data.get("status") or "Initializing"),
+                    control_host=data.get("control_host"),
+                    control_port=data.get("control_port"),
+                    container_id=data.get("container_id"),
+                    container_name=container_name,
+                    bootstrap_path=data.get("bootstrap_path"),
+                )
         return event
 
-    def _require_owned_node(self, node_id: str) -> Any:
-        owned = self._nodes.get_by_node_id(node_id)
-        if owned is None or owned.user_id != self._user.id:
+    def _require_owned_node(self, db: Session, node_id: str) -> Any:
+        owned = TradingNodeRepository(db).get_by_node_id(node_id)
+        if owned is None or owned.user_id != self._user_pk:
             raise NotFoundError(f"Node '{node_id}' not found for your account.")
         return owned
 
-    def _dispatch_node_command(self, action: str, node_id: str) -> dict[str, Any]:
+    async def _dispatch_node_command(self, action: str, node_id: str) -> dict[str, Any]:
         command: dict[str, Any] = {
             "command": action,
             "user_id": self._user_id,
             "node_id": node_id,
             "payload": {"graceful": True} if action in {"stop", "delete"} else {},
         }
-        event = self._conductor.enqueue_and_wait(command)
+        event = await self._conductor.enqueue_and_wait(command)
         if event.get("status") == "error":
             message = str(event.get("message") or "Conductor returned an error")
             if self._is_node_gone_message(message, node_id):
-                self._nodes.soft_delete(node_id)
-                used = self._nodes.count_active_for_user(self._user.id)
+                with self._session_factory() as db:
+                    nodes = TradingNodeRepository(db)
+                    nodes.soft_delete(node_id)
+                    used = nodes.count_active_for_user(self._user_pk)
                 raise NodeGoneError(
                     (
                         f"Node '{node_id}' is gone "
                         "(container missing or unknown to Conductor) "
                         "and was removed from your list. "
-                        f"Active nodes: {used}/{self._user.trading_nodes}."
+                        f"Active nodes: {used}/{self._max_trading_nodes}."
                     ),
                     meta={
                         "node_id": node_id,
                         "node_count": used,
-                        "max_trading_nodes": self._user.trading_nodes,
+                        "max_trading_nodes": self._max_trading_nodes,
                     },
                 )
             raise BadGatewayError(message)
         return event
 
-    def get_node(self, node_id: str) -> dict[str, Any]:
-        row = self._require_owned_node(node_id)
-        event = self._dispatch_node_command("status", node_id)
-        live_data = event.get("data") or {}
-        live_status = live_data.get("status")
-        if live_status and str(live_status) != row.status:
-            updated = self._nodes.update_status(
-                row.node_id,
-                status=str(live_status),
-                control_host=live_data.get("control_host"),
-                control_port=live_data.get("control_port"),
-                container_id=live_data.get("container_id"),
-            )
-            if updated is not None:
-                row = updated
-        return TradingNodeRepository.to_api_dict(row, live=live_data)
+    async def get_node(self, node_id: str) -> dict[str, Any]:
+        with self._session_factory() as db:
+            row = self._require_owned_node(db, node_id)
+            snap = self._snapshot_node_row(row)
 
-    def node_action(self, action: str, node_id: str) -> dict[str, Any]:
+        event = await self._dispatch_node_command("status", node_id)
+        live_data = event.get("data") or {}
+        if self._live_differs_from_row(snap, live_data):
+            with self._session_factory() as db:
+                updated = TradingNodeRepository(db).update_status(
+                    snap.node_id,
+                    status=str(live_data.get("status") or snap.status),
+                    control_host=live_data.get("control_host"),
+                    control_port=live_data.get("control_port"),
+                    container_id=live_data.get("container_id"),
+                )
+                if updated is not None:
+                    return TradingNodeRepository.to_api_dict(updated, live=live_data)
+        return TradingNodeRepository.to_api_dict(snap, live=live_data)
+
+    async def node_action(self, action: str, node_id: str) -> dict[str, Any]:
         allowed = {"run", "stop", "status", "restart", "delete", "halt", "reset"}
         if action not in allowed:
             raise BadRequestError(f"Unsupported action '{action}'")
 
-        self._require_owned_node(node_id)
-        event = self._dispatch_node_command(action, node_id)
+        with self._session_factory() as db:
+            self._require_owned_node(db, node_id)
+
+        event = await self._dispatch_node_command(action, node_id)
 
         data = event.get("data") or {}
         if action == "delete":
-            self._nodes.soft_delete(node_id)
+            with self._session_factory() as db:
+                TradingNodeRepository(db).soft_delete(node_id)
         else:
             status_value = data.get("status")
             if not status_value and action == "stop":
@@ -388,16 +462,17 @@ class DashboardService:
             if not status_value and action == "restart":
                 status_value = "Initializing"
             if status_value:
-                self._nodes.update_status(
-                    node_id,
-                    status=str(status_value),
-                    control_host=data.get("control_host"),
-                    control_port=data.get("control_port"),
-                    container_id=data.get("container_id"),
-                )
+                with self._session_factory() as db:
+                    TradingNodeRepository(db).update_status(
+                        node_id,
+                        status=str(status_value),
+                        control_host=data.get("control_host"),
+                        control_port=data.get("control_port"),
+                        container_id=data.get("container_id"),
+                    )
         return event
 
-    def get_node_snapshot(self, node_ref: str) -> dict[str, Any]:
+    async def get_node_snapshot(self, node_ref: str) -> dict[str, Any]:
         """
         Pull a full Nautilus snapshot from a live trading node.
 
@@ -409,49 +484,54 @@ class DashboardService:
         offline snapshot built from the DB record so callers can still inspect
         strategy identity and last known status.
         """
-        from datetime import datetime
-        from datetime import timezone
-
         from app.services.node_control_client import fetch_node_snapshot
 
-        row = self._nodes.get_by_ref(node_ref)
-        if row is None or row.user_id != self._user.id:
-            raise NotFoundError(f"Node '{node_ref}' not found for your account.")
+        with self._session_factory() as db:
+            row = TradingNodeRepository(db).get_by_ref(node_ref)
+            if row is None or row.user_id != self._user_pk:
+                raise NotFoundError(f"Node '{node_ref}' not found for your account.")
+            snap = self._snapshot_node_row(row)
 
-        host = row.control_host or row.container_name or f"conductor-{row.node_id}"
-        port = int(row.control_port or 9000)
-        container_name = row.container_name or f"conductor-{row.node_id}"
+        host, port = self._node_control_endpoint(snap)
+        container_name = snap.container_name or f"conductor-{snap.node_id}"
 
         try:
-            snapshot = fetch_node_snapshot(host, port)
+            snapshot = await fetch_node_snapshot(host, port)
             reachable = True
         except ConnectionError:
             reachable = False
-            snapshot = self._offline_snapshot(row, host=host, port=port)
+            snapshot = self._offline_snapshot(snap, host=host, port=port)
         except RuntimeError as exc:
             raise BadGatewayError(str(exc)) from exc
 
         if reachable:
             strategy_state = (snapshot.get("strategy") or {}).get("state")
+            next_status: str | None = None
             if strategy_state == "running":
-                self._nodes.update_status(row.node_id, status="Running")
+                next_status = "Running"
             elif strategy_state in {"stopped", "missing"}:
                 health = snapshot.get("health") or {}
                 if health.get("node_running"):
-                    self._nodes.update_status(row.node_id, status="Ready")
+                    next_status = "Ready"
+            if next_status is not None and next_status != snap.status:
+                with self._session_factory() as db:
+                    TradingNodeRepository(db).update_status(
+                        snap.node_id,
+                        status=next_status,
+                    )
 
         return {
-            "node_id": row.node_id,
+            "node_id": snap.node_id,
             "container_name": container_name,
-            "strategy_slug": row.strategy_slug,
-            "strategy_name": row.strategy_name,
+            "strategy_slug": snap.strategy_slug,
+            "strategy_name": snap.strategy_name,
             "reachable": reachable,
             "queried_via": {"host": host, "port": port},
             "snapshot": snapshot,
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    def list_traders(self) -> dict[str, Any]:
+    async def list_traders(self) -> dict[str, Any]:
         """
         Phase-1 observe: batch lightweight trader summaries for the user's nodes.
 
@@ -459,15 +539,13 @@ class DashboardService:
         concurrency. Offline nodes return a DB-backed stub. Frontend filters
         locally — this always returns the full set for the user.
         """
-        from concurrent.futures import ThreadPoolExecutor
-        from concurrent.futures import as_completed
-        from datetime import datetime
-        from datetime import timezone
-
         from app.services.node_control_client import fetch_node_summary
 
-        rows = self._nodes.list_active_for_user(self._user.id)
-        if not rows:
+        with self._session_factory() as db:
+            rows = TradingNodeRepository(db).list_active_for_user(self._user_pk)
+            items = [self._snapshot_node_row(row) for row in rows]
+
+        if not items:
             return {
                 "status": "ok",
                 "message": "0 trader(s)",
@@ -481,62 +559,57 @@ class DashboardService:
                 "captured_at": datetime.now(timezone.utc).isoformat(),
             }
 
-        def _one(row: Any) -> dict[str, Any]:
-            host = row.control_host or row.container_name or f"conductor-{row.node_id}"
-            port = int(row.control_port or 9000)
+        sem = asyncio.Semaphore(5)
+
+        async def _probe_with_sem(item: SimpleNamespace) -> dict[str, Any]:
+            host, port = self._node_control_endpoint(item)
             base = {
-                "node_id": row.node_id,
+                "node_id": item.node_id,
                 "trader_id": None,
-                "strategy_slug": row.strategy_slug,
-                "strategy_name": row.strategy_name,
-                "broker_adapter": row.broker_adapter,
-                "db_status": row.status,
+                "strategy_slug": item.strategy_slug,
+                "strategy_name": item.strategy_name,
+                "broker_adapter": item.broker_adapter,
+                "db_status": item.status,
                 "reachable": False,
                 "strategy_state": None,
                 "positions_open": 0,
                 "orders_open": 0,
                 "queried_via": {"host": host, "port": port},
             }
-            try:
-                summary = fetch_node_summary(host, port, timeout_sec=8.0)
-                strategy = summary.get("strategy") or {}
-                health = summary.get("health") or {}
-                return {
-                    **base,
-                    "trader_id": summary.get("trader_id"),
-                    "reachable": True,
-                    "strategy_state": strategy.get("state") or health.get("strategy_state"),
-                    "positions_open": int(summary.get("positions_open") or 0),
-                    "orders_open": int(summary.get("orders_open") or 0),
-                    "health": health,
-                    "captured_at": summary.get("captured_at"),
-                }
-            except ConnectionError:
-                return {
-                    **base,
-                    "trader_id": f"CONDUCTOR-{row.node_id.upper()}",
-                    "strategy_state": "offline",
-                    "offline_reason": f"unreachable at {host}:{port}",
-                    "captured_at": datetime.now(timezone.utc).isoformat(),
-                }
-            except RuntimeError as exc:
-                return {
-                    **base,
-                    "trader_id": f"CONDUCTOR-{row.node_id.upper()}",
-                    "strategy_state": "error",
-                    "offline_reason": str(exc),
-                    "captured_at": datetime.now(timezone.utc).isoformat(),
-                }
+            async with sem:
+                try:
+                    summary = await fetch_node_summary(host, port, timeout_sec=8.0)
+                except ConnectionError:
+                    return {
+                        **base,
+                        "trader_id": f"CONDUCTOR-{item.node_id.upper()}",
+                        "strategy_state": "offline",
+                        "offline_reason": f"unreachable at {host}:{port}",
+                        "captured_at": datetime.now(timezone.utc).isoformat(),
+                    }
+                except RuntimeError as exc:
+                    return {
+                        **base,
+                        "trader_id": f"CONDUCTOR-{item.node_id.upper()}",
+                        "strategy_state": "error",
+                        "offline_reason": str(exc),
+                        "captured_at": datetime.now(timezone.utc).isoformat(),
+                    }
 
-        traders: list[dict[str, Any]] = []
-        # Small quotas → 3 concurrent TCP probes is enough
-        with ThreadPoolExecutor(max_workers=min(3, len(rows))) as pool:
-            futures = {pool.submit(_one, row): row.node_id for row in rows}
-            by_id: dict[str, dict[str, Any]] = {}
-            for fut in as_completed(futures):
-                by_id[futures[fut]] = fut.result()
-        # Stable order matching DB list
-        traders = [by_id[row.node_id] for row in rows if row.node_id in by_id]
+            strategy = summary.get("strategy") or {}
+            health = summary.get("health") or {}
+            return {
+                **base,
+                "trader_id": summary.get("trader_id"),
+                "reachable": True,
+                "strategy_state": strategy.get("state") or health.get("strategy_state"),
+                "positions_open": int(summary.get("positions_open") or 0),
+                "orders_open": int(summary.get("orders_open") or 0),
+                "health": health,
+                "captured_at": summary.get("captured_at"),
+            }
+
+        traders = list(await asyncio.gather(*[_probe_with_sem(item) for item in items]))
 
         return {
             "status": "ok",
@@ -551,20 +624,18 @@ class DashboardService:
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    def list_trades(self) -> dict[str, Any]:
+    async def list_trades(self) -> dict[str, Any]:
         """
         Batch TCP snapshots and flatten open positions, orders, and fills
         across all active nodes for the user.
         """
-        from concurrent.futures import ThreadPoolExecutor
-        from concurrent.futures import as_completed
-        from datetime import datetime
-        from datetime import timezone
-
         from app.services.node_control_client import fetch_node_snapshot
 
-        rows = self._nodes.list_active_for_user(self._user.id)
-        if not rows:
+        with self._session_factory() as db:
+            rows = TradingNodeRepository(db).list_active_for_user(self._user_pk)
+            items = [self._snapshot_node_row(row) for row in rows]
+
+        if not items:
             return {
                 "status": "ok",
                 "message": "0 node(s)",
@@ -584,42 +655,41 @@ class DashboardService:
                 "captured_at": datetime.now(timezone.utc).isoformat(),
             }
 
-        def _node_meta(row: Any, snapshot: dict[str, Any] | None, *, reachable: bool) -> dict[str, Any]:
+        def _node_meta(
+            item: SimpleNamespace,
+            snapshot: dict[str, Any] | None,
+            *,
+            reachable: bool,
+        ) -> dict[str, Any]:
             node = (snapshot or {}).get("node") or {}
             strategy = (snapshot or {}).get("strategy") or {}
             return {
-                "node_id": row.node_id,
-                "strategy_slug": row.strategy_slug,
-                "strategy_name": row.strategy_name,
-                "broker_adapter": row.broker_adapter,
+                "node_id": item.node_id,
+                "strategy_slug": item.strategy_slug,
+                "strategy_name": item.strategy_name,
+                "broker_adapter": item.broker_adapter,
                 "trader_id": node.get("trader_id"),
                 "strategy_state": strategy.get("state"),
                 "reachable": reachable,
             }
 
-        def _one(row: Any) -> dict[str, Any]:
-            host = row.control_host or row.container_name or f"conductor-{row.node_id}"
-            port = int(row.control_port or 9000)
-            try:
-                snapshot = fetch_node_snapshot(host, port, timeout_sec=15.0)
-            except ConnectionError:
-                return {
-                    "node_id": row.node_id,
-                    "reachable": False,
-                    "positions": [],
-                    "orders": [],
-                    "fills": [],
-                }
-            except RuntimeError:
-                return {
-                    "node_id": row.node_id,
-                    "reachable": False,
-                    "positions": [],
-                    "orders": [],
-                    "fills": [],
-                }
+        sem = asyncio.Semaphore(5)
 
-            meta = _node_meta(row, snapshot, reachable=True)
+        async def _probe_with_sem(item: SimpleNamespace) -> dict[str, Any]:
+            host, port = self._node_control_endpoint(item)
+            async with sem:
+                try:
+                    snapshot = await fetch_node_snapshot(host, port, timeout_sec=15.0)
+                except (ConnectionError, RuntimeError):
+                    return {
+                        "node_id": item.node_id,
+                        "reachable": False,
+                        "positions": [],
+                        "orders": [],
+                        "fills": [],
+                    }
+
+            meta = _node_meta(item, snapshot, reachable=True)
             positions_block = snapshot.get("positions") or {}
             orders_block = snapshot.get("orders") or {}
 
@@ -631,28 +701,19 @@ class DashboardService:
             fills = [{**meta, **fill} for fill in (snapshot.get("fills") or [])]
 
             return {
-                "node_id": row.node_id,
+                "node_id": item.node_id,
                 "reachable": True,
                 "positions": positions,
                 "orders": orders,
                 "fills": fills,
             }
 
-        by_id: dict[str, dict[str, Any]] = {}
-        with ThreadPoolExecutor(max_workers=min(3, len(rows))) as pool:
-            futures = {pool.submit(_one, row): row.node_id for row in rows}
-            for fut in as_completed(futures):
-                by_id[futures[fut]] = fut.result()
+        chunks = await asyncio.gather(*[_probe_with_sem(item) for item in items])
 
         positions: list[dict[str, Any]] = []
         orders: list[dict[str, Any]] = []
         fills: list[dict[str, Any]] = []
-        for row in rows:
-            chunk = by_id.get(row.node_id) or {
-                "positions": [],
-                "orders": [],
-                "fills": [],
-            }
+        for chunk in chunks:
             positions.extend(chunk.get("positions") or [])
             orders.extend(chunk.get("orders") or [])
             fills.extend(chunk.get("fills") or [])
@@ -662,7 +723,7 @@ class DashboardService:
             "status": "ok",
             "message": (
                 f"{len(positions)} position(s), {len(orders)} order(s), "
-                f"{len(fills)} fill(s) across {len(rows)} node(s)"
+                f"{len(fills)} fill(s) across {len(items)} node(s)"
             ),
             "positions": positions,
             "orders": orders,
@@ -673,7 +734,7 @@ class DashboardService:
             "total_positions": len(positions),
             "total_orders": len(orders),
             "total_fills": len(fills),
-            "node_count": len(rows),
+            "node_count": len(items),
             "limit": max_count or 50,
             "offset": 0,
             "has_more": False,
@@ -681,11 +742,52 @@ class DashboardService:
         }
 
     @staticmethod
+    def _snapshot_node_row(row: Any) -> SimpleNamespace:
+        return SimpleNamespace(
+            node_id=row.node_id,
+            user_id=getattr(row, "user_id", None),
+            strategy_id=getattr(row, "strategy_id", None),
+            strategy_slug=row.strategy_slug,
+            strategy_name=row.strategy_name,
+            strategy_module=getattr(row, "strategy_module", ""),
+            strategy_class_name=getattr(row, "strategy_class_name", ""),
+            strategy_config=dict(getattr(row, "strategy_config", None) or {}),
+            broker_adapter=row.broker_adapter,
+            runtime=getattr(row, "runtime", "docker"),
+            status=row.status,
+            control_host=getattr(row, "control_host", None),
+            control_port=getattr(row, "control_port", None),
+            container_id=getattr(row, "container_id", None),
+            container_name=getattr(row, "container_name", None),
+            bootstrap_path=getattr(row, "bootstrap_path", None),
+            created_at=getattr(row, "created_at", None),
+            stopped_at=getattr(row, "stopped_at", None),
+        )
+
+    @staticmethod
+    def _node_control_endpoint(snap: Any) -> tuple[str, int]:
+        host = snap.control_host or snap.container_name or f"conductor-{snap.node_id}"
+        port = int(snap.control_port or 9000)
+        return host, port
+
+    @staticmethod
+    def _live_differs_from_row(snap: Any, live: dict[str, Any] | None) -> bool:
+        if not live:
+            return False
+        live_status = live.get("status")
+        if live_status and str(live_status) != snap.status:
+            return True
+        if live.get("control_host") is not None and live.get("control_host") != snap.control_host:
+            return True
+        if live.get("control_port") is not None and live.get("control_port") != snap.control_port:
+            return True
+        if live.get("container_id") is not None and live.get("container_id") != snap.container_id:
+            return True
+        return False
+
+    @staticmethod
     def _offline_snapshot(row: Any, *, host: str, port: int) -> dict[str, Any]:
         """DB-backed snapshot when the trading node control socket is down."""
-        from datetime import datetime
-        from datetime import timezone
-
         status_label = row.status or "Stopped"
         return {
             "schema_version": 1,

@@ -3,13 +3,16 @@ from __future__ import annotations
 
 from typing import Any
 
+import redis.asyncio as aioredis
 from fastapi import APIRouter
 from fastapi import Depends
 from fastapi import status
 from sqlalchemy.orm import Session
+from sqlalchemy.orm import sessionmaker
 
-from app.core.database import get_db
+from app.core.deps import get_async_redis
 from app.core.deps import get_current_user
+from app.core.deps import get_session_factory
 from app.db.models.user import User
 from app.schemas.common import ErrorEnvelope
 from app.schemas.strategy import StrategyGrantAccessRequest
@@ -26,8 +29,16 @@ router = APIRouter(
 )
 
 
-def _service(current_user: User, db: Session) -> DashboardService:
-    return DashboardService(current_user, db)
+def _service(
+    current_user: User,
+    session_factory: sessionmaker[Session],
+    redis_client: aioredis.Redis,
+) -> DashboardService:
+    return DashboardService(
+        current_user,
+        session_factory=session_factory,
+        redis_client=redis_client,
+    )
 
 
 @router.get(
@@ -40,9 +51,10 @@ def _service(current_user: User, db: Session) -> DashboardService:
 )
 def list_strategies(
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).list_strategies()
+    return _service(current_user, session_factory, redis_client).list_strategies()
 
 
 @router.post(
@@ -59,12 +71,13 @@ def list_strategies(
         409: {"model": ErrorEnvelope, "description": "Strategy slug already registered"},
     },
 )
-def register_strategy(
+async def register_strategy(
     payload: StrategyRegisterRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).register_strategy(
+    return await _service(current_user, session_factory, redis_client).register_strategy(
         filename=payload.filename,
         source_url=payload.source_url,
         source_path=payload.source_path,
@@ -81,6 +94,10 @@ def grant_strategy_access(
     slug: str,
     payload: StrategyGrantAccessRequest,
     current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, db).grant_strategy_access(slug, payload.username)
+    return _service(current_user, session_factory, redis_client).grant_strategy_access(
+        slug,
+        payload.username,
+    )
