@@ -6,7 +6,7 @@ Build an automated `pytest` suite covering the API, orchestrator, and trading-no
 ---
 
 ## Why
-- Right now, there are **zero automated tests** for `backend`, `conductor_node`, `trading_node`, or `frontend` in the repo — regressions (like missing `shared/` in `backend/Dockerfile` or broken migrations) are only caught manually at runtime.
+- At the start of Phase 11, Phase 9 and 10 backend regressions and the IBKR trading safety test already exist. Reuse them and expand missing API/worker contracts; automate migration and image checks so regressions are caught in CI.
 - Manually checking 15+ Bruno endpoints after every change doesn't scale as the API grows.
 
 ---
@@ -33,3 +33,7 @@ Build an automated `pytest` suite covering the API, orchestrator, and trading-no
 ## How to verify
 - Run `pytest` locally and confirm all tests pass cleanly.
 - Open a PR or push to `main` and confirm the GitHub Actions CI workflow passes green across backend tests, frontend typecheck/build, and Docker image builds.
+
+## Implementation status
+
+Implemented in Phase 11; see [test setup and verification](../docs/phase-11-testing.md). Local automated suites, OpenAPI/Bruno export, frontend typecheck/build and all four Docker builds passed. GitHub Actions is configured and awaits its first remote run; no push or deploy was performed.

@@ -110,3 +110,8 @@ tests plus 9 subtests; OpenAPI/Bruno check passed with 45 paths; clean temporary
 independent review outcomes are recorded below after completion. Issue #16 fixes
 the existing Phase 10 migration test's hardcoded `/workspace/backend` directory.
 GitHub Actions awaits its first remote run: no push or deployment was authorized.
+
+All four local Docker builds passed using the repository Dockerfiles (backend,
+conductor, trading node, frontend). The backend image resolved current runtime
+dependencies afresh; a second test run installs the declared development
+requirements on that new image, matching CI's dependency resolution.
