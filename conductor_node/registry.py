@@ -10,6 +10,9 @@ from typing import Literal
 
 NodeRuntimeKind = Literal["subprocess", "docker"]
 
+MIN_CONTROL_PORT = 1
+MAX_CONTROL_PORT = 65535
+
 
 @dataclass
 class RunningNode:
@@ -38,13 +41,21 @@ class RunningNode:
 class NodeRegistry:
     _nodes: dict[str, RunningNode] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
+    _port_base: int = 9000
     _next_control_port: int = 9000
     # Ports handed out by allocate_control_port but not yet tied to a RunningNode
     # (or still held by a registered node). Prevents concurrent deploy races.
     _reserved_ports: set[int] = field(default_factory=set)
 
     def configure_port_base(self, control_port_base: int) -> None:
-        self._next_control_port = control_port_base
+        if not (MIN_CONTROL_PORT <= control_port_base <= MAX_CONTROL_PORT):
+            raise ValueError(
+                f"control_port_base {control_port_base} out of range "
+                f"({MIN_CONTROL_PORT}..{MAX_CONTROL_PORT})",
+            )
+        with self._lock:
+            self._port_base = control_port_base
+            self._next_control_port = control_port_base
 
     def allocate_control_port(self, requested: int | None, *, runtime: NodeRuntimeKind) -> int:
         """
@@ -56,21 +67,31 @@ class NodeRegistry:
         """
         with self._lock:
             if requested is not None:
+                if not (MIN_CONTROL_PORT <= requested <= MAX_CONTROL_PORT):
+                    raise ValueError(
+                        f"control port {requested} out of range "
+                        f"({MIN_CONTROL_PORT}..{MAX_CONTROL_PORT})",
+                    )
                 if self._port_taken(requested, runtime=runtime):
                     raise ValueError(f"control port {requested} is already in use")
                 self._reserved_ports.add(requested)
                 return requested
 
+            if not (self._port_base <= self._next_control_port <= MAX_CONTROL_PORT):
+                self._next_control_port = self._port_base
+
             start = self._next_control_port
-            for _ in range(10_000):
+            span = MAX_CONTROL_PORT - self._port_base + 1
+            max_attempts = min(10_000, span)
+            for _ in range(max_attempts):
                 port = self._next_control_port
-                self._next_control_port += 1
+                self._next_control_port = port + 1 if port < MAX_CONTROL_PORT else self._port_base
                 if not self._port_taken(port, runtime=runtime):
                     self._reserved_ports.add(port)
                     return port
             raise ValueError(
                 f"no free control ports from base {start} "
-                f"(checked 10000 candidates for runtime={runtime})",
+                f"(checked {max_attempts} candidates for runtime={runtime})",
             )
 
     def release_control_port(self, port: int) -> None:
@@ -113,7 +134,13 @@ class NodeRegistry:
                 self._reserved_ports.add(node.control_port)
             if self._nodes:
                 max_port = max(n.control_port for n in self._nodes.values())
-                self._next_control_port = max(self._next_control_port, max_port + 1)
+                if max_port >= MAX_CONTROL_PORT:
+                    self._next_control_port = self._port_base
+                else:
+                    next_port = max(self._next_control_port, max_port + 1)
+                    self._next_control_port = (
+                        next_port if next_port <= MAX_CONTROL_PORT else self._port_base
+                    )
 
     def get(self, node_id: str) -> RunningNode | None:
         with self._lock:

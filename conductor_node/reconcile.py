@@ -52,17 +52,39 @@ def _parse_port(raw_port: Any) -> int | None:
         port = int(raw_port)
     except (TypeError, ValueError):
         return None
-    return port if port > 0 else None
+    return port if 1 <= port <= 65535 else None
+
+
+def _load_env_bootstrap(container: Container) -> dict[str, Any] | None:
+    env_list = ((getattr(container, "attrs", None) or {}).get("Config") or {}).get("Env") or []
+    prefix = "CONDUCTOR_BOOTSTRAP_JSON="
+    for entry in env_list:
+        if not isinstance(entry, str) or not entry.startswith(prefix):
+            continue
+        raw_json = entry[len(prefix) :]
+        try:
+            parsed = json.loads(raw_json)
+        except json.JSONDecodeError as exc:
+            print(f"[reconcile] warning: invalid CONDUCTOR_BOOTSTRAP_JSON env: {exc}")
+            return None
+        if isinstance(parsed, dict):
+            return parsed
+        return None
+    return None
 
 
 def _resolve_control_port(
     container: Container,
     node_id: str,
+    labels: dict[str, Any],
     bootstrap: dict[str, Any],
 ) -> int:
     parsed_port = _parse_port(bootstrap.get("control_port"))
     if parsed_port is not None:
         return parsed_port
+    label_port = _parse_port(labels.get("conductor.control_port"))
+    if label_port is not None:
+        return label_port
     try:
         published = extract_published_port(container)
     except (NotFound, APIError) as exc:
@@ -118,7 +140,7 @@ def _reconcile_container(
         print(f"[reconcile] warning: failed to refresh container {node_id}: {exc}")
 
     bootstrap_path = nodes_dir / node_id / "bootstrap.json"
-    bootstrap = _load_bootstrap(bootstrap_path) or {}
+    bootstrap = _load_bootstrap(bootstrap_path) or _load_env_bootstrap(container) or {}
 
     user_id = str(bootstrap.get("user_id") or labels.get("conductor.user_id") or "").strip()
     if not user_id:
@@ -127,7 +149,7 @@ def _reconcile_container(
 
     default_host = container_name_for(node_id)
     control_host = str(bootstrap.get("control_host") or default_host).strip() or default_host
-    control_port = _resolve_control_port(container, node_id, bootstrap)
+    control_port = _resolve_control_port(container, node_id, labels, bootstrap)
 
     broker_block = bootstrap.get("broker")
     broker_from_bootstrap = broker_block.get("adapter") if isinstance(broker_block, dict) else None
@@ -159,11 +181,18 @@ def _reconcile_container(
     )
 
 
-def reconcile_registry(registry: NodeRegistry, *, nodes_dir: Path = NODES_DIR) -> int:
+def reconcile_registry(
+    registry: NodeRegistry,
+    *,
+    nodes_dir: Path = NODES_DIR,
+    raise_on_error: bool = False,
+) -> int:
     """Reconstruct Docker trading-node entries into registry at startup."""
     try:
         containers = list_trading_node_containers()
-    except Exception as exc:  # noqa: BLE001 — startup must proceed even if Docker is unreachable
+    except Exception as exc:  # noqa: BLE001 — startup may retry if Docker is unreachable
+        if raise_on_error:
+            raise
         print(f"[reconcile] warning: unable to list trading-node containers: {exc}")
         return 0
 

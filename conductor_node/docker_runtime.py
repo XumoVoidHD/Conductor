@@ -128,6 +128,7 @@ def spawn_trading_node_container(
             "conductor.role": "trading-node",
             "conductor.node_id": node_id,
             "conductor.user_id": user_id,
+            "conductor.control_port": str(control_port),
         },
         "extra_hosts": {"host.docker.internal": "host-gateway"},
     }
