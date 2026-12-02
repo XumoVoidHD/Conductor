@@ -89,12 +89,31 @@ class NodeRegistry:
             return port in host_ports_in_use()
         return False
 
-    def add(self, node: RunningNode) -> None:
+    def add(self, node: RunningNode, *, replace: bool = False) -> None:
         with self._lock:
-            if node.node_id in self._nodes and self._nodes[node.node_id].is_alive():
+            previous = self._nodes.get(node.node_id)
+            if not replace and previous is not None and previous.is_alive():
                 raise ValueError(f"node_id {node.node_id} is already running")
             self._nodes[node.node_id] = node
+            if (
+                previous is not None
+                and previous.control_port != node.control_port
+                and not any(
+                    other.control_port == previous.control_port
+                    for other in self._nodes.values()
+                )
+            ):
+                self._reserved_ports.discard(previous.control_port)
             self._reserved_ports.add(node.control_port)
+
+    def sync_port_allocator(self) -> None:
+        """Reserve ports of all registered nodes and advance _next_control_port."""
+        with self._lock:
+            for node in self._nodes.values():
+                self._reserved_ports.add(node.control_port)
+            if self._nodes:
+                max_port = max(n.control_port for n in self._nodes.values())
+                self._next_control_port = max(self._next_control_port, max_port + 1)
 
     def get(self, node_id: str) -> RunningNode | None:
         with self._lock:

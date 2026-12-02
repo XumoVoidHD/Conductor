@@ -1,6 +1,7 @@
 """Docker runtime for trading node containers."""
 from __future__ import annotations
 
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,38 +26,51 @@ def _client() -> docker.DockerClient:
     return docker.from_env()
 
 
+def list_trading_node_containers() -> list[Container]:
+    """Return all Conductor trading-node containers (running and stopped)."""
+    client = _client()
+    return client.containers.list(
+        all=True,
+        filters={"label": "conductor.role=trading-node"},
+    )
+
+
+def _iter_container_host_ports(container: Container) -> Iterator[int]:
+    """Yield host ports bound or published on a container."""
+    attrs = container.attrs or {}
+    host_config = attrs.get("HostConfig") or {}
+    bindings = host_config.get("PortBindings")
+    if bindings is None:
+        container.reload()
+        attrs = container.attrs or {}
+        host_config = attrs.get("HostConfig") or {}
+        bindings = host_config.get("PortBindings") or {}
+    for mapping in (bindings, container.ports):
+        for host_binds in (mapping or {}).values():
+            if not host_binds:
+                continue
+            for bind in host_binds:
+                host_port = bind.get("HostPort")
+                if host_port:
+                    yield int(host_port)
+
+
+def _extract_container_host_ports(container: Container) -> set[int]:
+    """Return all host ports bound or published on a container."""
+    return set(_iter_container_host_ports(container))
+
+
+def extract_published_port(container: Container) -> int | None:
+    """Return the first published host port found on a container, or None."""
+    return next(_iter_container_host_ports(container), None)
+
+
 def host_ports_in_use() -> set[int]:
     """Host ports already claimed by Conductor trading-node containers."""
     ports: set[int] = set()
     try:
-        client = _client()
-        containers = client.containers.list(
-            all=True,
-            filters={"label": "conductor.role=trading-node"},
-        )
-        for container in containers:
-            attrs = container.attrs or {}
-            host_config = attrs.get("HostConfig") or {}
-            bindings = host_config.get("PortBindings")
-            if bindings is None:
-                container.reload()
-                attrs = container.attrs or {}
-                host_config = attrs.get("HostConfig") or {}
-                bindings = host_config.get("PortBindings") or {}
-            for host_binds in (bindings or {}).values():
-                if not host_binds:
-                    continue
-                for bind in host_binds:
-                    host_port = bind.get("HostPort")
-                    if host_port:
-                        ports.add(int(host_port))
-            for port_bindings in (container.ports or {}).values():
-                if not port_bindings:
-                    continue
-                for bind in port_bindings:
-                    host_port = bind.get("HostPort")
-                    if host_port:
-                        ports.add(int(host_port))
+        for container in list_trading_node_containers():
+            ports.update(_extract_container_host_ports(container))
     except Exception:  # noqa: BLE001 — best-effort; allocator still checks registry
         return ports
     return ports

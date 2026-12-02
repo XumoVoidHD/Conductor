@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from conductor_node.handlers import CommandHandler
+from conductor_node.reconcile import reconcile_registry
+from conductor_node.redis_bus import RedisBus
 from conductor_node.registry import NodeRegistry
 from conductor_node.schemas import ConductorCommand
 from conductor_node.settings import CONTROL_PORT_BASE
@@ -12,7 +14,6 @@ from conductor_node.settings import NODE_RUNTIME
 from conductor_node.settings import REDIS_URL
 from conductor_node.settings import REPLY_KEY_PREFIX
 from conductor_node.settings import REPLY_TTL_SEC
-from conductor_node.redis_bus import RedisBus
 
 
 def run() -> None:
@@ -22,6 +23,9 @@ def run() -> None:
 
     registry = NodeRegistry()
     registry.configure_port_base(CONTROL_PORT_BASE)
+    reconciled: int | None = None
+    if NODE_RUNTIME == "docker":
+        reconciled = reconcile_registry(registry)
     handler = CommandHandler(registry)
 
     print("=" * 60)
@@ -32,6 +36,8 @@ def run() -> None:
     print(f"Reply keys:     {REPLY_KEY_PREFIX}:<correlation_id> (ttl={REPLY_TTL_SEC}s)")
     print(f"Events audit:   {EVENTS_KEY} (max={EVENTS_MAX_LEN})")
     print(f"Node runtime:   {NODE_RUNTIME}")
+    if reconciled is not None:
+        print(f"Reconciled: {reconciled} existing node(s)")
     print("Waiting for deploy | stop | list | run | halt | status | reset ...")
     print("=" * 60)
 
