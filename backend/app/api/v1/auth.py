@@ -22,6 +22,8 @@ from app.core.errors import NotFoundError
 from app.core.errors import ServiceUnavailableError
 from app.core.errors import UnauthorizedError
 from app.core.errors import error_payload
+from app.core.rate_limit import check_rate_limit
+from app.core.rate_limit import client_ip_from_request
 from app.core.ws_auth import create_ws_ticket
 from app.db.models.user import User
 from app.repositories.trading_node_repository import TradingNodeRepository
@@ -76,14 +78,26 @@ def _clear_refresh_cookie(response: Response) -> None:
             "model": ErrorEnvelope,
             "description": "Username or email already exists",
         },
+        status.HTTP_429_TOO_MANY_REQUESTS: {
+            "model": ErrorEnvelope,
+            "description": "Rate limit exceeded",
+        },
     },
 )
-def register(
+async def register(
     payload: UserRegisterRequest,
-    db: Session = Depends(get_db),
+    request: Request,
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> UserResponse:
-    service = AuthService(db)
-    user = service.register(payload)
+    settings = get_settings()
+    await check_rate_limit(
+        redis_client,
+        scope="auth_register",
+        identifier=client_ip_from_request(request),
+        max_requests=settings.rate_limit_auth_per_min,
+    )
+    user = await run_db(session_factory, lambda db: AuthService(db).register(payload))
     return UserResponse.model_validate(user)
 
 
@@ -101,14 +115,31 @@ def register(
             "model": ErrorEnvelope,
             "description": "Invalid credentials",
         },
+        status.HTTP_429_TOO_MANY_REQUESTS: {
+            "model": ErrorEnvelope,
+            "description": "Rate limit exceeded",
+        },
     },
 )
-def login(
+async def login(
     payload: UserLoginRequest,
+    request: Request,
     response: Response,
-    db: Session = Depends(get_db),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> TokenResponse:
-    token_resp, raw_refresh = AuthService(db).login(payload)
+    settings = get_settings()
+    ident = f"{client_ip_from_request(request)}:{payload.username.strip().lower()}"
+    await check_rate_limit(
+        redis_client,
+        scope="auth_login",
+        identifier=ident,
+        max_requests=settings.rate_limit_auth_per_min,
+    )
+    token_resp, raw_refresh = await run_db(
+        session_factory,
+        lambda db: AuthService(db).login(payload),
+    )
     _set_refresh_cookie(response, raw_refresh)
     return token_resp
 

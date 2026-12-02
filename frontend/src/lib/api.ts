@@ -241,6 +241,22 @@ export interface TradeRow {
   reachable?: boolean;
 }
 
+export interface TradesResponse {
+  positions: TradeRow[];
+  orders: TradeRow[];
+  fills: TradeRow[];
+  position_count?: number;
+  order_count?: number;
+  fill_count?: number;
+  total_positions?: number;
+  total_orders?: number;
+  total_fills?: number;
+  node_count?: number;
+  limit?: number;
+  offset?: number;
+  has_more?: boolean;
+}
+
 export interface ValidationErrorItem {
   loc?: Array<string | number>;
   msg?: string;

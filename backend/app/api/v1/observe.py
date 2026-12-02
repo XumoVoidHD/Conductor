@@ -6,6 +6,7 @@ from typing import Any
 import redis.asyncio as aioredis
 from fastapi import APIRouter
 from fastapi import Depends
+from fastapi import Query
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
@@ -62,11 +63,20 @@ async def observe_status(
     response_model=TraderListResponse,
 )
 async def list_traders(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    node_id: str | None = Query(default=None),
+    broker: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return await _service(current_user, session_factory, redis_client).list_traders()
+    return await _service(current_user, session_factory, redis_client).list_traders(
+        limit=limit,
+        offset=offset,
+        node_id=node_id,
+        broker=broker,
+    )
 
 
 @router.get(
@@ -75,13 +85,27 @@ async def list_traders(
     description=(
         "Queries each active trading node via TCP snapshot and returns flattened "
         "open positions, open/inflight orders, and fills with node/strategy context. "
-        "Unreachable nodes contribute no rows. Filter client-side by node or broker."
+        "Unreachable nodes contribute no rows. Supports pagination and filtering by "
+        "node_id, broker, side, and status."
     ),
     response_model=TradeOverviewResponse,
 )
 async def list_trades(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    node_id: str | None = Query(default=None),
+    broker: str | None = Query(default=None),
+    side: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return await _service(current_user, session_factory, redis_client).list_trades()
+    return await _service(current_user, session_factory, redis_client).list_trades(
+        limit=limit,
+        offset=offset,
+        node_id=node_id,
+        broker=broker,
+        side=side,
+        status_filter=status_filter,
+    )

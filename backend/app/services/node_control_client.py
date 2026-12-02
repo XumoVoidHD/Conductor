@@ -63,9 +63,31 @@ async def send_node_command(
     return b"".join(chunks).decode("utf-8").strip()
 
 
-async def fetch_node_snapshot(host: str, port: int, *, timeout_sec: float = 20.0) -> dict[str, Any]:
+async def fetch_node_snapshot(
+    host: str,
+    port: int,
+    *,
+    timeout_sec: float = 20.0,
+    fill_limit: int | None = None,
+) -> dict[str, Any]:
     """Request a full node snapshot over the control TCP socket."""
-    reply = await send_node_command(host, port, "snapshot", timeout_sec=timeout_sec)
+    if fill_limit is not None and fill_limit > 0:
+        reply = await send_node_command(
+            host,
+            port,
+            f"snapshot {int(fill_limit)}",
+            timeout_sec=timeout_sec,
+        )
+        if reply.startswith("ERROR unknown command"):
+            reply = await send_node_command(
+                host,
+                port,
+                "snapshot",
+                timeout_sec=timeout_sec,
+            )
+    else:
+        reply = await send_node_command(host, port, "snapshot", timeout_sec=timeout_sec)
+
     if reply.startswith("ERROR"):
         raise RuntimeError(reply)
     prefix = "OK SNAPSHOT "

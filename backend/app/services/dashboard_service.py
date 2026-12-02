@@ -7,6 +7,7 @@ from datetime import timezone
 from types import SimpleNamespace
 from typing import Any
 
+import redis
 import redis.asyncio as aioredis
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
@@ -21,14 +22,53 @@ from app.core.errors import ForbiddenError
 from app.core.errors import NodeGoneError
 from app.core.errors import NotFoundError
 from app.core.errors import QuotaExceededError
+from app.core.errors import ServiceUnavailableError
 from app.core.logging import get_logger
+from app.core.rate_limit import check_rate_limit
 from app.db.models.user import User
 from app.repositories.strategy_repository import StrategyRepository
 from app.repositories.trading_node_repository import TradingNodeRepository
 from app.repositories.user_repository import UserRepository
+from app.schemas.node import NodeDeployResponse
 from app.services.conductor_client import ConductorClient
+from app.services.idempotency import IdempotencyService
 
 logger = get_logger(__name__)
+
+
+def _norm_lower(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped.lower() if stripped else None
+
+
+def _norm_exact(value: str | None) -> str | None:
+    if value is None:
+        return None
+    stripped = value.strip()
+    return stripped if stripped else None
+
+
+def _filter_node_items(
+    items: list[SimpleNamespace],
+    *,
+    node_id: str | None = None,
+    broker: str | None = None,
+) -> list[SimpleNamespace]:
+    node_id_norm = _norm_exact(node_id)
+    broker_norm = _norm_lower(broker)
+    if node_id_norm is None and broker_norm is None:
+        return items
+    return [
+        item
+        for item in items
+        if (node_id_norm is None or item.node_id == node_id_norm)
+        and (
+            broker_norm is None
+            or str(item.broker_adapter or "").lower() == broker_norm
+        )
+    ]
 
 
 class DashboardService:
@@ -52,17 +92,26 @@ class DashboardService:
     async def aclose(self) -> None:
         await self._conductor.aclose()
 
-    def list_strategies(self) -> dict[str, Any]:
-        with self._session_factory() as db:
+    async def list_strategies(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict[str, Any]:
+        def _load_strategies(db: Session) -> list[dict[str, Any]]:
             rows = StrategyRepository(db).list_accessible_for_user(self._user_pk)
-            items = [StrategyRepository.to_api_dict(row) for row in rows]
+            return [StrategyRepository.to_api_dict(row) for row in rows]
+
+        items = await run_db(self._session_factory, _load_strategies)
+        total = len(items)
+        page = items[offset : offset + limit]
         return {
-            "strategies": items,
-            "items": items,
-            "total": len(items),
-            "limit": len(items) or 50,
-            "offset": 0,
-            "has_more": False,
+            "strategies": page,
+            "items": page,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(page) < total,
         }
 
     async def register_strategy(
@@ -158,8 +207,8 @@ class DashboardService:
         )
         return result
 
-    def grant_strategy_access(self, slug: str, username: str) -> dict[str, Any]:
-        with self._session_factory() as db:
+    async def grant_strategy_access(self, slug: str, username: str) -> dict[str, Any]:
+        def _grant(db: Session) -> dict[str, Any]:
             strategies = StrategyRepository(db)
             strategy = strategies.get_by_slug(slug)
             if strategy is None:
@@ -186,6 +235,8 @@ class DashboardService:
                 "granted_by": self._user_id,
             }
 
+        return await run_db(self._session_factory, _grant)
+
     async def conductor_status(self) -> dict[str, Any]:
         return {
             "redis_ok": await self._conductor.ping(),
@@ -211,7 +262,14 @@ class DashboardService:
         nodes = (event.get("data") or {}).get("nodes", [])
         return {str(n["node_id"]): n for n in nodes if n.get("node_id")}
 
-    async def list_nodes(self) -> dict[str, Any]:
+    async def list_nodes(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        broker: str | None = None,
+        status_filter: str | None = None,
+    ) -> dict[str, Any]:
         def _load_snaps(db: Session) -> list[SimpleNamespace]:
             rows = TradingNodeRepository(db).list_active_for_user(self._user_pk)
             return [self._snapshot_node_row(row) for row in rows]
@@ -257,17 +315,34 @@ class DashboardService:
             for snap in snaps
         ]
 
+        broker_norm = _norm_lower(broker)
+        status_norm = _norm_lower(status_filter)
+        filtered = [
+            node
+            for node in nodes
+            if (
+                broker_norm is None
+                or str(node.get("broker_adapter") or "").lower() == broker_norm
+            )
+            and (
+                status_norm is None
+                or str(node.get("status") or "").lower() == status_norm
+            )
+        ]
+        total = len(filtered)
+        page = filtered[offset : offset + limit]
+
         return {
             "status": "ok",
-            "message": f"{len(nodes)} node(s)",
-            "nodes": nodes,
-            "items": nodes,
-            "node_count": len(nodes),
+            "message": f"{total} node(s)",
+            "nodes": page,
+            "items": page,
+            "node_count": len(snaps),
             "max_trading_nodes": self._max_trading_nodes,
-            "total": len(nodes),
-            "limit": len(nodes) or 50,
-            "offset": 0,
-            "has_more": False,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(page) < total,
         }
 
     def _assert_node_quota(self, db: Session) -> None:
@@ -397,6 +472,74 @@ class DashboardService:
 
             await run_db(self._session_factory, _record_node)
         return event
+
+    async def deploy_with_idempotency(
+        self,
+        strategy_id: str,
+        *,
+        config_overrides: dict[str, Any] | None = None,
+        request_payload: dict[str, Any],
+        idempotency_key: str | None = None,
+        redis_client: aioredis.Redis,
+    ) -> NodeDeployResponse:
+        """Deploy a strategy with optional Idempotency-Key caching and per-user rate limiting."""
+        user_key = str(self._user_pk)
+        idempotency: IdempotencyService | None = None
+        acquired = False
+        request_hash = ""
+
+        if idempotency_key is not None:
+            idempotency = IdempotencyService(
+                redis_client,
+                ttl_sec=self._settings.idempotency_ttl_sec,
+            )
+            request_hash = idempotency.request_fingerprint(request_payload)
+            acquired, cached_body = await idempotency.acquire(
+                user_key,
+                "deploy",
+                idempotency_key,
+                request_hash=request_hash,
+            )
+            if not acquired:
+                return NodeDeployResponse(**(cached_body or {}))
+
+        try:
+            await check_rate_limit(
+                redis_client,
+                scope="deploy",
+                identifier=user_key,
+                max_requests=self._settings.rate_limit_deploy_per_min,
+            )
+            event = await self.deploy_strategy(
+                strategy_id,
+                config_overrides=config_overrides,
+            )
+            resp = NodeDeployResponse.from_event(event)
+        except BaseException:
+            if acquired and idempotency is not None and idempotency_key is not None:
+                try:
+                    await idempotency.release(user_key, "deploy", idempotency_key)
+                except Exception:  # noqa: BLE001
+                    logger.warning(
+                        "Failed to release idempotency lock for user=%s",
+                        user_key,
+                        exc_info=True,
+                    )
+            raise
+
+        if acquired and idempotency is not None and idempotency_key is not None:
+            try:
+                await idempotency.store(
+                    user_key,
+                    "deploy",
+                    idempotency_key,
+                    request_hash=request_hash,
+                    body=resp.model_dump(mode="json"),
+                )
+            except (redis.RedisError, ServiceUnavailableError) as exc:
+                logger.warning("Failed to store idempotency response: %s", exc)
+
+        return resp
 
     def _require_owned_node(self, db: Session, node_id: str) -> Any:
         owned = TradingNodeRepository(db).get_by_node_id(node_id)
@@ -563,13 +706,19 @@ class DashboardService:
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    async def list_traders(self) -> dict[str, Any]:
+    async def list_traders(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        node_id: str | None = None,
+        broker: str | None = None,
+    ) -> dict[str, Any]:
         """
         Phase-1 observe: batch lightweight trader summaries for the user's nodes.
 
         Pulls TCP ``summary`` (or snapshot fallback) per node with bounded
-        concurrency. Offline nodes return a DB-backed stub. Frontend filters
-        locally — this always returns the full set for the user.
+        concurrency. Offline nodes return a DB-backed stub.
         """
         from app.services.node_control_client import fetch_node_summary
 
@@ -578,6 +727,7 @@ class DashboardService:
             return [self._snapshot_node_row(row) for row in rows]
 
         items = await run_db(self._session_factory, _load_traders_snaps)
+        items = _filter_node_items(items, node_id=node_id, broker=broker)
 
         if not items:
             return {
@@ -587,8 +737,8 @@ class DashboardService:
                 "items": [],
                 "trader_count": 0,
                 "total": 0,
-                "limit": 50,
-                "offset": 0,
+                "limit": limit,
+                "offset": offset,
                 "has_more": False,
                 "captured_at": datetime.now(timezone.utc).isoformat(),
             }
@@ -644,24 +794,35 @@ class DashboardService:
             }
 
         traders = list(await asyncio.gather(*[_probe_with_sem(item) for item in items]))
+        total = len(traders)
+        page = traders[offset : offset + limit]
 
         return {
             "status": "ok",
-            "message": f"{len(traders)} trader(s)",
-            "traders": traders,
-            "items": traders,
-            "trader_count": len(traders),
-            "total": len(traders),
-            "limit": len(traders) or 50,
-            "offset": 0,
-            "has_more": False,
+            "message": f"{total} trader(s)",
+            "traders": page,
+            "items": page,
+            "trader_count": len(page),
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "has_more": offset + len(page) < total,
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
 
-    async def list_trades(self) -> dict[str, Any]:
+    async def list_trades(
+        self,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        node_id: str | None = None,
+        broker: str | None = None,
+        side: str | None = None,
+        status_filter: str | None = None,
+    ) -> dict[str, Any]:
         """
         Batch TCP snapshots and flatten open positions, orders, and fills
-        across all active nodes for the user.
+        across matching active nodes for the user.
         """
         from app.services.node_control_client import fetch_node_snapshot
 
@@ -670,6 +831,7 @@ class DashboardService:
             return [self._snapshot_node_row(row) for row in rows]
 
         items = await run_db(self._session_factory, _load_trades_snaps)
+        items = _filter_node_items(items, node_id=node_id, broker=broker)
 
         if not items:
             return {
@@ -685,8 +847,8 @@ class DashboardService:
                 "total_orders": 0,
                 "total_fills": 0,
                 "node_count": 0,
-                "limit": 50,
-                "offset": 0,
+                "limit": limit,
+                "offset": offset,
                 "has_more": False,
                 "captured_at": datetime.now(timezone.utc).isoformat(),
             }
@@ -709,13 +871,19 @@ class DashboardService:
                 "reachable": reachable,
             }
 
+        fill_limit = (offset + limit) if limit > 0 else None
         sem = asyncio.Semaphore(5)
 
         async def _probe_with_sem(item: SimpleNamespace) -> dict[str, Any]:
             host, port = self._node_control_endpoint(item)
             async with sem:
                 try:
-                    snapshot = await fetch_node_snapshot(host, port, timeout_sec=15.0)
+                    snapshot = await fetch_node_snapshot(
+                        host,
+                        port,
+                        timeout_sec=15.0,
+                        fill_limit=fill_limit,
+                    )
                 except (ConnectionError, RuntimeError):
                     return {
                         "node_id": item.node_id,
@@ -754,26 +922,51 @@ class DashboardService:
             orders.extend(chunk.get("orders") or [])
             fills.extend(chunk.get("fills") or [])
 
-        max_count = max(len(positions), len(orders), len(fills))
+        side_norm = _norm_lower(side)
+        status_norm = _norm_lower(status_filter)
+        if side_norm is not None or status_norm is not None:
+            def _matches_row(row: dict[str, Any]) -> bool:
+                if side_norm is not None and str(row.get("side") or "").lower() != side_norm:
+                    return False
+                if status_norm is not None:
+                    row_status = row.get("status") or row.get("order_bucket")
+                    if str(row_status or "").lower() != status_norm:
+                        return False
+                return True
+
+            positions = [row for row in positions if _matches_row(row)]
+            orders = [row for row in orders if _matches_row(row)]
+            fills = [row for row in fills if _matches_row(row)]
+
+        total_positions = len(positions)
+        total_orders = len(orders)
+        total_fills = len(fills)
+
+        pos_page = positions[offset : offset + limit]
+        ord_page = orders[offset : offset + limit]
+        fill_page = fills[offset : offset + limit]
+
         return {
             "status": "ok",
             "message": (
-                f"{len(positions)} position(s), {len(orders)} order(s), "
-                f"{len(fills)} fill(s) across {len(items)} node(s)"
+                f"{len(pos_page)} position(s), {len(ord_page)} order(s), "
+                f"{len(fill_page)} fill(s) across {len(items)} node(s)"
             ),
-            "positions": positions,
-            "orders": orders,
-            "fills": fills,
-            "position_count": len(positions),
-            "order_count": len(orders),
-            "fill_count": len(fills),
-            "total_positions": len(positions),
-            "total_orders": len(orders),
-            "total_fills": len(fills),
+            "positions": pos_page,
+            "orders": ord_page,
+            "fills": fill_page,
+            "position_count": len(pos_page),
+            "order_count": len(ord_page),
+            "fill_count": len(fill_page),
+            "total_positions": total_positions,
+            "total_orders": total_orders,
+            "total_fills": total_fills,
             "node_count": len(items),
-            "limit": max_count or 50,
-            "offset": 0,
-            "has_more": False,
+            "limit": limit,
+            "offset": offset,
+            "has_more": any(
+                offset + limit < t for t in (total_positions, total_orders, total_fills)
+            ),
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
 

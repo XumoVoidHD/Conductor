@@ -305,6 +305,7 @@ def build_node_snapshot(
     recent_logs: list[str] | None = None,
     recent_errors: list[str] | None = None,
     shutting_down: bool = False,
+    fill_limit: int | None = None,
 ) -> dict[str, Any]:
     """Return a JSON-serializable snapshot of the live trading node."""
     cache = getattr(node, "cache", None)
@@ -348,6 +349,8 @@ def build_node_snapshot(
         lambda: [_serialize_instrument(i) for i in (_call(cache, "instruments", default=[]) or [])],
     )
     fills = section("fills", lambda: _collect_fills(cache))
+    if fills and fill_limit is not None and fill_limit > 0:
+        fills = fills[-fill_limit:]
     subscriptions = section("subscriptions", lambda: _collect_subscriptions(strategy))
     # Enrich subscriptions with cache bar types when strategy internals are empty
     if isinstance(subscriptions, dict) and cache is not None:

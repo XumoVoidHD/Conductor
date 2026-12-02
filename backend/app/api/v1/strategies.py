@@ -6,6 +6,7 @@ from typing import Any
 import redis.asyncio as aioredis
 from fastapi import APIRouter
 from fastapi import Depends
+from fastapi import Query
 from fastapi import status
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
@@ -49,12 +50,17 @@ def _service(
     ),
     response_model=StrategyListResponse,
 )
-def list_strategies(
+async def list_strategies(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, session_factory, redis_client).list_strategies()
+    return await _service(current_user, session_factory, redis_client).list_strategies(
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(
@@ -90,14 +96,18 @@ async def register_strategy(
     summary="Grant another user access to your strategy",
     response_model=StrategyGrantAccessResponse,
 )
-def grant_strategy_access(
+async def grant_strategy_access(
     slug: str,
     payload: StrategyGrantAccessRequest,
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, session_factory, redis_client).grant_strategy_access(
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).grant_strategy_access(
         slug,
         payload.username,
     )

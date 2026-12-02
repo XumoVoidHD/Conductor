@@ -228,7 +228,7 @@ async def _graceful_shutdown(
 
 
 def _reject_if_shutting_down(state: WorkerState, cmd: str) -> str | None:
-    if cmd in ("status", "kill", "snapshot", "summary"):
+    if cmd in ("status", "kill", "snapshot", "summary") or cmd.startswith("snapshot "):
         return None
     with state.lock:
         if state.shutting_down:
@@ -242,6 +242,7 @@ def _run_snapshot_on_loop(
     node: TradingNode,
     strategy_id: StrategyId,
     state: WorkerState,
+    fill_limit: int | None = None,
 ) -> dict[str, Any]:
     import concurrent.futures
 
@@ -266,6 +267,7 @@ def _run_snapshot_on_loop(
                     recent_logs=logs,
                     recent_errors=errors,
                     shutting_down=shutting_down,
+                    fill_limit=fill_limit,
                 ),
             )
         except Exception as exc:  # noqa: BLE001
@@ -358,8 +360,18 @@ def _handle_command(
                 return "OK worker=shutting_down"
         return f"OK strategy={_strategy_label(node, strategy_id)}"
 
-    if cmd == "snapshot":
+    if cmd == "snapshot" or cmd.startswith("snapshot "):
         import json
+
+        fill_limit: int | None = None
+        parts = cmd.split(maxsplit=1)
+        if len(parts) > 1:
+            try:
+                fill_limit = int(parts[1])
+            except ValueError:
+                return "ERROR invalid snapshot limit"
+            if fill_limit <= 0:
+                return "ERROR invalid snapshot limit"
 
         try:
             payload = _run_snapshot_on_loop(
@@ -367,6 +379,7 @@ def _handle_command(
                 node=node,
                 strategy_id=strategy_id,
                 state=state,
+                fill_limit=fill_limit,
             )
         except Exception as exc:  # noqa: BLE001
             state.push_error(f"snapshot failed: {exc}")

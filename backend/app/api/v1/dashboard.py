@@ -6,6 +6,8 @@ from typing import Any
 import redis.asyncio as aioredis
 from fastapi import APIRouter
 from fastapi import Depends
+from fastapi import Header
+from fastapi import Query
 from fastapi import status
 from pydantic import BaseModel
 from pydantic import Field
@@ -94,12 +96,17 @@ async def dashboard_status(
     ),
     response_model=StrategyListResponse,
 )
-def get_strategies(
+async def get_strategies(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, session_factory, redis_client).list_strategies()
+    return await _service(current_user, session_factory, redis_client).list_strategies(
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.post(
@@ -137,14 +144,18 @@ async def register_strategy(
     summary="Grant another user access to your strategy",
     response_model=StrategyGrantAccessResponse,
 )
-def grant_strategy_access(
+async def grant_strategy_access(
     slug: str,
     payload: StrategyGrantAccessRequest,
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return _service(current_user, session_factory, redis_client).grant_strategy_access(
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).grant_strategy_access(
         slug,
         payload.username,
     )
@@ -161,11 +172,20 @@ def grant_strategy_access(
     response_model=NodeListResponse,
 )
 async def get_nodes(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    broker: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return await _service(current_user, session_factory, redis_client).list_nodes()
+    return await _service(current_user, session_factory, redis_client).list_nodes(
+        limit=limit,
+        offset=offset,
+        broker=broker,
+        status_filter=status_filter,
+    )
 
 
 @router.post(
@@ -180,19 +200,29 @@ async def get_nodes(
         "(stopped nodes still count; delete to free a slot)."
     ),
     response_model=NodeDeployResponse,
-    responses=NODE_DEPLOY_ERROR_RESPONSES,
+    responses={
+        **NODE_DEPLOY_ERROR_RESPONSES,
+        429: {"model": ErrorEnvelope, "description": "Rate limit exceeded"},
+    },
 )
 async def deploy(
     payload: DeployNodeRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> NodeDeployResponse:
-    event = await _service(current_user, session_factory, redis_client).deploy_strategy(
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).deploy_with_idempotency(
         payload.strategy_id,
         config_overrides=payload.config or None,
+        request_payload=payload.model_dump(mode="json"),
+        idempotency_key=idempotency_key,
+        redis_client=redis_client,
     )
-    return NodeDeployResponse.from_event(event)
 
 
 @router.post(
@@ -337,11 +367,20 @@ async def halt_node(
     response_model=TraderListResponse,
 )
 async def list_traders(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    node_id: str | None = Query(default=None),
+    broker: str | None = Query(default=None),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return await _service(current_user, session_factory, redis_client).list_traders()
+    return await _service(current_user, session_factory, redis_client).list_traders(
+        limit=limit,
+        offset=offset,
+        node_id=node_id,
+        broker=broker,
+    )
 
 
 @router.get(
@@ -351,16 +390,30 @@ async def list_traders(
     description=(
         "Queries each active trading node via TCP snapshot and returns flattened "
         "open positions, open/inflight orders, and fills with node/strategy context. "
-        "Unreachable nodes contribute no rows. Filter client-side by node or broker."
+        "Unreachable nodes contribute no rows. Supports pagination and filtering by "
+        "node_id, broker, side, and status."
     ),
     response_model=TradeOverviewResponse,
 )
 async def list_trades(
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
+    node_id: str | None = Query(default=None),
+    broker: str | None = Query(default=None),
+    side: str | None = Query(default=None),
+    status_filter: str | None = Query(default=None, alias="status"),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return await _service(current_user, session_factory, redis_client).list_trades()
+    return await _service(current_user, session_factory, redis_client).list_trades(
+        limit=limit,
+        offset=offset,
+        node_id=node_id,
+        broker=broker,
+        side=side,
+        status_filter=status_filter,
+    )
 
 
 @router.post(

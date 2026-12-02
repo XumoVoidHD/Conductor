@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ChevronLeft,
+  ChevronRight,
   FileText,
   Loader2,
   Pause,
@@ -28,7 +30,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { api, ApiError, type Strategy, type TradeRow, type TradingNode } from "@/lib/api";
+import { api, ApiError, type Strategy, type TradesResponse, type TradingNode } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { cn, sideTone, statusTone } from "@/lib/utils";
 
@@ -65,12 +67,37 @@ function LoadingRows({ cols }: { cols: number }) {
 
 type NodeAction = "run" | "stop" | "restart" | "halt" | "delete";
 
+const TRADES_PAGE_SIZE = 50;
+
+function newIdempotencyKey(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}${Math.random().toString(16).slice(2)}`;
+}
+
 export function DashboardPage() {
   const { user, logout } = useAuth();
   const qc = useQueryClient();
   const [filterNode, setFilterNode] = useState("");
   const [filterBroker, setFilterBroker] = useState("");
+  const [tradesOffset, setTradesOffset] = useState(0);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
+
+  function handleFilterNodeChange(value: string) {
+    setFilterNode(value);
+    setTradesOffset(0);
+  }
+
+  function handleFilterBrokerChange(value: string) {
+    setFilterBroker(value);
+    setTradesOffset(0);
+  }
 
   const statusQuery = useQuery({
     queryKey: ["status"],
@@ -94,11 +121,16 @@ export function DashboardPage() {
   });
 
   const tradesQuery = useQuery({
-    queryKey: ["trades"],
-    queryFn: () =>
-      api<{ positions: TradeRow[]; orders: TradeRow[]; fills: TradeRow[] }>(
-        "/api/v1/trades",
-      ),
+    queryKey: ["trades", tradesOffset, filterNode, filterBroker],
+    queryFn: () => {
+      const params = new URLSearchParams({
+        limit: String(TRADES_PAGE_SIZE),
+        offset: String(tradesOffset),
+      });
+      if (filterNode) params.set("node_id", filterNode);
+      if (filterBroker) params.set("broker", filterBroker);
+      return api<TradesResponse>(`/api/v1/trades?${params.toString()}`);
+    },
     refetchInterval: 15_000,
   });
 
@@ -124,9 +156,16 @@ export function DashboardPage() {
   });
 
   const deploy = useMutation({
-    mutationFn: (strategy_id: string) =>
+    mutationFn: ({
+      strategy_id,
+      idempotencyKey,
+    }: {
+      strategy_id: string;
+      idempotencyKey: string;
+    }) =>
       api<{ node_id?: string }>("/api/v1/nodes", {
         method: "POST",
+        headers: { "Idempotency-Key": idempotencyKey },
         body: JSON.stringify({ strategy_id }),
       }),
     onSuccess: (data) => {
@@ -161,6 +200,27 @@ export function DashboardPage() {
   const orders = (tradesQuery.data?.orders ?? []).filter(match);
   const fills = (tradesQuery.data?.fills ?? []).filter(match);
 
+  const totalPositions = tradesQuery.data?.total_positions ?? positions.length;
+  const totalOrders = tradesQuery.data?.total_orders ?? orders.length;
+  const totalFills = tradesQuery.data?.total_fills ?? fills.length;
+  const tradesLimit = Math.max(1, tradesQuery.data?.limit ?? TRADES_PAGE_SIZE);
+  const hasMoreTrades = Boolean(tradesQuery.data?.has_more);
+  const showTradesPagination = tradesOffset > 0 || hasMoreTrades;
+  const tradesPage = Math.floor(tradesOffset / tradesLimit) + 1;
+  const pageRowCount = Math.max(positions.length, orders.length, fills.length);
+  const hasServerTotals =
+    tradesQuery.data?.total_positions != null ||
+    tradesQuery.data?.total_orders != null ||
+    tradesQuery.data?.total_fills != null;
+  const maxTotalRows = Math.max(totalPositions, totalOrders, totalFills);
+  const tradesRangeLabel = tradesQuery.isLoading
+    ? `Page ${tradesPage} · Loading rows ${tradesOffset + 1}–${tradesOffset + tradesLimit}…`
+    : pageRowCount > 0
+      ? hasServerTotals
+        ? `Page ${tradesPage} · Showing ${tradesOffset + 1}–${tradesOffset + pageRowCount} of ${maxTotalRows}`
+        : `Page ${tradesPage} · Showing ${tradesOffset + 1}–${tradesOffset + pageRowCount}`
+      : `Page ${tradesPage} · Offset ${tradesOffset}`;
+
   async function handleNodeAction(action: NodeAction, nodeId: string) {
     try {
       await nodeAction.mutateAsync({ action, node_id: nodeId });
@@ -191,8 +251,8 @@ export function DashboardPage() {
         <StatCard label="Strategies" value={strategyCount} hint="Available in your vault" />
         <StatCard
           label="Open positions"
-          value={positions.length}
-          hint={`${orders.length} orders · ${fills.length} fills`}
+          value={totalPositions}
+          hint={`${totalOrders} orders · ${totalFills} fills`}
           tone="accent"
         />
         <StatCard
@@ -244,7 +304,12 @@ export function DashboardPage() {
                         size="sm"
                         className="mt-4 w-full sm:w-auto"
                         disabled={atLimit || deploy.isPending}
-                        onClick={() => deploy.mutate(s.id)}
+                        onClick={() =>
+                          deploy.mutate({
+                            strategy_id: s.id,
+                            idempotencyKey: newIdempotencyKey(),
+                          })
+                        }
                         title={atLimit ? "Delete a node to free a slot" : undefined}
                       >
                         {deploy.isPending ? (
@@ -273,7 +338,11 @@ export function DashboardPage() {
                 <CardDescription>Run, halt, stop, restart, stream logs, or remove workers</CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <Select value={filterNode} onChange={(e) => setFilterNode(e.target.value)} aria-label="Filter by node">
+                <Select
+                  value={filterNode}
+                  onChange={(e) => handleFilterNodeChange(e.target.value)}
+                  aria-label="Filter by node"
+                >
                   <option value="">All nodes</option>
                   {nodes.map((n) => (
                     <option key={n.node_id} value={n.node_id}>
@@ -283,7 +352,7 @@ export function DashboardPage() {
                 </Select>
                 <Select
                   value={filterBroker}
-                  onChange={(e) => setFilterBroker(e.target.value)}
+                  onChange={(e) => handleFilterBrokerChange(e.target.value)}
                   aria-label="Filter by broker"
                 >
                   <option value="">All brokers</option>
@@ -414,9 +483,9 @@ export function DashboardPage() {
             <CardContent>
               <Tabs defaultValue="positions">
                 <TabsList>
-                  <TabsTrigger value="positions">Positions ({positions.length})</TabsTrigger>
-                  <TabsTrigger value="orders">Orders ({orders.length})</TabsTrigger>
-                  <TabsTrigger value="fills">Fills ({fills.length})</TabsTrigger>
+                  <TabsTrigger value="positions">Positions ({totalPositions})</TabsTrigger>
+                  <TabsTrigger value="orders">Orders ({totalOrders})</TabsTrigger>
+                  <TabsTrigger value="fills">Fills ({totalFills})</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="positions">
@@ -540,6 +609,31 @@ export function DashboardPage() {
                   </Table>
                 </TabsContent>
               </Tabs>
+              {showTradesPagination ? (
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4 text-xs text-muted-foreground">
+                  <span className="tabular-nums">{tradesRangeLabel}</span>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setTradesOffset((o) => Math.max(0, o - TRADES_PAGE_SIZE))}
+                      disabled={tradesOffset === 0}
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                      Prev
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setTradesOffset((o) => o + TRADES_PAGE_SIZE)}
+                      disabled={!hasMoreTrades || tradesQuery.isLoading}
+                    >
+                      Next
+                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
             </CardContent>
           </Card>
         </SectionAnchor>
