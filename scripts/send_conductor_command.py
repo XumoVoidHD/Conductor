@@ -155,10 +155,23 @@ def _build_deploy_command(args: argparse.Namespace) -> dict:
 def main() -> None:
     load_env_file()
 
+    wait_parent = argparse.ArgumentParser(add_help=False)
+    wait_parent.add_argument(
+        "--wait",
+        action="store_true",
+        help="Block for the per-correlation reply key via BRPOP",
+    )
+    wait_parent.add_argument(
+        "--timeout",
+        type=float,
+        default=20.0,
+        help="Wait timeout in seconds when --wait is set (default: 20.0)",
+    )
+
     parser = argparse.ArgumentParser(description="Send Conductor Node Redis commands")
     sub = parser.add_subparsers(dest="action", required=True)
 
-    deploy = sub.add_parser("deploy", help="Deploy a trading node")
+    deploy = sub.add_parser("deploy", parents=[wait_parent], help="Deploy a trading node")
     deploy.add_argument("--user-id", required=True)
     deploy.add_argument("--node-id")
     deploy.add_argument("--correlation-id")
@@ -185,6 +198,7 @@ def main() -> None:
 
     stop = sub.add_parser(
         "stop",
+        parents=[wait_parent],
         help="Stop a trading node (keeps slot — use delete to free quota)",
     )
     stop.add_argument("--user-id", required=True)
@@ -194,6 +208,7 @@ def main() -> None:
 
     delete = sub.add_parser(
         "delete",
+        parents=[wait_parent],
         help="Delete a trading node container and free the slot",
     )
     delete.add_argument("--user-id", required=True)
@@ -201,31 +216,31 @@ def main() -> None:
     delete.add_argument("--correlation-id")
     delete.add_argument("--no-graceful", action="store_true")
 
-    restart = sub.add_parser("restart", help="Restart a trading node")
+    restart = sub.add_parser("restart", parents=[wait_parent], help="Restart a trading node")
     restart.add_argument("--user-id", required=True)
     restart.add_argument("--node-id", required=True)
     restart.add_argument("--correlation-id")
 
-    list_cmd = sub.add_parser("list", help="List nodes for a user")
+    list_cmd = sub.add_parser("list", parents=[wait_parent], help="List nodes for a user")
     list_cmd.add_argument("--user-id", required=True)
     list_cmd.add_argument("--correlation-id")
 
-    run_cmd = sub.add_parser("run", help="Start strategy on a deployed node")
+    run_cmd = sub.add_parser("run", parents=[wait_parent], help="Start strategy on a deployed node")
     run_cmd.add_argument("--user-id", required=True)
     run_cmd.add_argument("--node-id", required=True)
     run_cmd.add_argument("--correlation-id")
 
-    halt_cmd = sub.add_parser("halt", help="Stop strategy on a deployed node")
+    halt_cmd = sub.add_parser("halt", parents=[wait_parent], help="Stop strategy on a deployed node")
     halt_cmd.add_argument("--user-id", required=True)
     halt_cmd.add_argument("--node-id", required=True)
     halt_cmd.add_argument("--correlation-id")
 
-    status_cmd = sub.add_parser("status", help="Strategy status on a deployed node")
+    status_cmd = sub.add_parser("status", parents=[wait_parent], help="Strategy status on a deployed node")
     status_cmd.add_argument("--user-id", required=True)
     status_cmd.add_argument("--node-id", required=True)
     status_cmd.add_argument("--correlation-id")
 
-    reset_cmd = sub.add_parser("reset", help="Reset strategy state (must be halted)")
+    reset_cmd = sub.add_parser("reset", parents=[wait_parent], help="Reset strategy state (must be halted)")
     reset_cmd.add_argument("--user-id", required=True)
     reset_cmd.add_argument("--node-id", required=True)
     reset_cmd.add_argument("--correlation-id")
@@ -270,8 +285,19 @@ def main() -> None:
     bus.enqueue_command(command)
     print("Enqueued command:")
     print(json.dumps(command, indent=2))
-    print(f"\nWatch events: python scripts/send_conductor_command.py events")
-    print(f"Or check Redis list: {EVENTS_KEY}")
+    reply_key = bus.reply_key(command["correlation_id"])
+    if args.wait:
+        reply = bus.wait_for_reply(command["correlation_id"], timeout_sec=args.timeout)
+        if reply is None:
+            raise SystemExit(
+                f"Timed out after {args.timeout}s waiting for reply on {reply_key}",
+            )
+        print("\nReply:")
+        print(json.dumps(reply, indent=2))
+    else:
+        print(f"\nReply key: {reply_key}")
+        print("Watch events: python scripts/send_conductor_command.py events")
+        print(f"Or check Redis audit list: {EVENTS_KEY}")
 
 
 if __name__ == "__main__":

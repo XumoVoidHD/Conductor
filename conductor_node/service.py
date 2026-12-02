@@ -7,8 +7,11 @@ from conductor_node.schemas import ConductorCommand
 from conductor_node.settings import CONTROL_PORT_BASE
 from conductor_node.settings import COMMANDS_KEY
 from conductor_node.settings import EVENTS_KEY
+from conductor_node.settings import EVENTS_MAX_LEN
 from conductor_node.settings import NODE_RUNTIME
 from conductor_node.settings import REDIS_URL
+from conductor_node.settings import REPLY_KEY_PREFIX
+from conductor_node.settings import REPLY_TTL_SEC
 from conductor_node.redis_bus import RedisBus
 
 
@@ -26,6 +29,8 @@ def run() -> None:
     print(f"Redis: {REDIS_URL}")
     print(f"Commands queue: {COMMANDS_KEY}")
     print(f"Events queue:   {EVENTS_KEY}")
+    print(f"Reply keys:     {REPLY_KEY_PREFIX}:<correlation_id> (ttl={REPLY_TTL_SEC}s)")
+    print(f"Events audit:   {EVENTS_KEY} (max={EVENTS_MAX_LEN})")
     print(f"Node runtime:   {NODE_RUNTIME}")
     print("Waiting for deploy | stop | list | run | halt | status | reset ...")
     print("=" * 60)
