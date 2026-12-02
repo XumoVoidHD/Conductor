@@ -40,4 +40,4 @@ not currently execute, and the API does not synthesize results.
 
 - [Dashboard UI](dashboard.md)
 - [First deploy](../getting-started/first-deploy.md)
-- [Phase 9 implementation](../../plans/phase-09-broker-vault-and-modes.md)
+- [Phase 9 implementation (archived)](../../plans/archive/api-improvement-plan/phase-09-broker-vault-and-modes.md)
