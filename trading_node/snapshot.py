@@ -292,14 +292,27 @@ def _collect_risk(node: TradingNode) -> dict[str, Any]:
 def _collect_strategy_state(strategy: Strategy | None, strategy_id: StrategyId) -> dict[str, Any]:
     if strategy is None:
         return {"id": str(strategy_id), "state": "missing"}
+    raw_state = getattr(strategy, "state", None)
+    state_name = getattr(raw_state, "name", raw_state)
+    normalized_name = (
+        state_name.strip().upper()
+        if isinstance(state_name, str) and state_name.strip()
+        else None
+    )
     if getattr(strategy, "is_faulted", False) is True:
         state = "faulted"
     elif getattr(strategy, "is_disposed", False) is True:
         state = "disposed"
+    elif getattr(strategy, "is_degraded", False) is True:
+        state = "degraded"
     elif strategy.is_running:
         state = "running"
-    else:
+    elif strategy.is_stopped or normalized_name in {"READY", "STOPPED"}:
         state = "stopped"
+    elif normalized_name is not None:
+        state = normalized_name.lower()
+    else:
+        state = "unknown"
     return {
         "id": _safe_str(strategy.id),
         "state": state,

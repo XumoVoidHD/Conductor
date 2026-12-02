@@ -96,6 +96,7 @@ def test_tcp_server_normalizes_commands_and_returns_newline_frames():
 
 
 def test_snapshot_strategy_state_before_first_run_and_lifecycle():
+    from nautilus_trader.common.enums import ComponentState
     from trading_node.snapshot import build_node_snapshot, build_node_summary
 
     node = Mock()
@@ -110,10 +111,12 @@ def test_snapshot_strategy_state_before_first_run_and_lifecycle():
         risk_engine=SimpleNamespace(is_running=True),
     )
 
-    ready_strategy = SimpleNamespace(
+    strategy = SimpleNamespace(
         id='RunningPing-000',
+        state=ComponentState.READY,
         is_running=False,
         is_stopped=False,
+        is_degraded=False,
         is_faulted=False,
         is_disposed=False,
         order_id_count=0,
@@ -121,19 +124,75 @@ def test_snapshot_strategy_state_before_first_run_and_lifecycle():
         config=SimpleNamespace(__dict__={}),
         registered_indicators=[],
     )
-    node.trader.strategies.return_value = [ready_strategy]
+    node.trader.strategies.return_value = [strategy]
     snap = build_node_snapshot(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')
     summary = build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')
     assert snap['strategy']['state'] == 'stopped'
     assert snap['health']['strategy_state'] == 'stopped'
     assert summary['strategy']['state'] == 'stopped'
 
-    ready_strategy.is_running = True
-    assert build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')['strategy']['state'] == 'running'
-
-    ready_strategy.is_running = False
-    ready_strategy.is_faulted = True
-    assert build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')['strategy']['state'] == 'faulted'
+    cases = [
+        (dict(state=ComponentState.RUNNING, is_running=True, is_stopped=False, is_degraded=False, is_faulted=False, is_disposed=False), 'running'),
+        (dict(state=ComponentState.STOPPED, is_running=False, is_stopped=True, is_degraded=False, is_faulted=False, is_disposed=False), 'stopped'),
+        (dict(state=ComponentState.STARTING, is_running=False, is_stopped=False, is_degraded=False, is_faulted=False, is_disposed=False), 'starting'),
+        (dict(state=ComponentState.DEGRADED, is_running=False, is_stopped=False, is_degraded=True, is_faulted=False, is_disposed=False), 'degraded'),
+        (dict(state=ComponentState.DISPOSED, is_running=False, is_stopped=False, is_degraded=False, is_faulted=False, is_disposed=True), 'disposed'),
+        (dict(state=ComponentState.FAULTED, is_running=False, is_stopped=False, is_degraded=False, is_faulted=True, is_disposed=False), 'faulted'),
+    ]
+    for attrs, expected in cases:
+        for k, v in attrs.items():
+            setattr(strategy, k, v)
+        assert build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')['strategy']['state'] == expected
 
     node.trader.strategies.return_value = []
     assert build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')['strategy']['state'] == 'missing'
+
+
+def test_run_node_skips_stop_strategy_when_not_running():
+    import asyncio
+    from trading_node.bootstrap import BrokerBootstrap, StrategyBootstrap, TradingNodeBootstrap
+    from trading_node.runtime import _run_node
+
+    loop = asyncio.new_event_loop()
+    try:
+        strategy = SimpleNamespace(id='RunningPing-000', is_running=False)
+        node = Mock()
+        node.trader.strategies.return_value = [strategy]
+        node.kernel.loop = loop
+
+        async def noop_start():
+            return None
+
+        node.kernel.start_async = noop_start
+
+        def done_task(*_a, **_kw):
+            fut = loop.create_future()
+            fut.set_result(None)
+            return fut
+
+        for eng in (node.kernel.data_engine, node.kernel.risk_engine, node.kernel.exec_engine):
+            eng.get_cmd_queue_task = done_task
+            eng.get_req_queue_task = done_task
+            eng.get_res_queue_task = done_task
+            eng.get_data_queue_task = done_task
+            eng.get_evt_queue_task = done_task
+
+        bs = TradingNodeBootstrap(
+            node_id='tn-1',
+            user_id='alice',
+            trader_id='CONDUCTOR-TEST',
+            control_host='127.0.0.1',
+            control_port=0,
+            broker=BrokerBootstrap(adapter='bybit', config={}),
+            strategy=StrategyBootstrap(module='strategies.running_ping', class_name='RunningPing', config_class='RunningPingConfig'),
+        )
+        with patch('trading_node.runtime.threading.Thread'):
+            loop.run_until_complete(_run_node(node, 'RunningPing-000', bs))
+        node.trader.stop_strategy.assert_not_called()
+
+        strategy.is_running = True
+        with patch('trading_node.runtime.threading.Thread'):
+            loop.run_until_complete(_run_node(node, 'RunningPing-000', bs))
+        node.trader.stop_strategy.assert_called_once_with('RunningPing-000')
+    finally:
+        loop.close()
