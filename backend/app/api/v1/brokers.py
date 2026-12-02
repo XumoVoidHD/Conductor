@@ -61,7 +61,7 @@ async def list_broker_profiles(
     status_code=status.HTTP_201_CREATED,
     summary="Create a broker profile",
     description=(
-        "Encrypt and store per-user broker credentials (Bybit or Interactive Brokers). "
+        "Encrypt and store per-user broker credentials (Binance, Bybit, or Interactive Brokers). "
         "Returns the created profile with masked secrets."
     ),
     response_model=BrokerProfileResponse,

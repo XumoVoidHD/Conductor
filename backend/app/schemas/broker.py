@@ -13,15 +13,21 @@ from pydantic import model_validator
 if TYPE_CHECKING:
     from app.db.models.broker_profile import BrokerProfile
 
-BrokerAdapter = Literal["bybit", "interactive_brokers"]
+BrokerAdapter = Literal["binance", "bybit", "interactive_brokers"]
 BrokerEnvironment = Literal["testnet", "mainnet", "paper", "live", "demo"]
 
 _COMPATIBLE_ENVIRONMENTS: dict[str, frozenset[str]] = {
+    "binance": frozenset({"testnet", "mainnet", "demo", "paper", "live"}),
     "bybit": frozenset({"testnet", "mainnet", "demo", "paper"}),
     "interactive_brokers": frozenset({"paper", "live"}),
 }
 
+_BINANCE_ACCOUNT_TYPES = frozenset(
+    {"spot", "margin", "isolated_margin", "usdt_futures", "coin_futures"},
+)
+
 _ALLOWED_CREDENTIAL_KEYS: dict[str, frozenset[str]] = {
+    "binance": frozenset({"api_key", "api_secret"}),
     "bybit": frozenset({"api_key", "api_secret"}),
     "interactive_brokers": frozenset(
         {"account_id", "ibg_host", "ibg_port", "ibg_client_id"},
@@ -33,6 +39,7 @@ _IBKR_PAPER_PORTS = frozenset({4002, 7497})
 _IBKR_PAPER_ACCOUNT_PREFIXES = ("DU", "DF")
 
 _ALLOWED_METADATA_KEYS: dict[str, frozenset[str]] = {
+    "binance": frozenset({"account_type", "instrument_ids", "load_all_instruments", "us"}),
     "bybit": frozenset({"product_types", "instrument_ids", "load_all_instruments"}),
     "interactive_brokers": frozenset(
         {"load_contracts", "use_regular_trading_hours", "instrument_id"},
@@ -101,9 +108,9 @@ class BrokerProfileCreateRequest(BaseModel):
                 f"{', '.join(unexpected_creds)}",
             )
 
-        if self.adapter == "bybit":
-            creds["api_key"] = _require_non_empty_str(creds, "api_key", "bybit")
-            creds["api_secret"] = _require_non_empty_str(creds, "api_secret", "bybit")
+        if self.adapter in {"binance", "bybit"}:
+            creds["api_key"] = _require_non_empty_str(creds, "api_key", self.adapter)
+            creds["api_secret"] = _require_non_empty_str(creds, "api_secret", self.adapter)
         elif self.adapter == "interactive_brokers":
             creds["account_id"] = _require_non_empty_str(
                 creds, "account_id", "interactive_brokers",
@@ -157,6 +164,17 @@ class BrokerProfileCreateRequest(BaseModel):
                 f"Unexpected metadata key(s) for adapter '{self.adapter}': "
                 f"{', '.join(unexpected)}",
             )
+
+        if self.adapter == "binance" and "account_type" in raw_meta:
+            raw_acct = raw_meta["account_type"]
+            acct_norm = str(raw_acct).strip().lower() if raw_acct is not None else ""
+            if acct_norm not in _BINANCE_ACCOUNT_TYPES:
+                allowed_acct = ", ".join(sorted(_BINANCE_ACCOUNT_TYPES))
+                raise ValueError(
+                    f"Unsupported metadata.account_type '{raw_acct}' for adapter 'binance' "
+                    f"(allowed: {allowed_acct}).",
+                )
+            raw_meta["account_type"] = acct_norm
 
         if self.adapter == "interactive_brokers" and "load_contracts" in raw_meta:
             contracts = raw_meta["load_contracts"]

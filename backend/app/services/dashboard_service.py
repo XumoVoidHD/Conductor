@@ -437,6 +437,12 @@ class DashboardService:
                 ) from exc
 
             allowed_meta_keys = {
+                "binance": {
+                    "account_type",
+                    "instrument_ids",
+                    "load_all_instruments",
+                    "us",
+                },
                 "bybit": {"product_types", "instrument_ids", "load_all_instruments"},
                 "interactive_brokers": {
                     "load_contracts",
@@ -449,6 +455,37 @@ class DashboardService:
                 for k, v in (profile.metadata or {}).items()
                 if k in allowed_meta_keys
             }
+            if adapter == "binance":
+                if effective_mode == "paper":
+                    binance_env = "demo" if profile_env == "demo" else "testnet"
+                else:
+                    binance_env = "mainnet" if profile_env == "live" else profile_env
+
+                account_type = str(meta.get("account_type") or "usdt_futures").strip().lower()
+                default_instrument = (
+                    "BTCUSDT.BINANCE"
+                    if account_type in {"spot", "margin", "isolated_margin"}
+                    else "BTCUSDT-PERP.BINANCE"
+                )
+                instrument_ids = meta.get("instrument_ids") or [default_instrument]
+                primary_instrument_id = (
+                    str(instrument_ids[0])
+                    if isinstance(instrument_ids, list) and instrument_ids
+                    else default_instrument
+                )
+                if "instrument_id" not in strategy_config and requires_market_data:
+                    strategy_config["instrument_id"] = primary_instrument_id
+
+                broker_config: dict[str, Any] = {
+                    **meta,
+                    "api_key": decrypted_creds["api_key"],
+                    "api_secret": decrypted_creds["api_secret"],
+                    "environment": binance_env,
+                    "account_type": account_type,
+                    "instrument_ids": instrument_ids,
+                }
+                return {"adapter": "binance", "config": broker_config}, effective_mode
+
             if adapter == "bybit":
                 if effective_mode == "paper":
                     bybit_env = "demo" if profile_env == "demo" else "testnet"
