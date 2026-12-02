@@ -93,7 +93,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
       CONDUCTOR_NODE_RUNTIME: docker
-      TRADING_NODE_IMAGE: conductor-trading-node:latest
+      TRADING_NODE_IMAGE: ${TRADING_NODE_IMAGE:-conductor-trading-node:latest}
       DOCKER_NETWORK: conductor-net
       DOCKER_NODES_VOLUME: conductor-nodes
       CONDUCTOR_CONTROL_PORT_BASE: "9000"
