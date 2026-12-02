@@ -477,7 +477,9 @@ async def _run_node(
     log_publisher: LogPublisher | None = None,
 ) -> None:
     await node.kernel.start_async()
-    node.trader.stop_strategy(strategy_id)
+    strategy = _get_strategy(node, strategy_id)
+    if strategy is not None and strategy.is_running:
+        node.trader.stop_strategy(strategy_id)
 
     loop = node.kernel.loop
     if loop is None:

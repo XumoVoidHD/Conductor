@@ -93,3 +93,47 @@ def test_tcp_server_normalizes_commands_and_returns_newline_frames():
             stop.set()
             worker.join(3)
             assert not worker.is_alive()
+
+
+def test_snapshot_strategy_state_before_first_run_and_lifecycle():
+    from trading_node.snapshot import build_node_snapshot, build_node_summary
+
+    node = Mock()
+    node.trader_id = 'CONDUCTOR-TEST'
+    node.is_running.return_value = True
+    node.cache = None
+    node.portfolio = None
+    node.kernel = SimpleNamespace(
+        loop=object(),
+        data_engine=SimpleNamespace(is_running=True),
+        exec_engine=SimpleNamespace(is_running=True),
+        risk_engine=SimpleNamespace(is_running=True),
+    )
+
+    ready_strategy = SimpleNamespace(
+        id='RunningPing-000',
+        is_running=False,
+        is_stopped=False,
+        is_faulted=False,
+        is_disposed=False,
+        order_id_count=0,
+        indicators_initialized=False,
+        config=SimpleNamespace(__dict__={}),
+        registered_indicators=[],
+    )
+    node.trader.strategies.return_value = [ready_strategy]
+    snap = build_node_snapshot(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')
+    summary = build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')
+    assert snap['strategy']['state'] == 'stopped'
+    assert snap['health']['strategy_state'] == 'stopped'
+    assert summary['strategy']['state'] == 'stopped'
+
+    ready_strategy.is_running = True
+    assert build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')['strategy']['state'] == 'running'
+
+    ready_strategy.is_running = False
+    ready_strategy.is_faulted = True
+    assert build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')['strategy']['state'] == 'faulted'
+
+    node.trader.strategies.return_value = []
+    assert build_node_summary(node, strategy_id='RunningPing-000', node_id='tn-1', user_id='alice')['strategy']['state'] == 'missing'
