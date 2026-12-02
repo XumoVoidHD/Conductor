@@ -211,7 +211,7 @@ export interface TradingNode {
   broker_profile_id?: string | null;
 }
 
-export type BrokerAdapter = "bybit" | "interactive_brokers";
+export type BrokerAdapter = "binance" | "bybit" | "interactive_brokers";
 export type BrokerEnvironment = "testnet" | "mainnet" | "paper" | "live" | "demo";
 
 export interface BrokerProfile {

@@ -134,11 +134,13 @@ const BACKTESTS_PAGE_SIZE = 50;
 const LIST_PAGE_SIZE = 200;
 const MAX_LIST_PAGES = 50;
 
+const BINANCE_ENVIRONMENTS = ["testnet", "paper", "demo", "mainnet"] as const;
 const BYBIT_ENVIRONMENTS = ["testnet", "paper", "demo", "mainnet"] as const;
 const IBKR_ENVIRONMENTS = ["paper", "live"] as const;
 const TIMEFRAME_OPTIONS = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"] as const;
 
 function adapterLabel(adapter: string): string {
+  if (adapter === "binance") return "Binance";
   if (adapter === "bybit") return "Bybit";
   if (adapter === "interactive_brokers") return "Interactive Brokers";
   return adapter || "—";
@@ -205,6 +207,9 @@ function formatMetricValue(value: unknown): string {
 function formatBrokerMetadataSummary(metadata: Record<string, unknown> | undefined): string[] {
   if (!metadata) return [];
   const items: string[] = [];
+  if (typeof metadata.account_type === "string" && metadata.account_type) {
+    items.push(`Account: ${metadata.account_type}`);
+  }
   if (Array.isArray(metadata.product_types) && metadata.product_types.length > 0) {
     items.push(`Products: ${metadata.product_types.map(String).join(", ")}`);
   }
@@ -345,6 +350,7 @@ export function DashboardPage() {
   const [bybitApiSecret, setBybitApiSecret] = useState("");
   const [bybitProductType, setBybitProductType] = useState("");
   const [bybitInstrumentIds, setBybitInstrumentIds] = useState("");
+  const [binanceAccountType, setBinanceAccountType] = useState("");
   const [ibAccountId, setIbAccountId] = useState("");
   const [ibHost, setIbHost] = useState("127.0.0.1");
   const [ibPort, setIbPort] = useState("4002");
@@ -383,7 +389,7 @@ export function DashboardPage() {
 
   function handleAdapterChange(nextAdapter: BrokerAdapter) {
     setBrokerAdapter(nextAdapter);
-    setBrokerEnvironment(nextAdapter === "bybit" ? "testnet" : "paper");
+    setBrokerEnvironment(nextAdapter === "interactive_brokers" ? "paper" : "testnet");
   }
 
   function handleBrokerEnvironmentChange(nextEnv: string) {
@@ -522,6 +528,7 @@ export function DashboardPage() {
       setBybitApiSecret("");
       setBybitProductType("");
       setBybitInstrumentIds("");
+      setBinanceAccountType("");
       setIbAccountId("");
       setIbSymbol("");
       toast.success(`Broker profile "${profile.label}" saved`);
@@ -646,11 +653,11 @@ export function DashboardPage() {
       return;
     }
 
-    if (brokerAdapter === "bybit") {
+    if (brokerAdapter === "binance" || brokerAdapter === "bybit") {
       const apiKey = bybitApiKey.trim();
       const apiSecret = bybitApiSecret.trim();
       if (!apiKey || !apiSecret) {
-        toast.error("Bybit API key and API secret are required");
+        toast.error(`${adapterLabel(brokerAdapter)} API key and API secret are required`);
         return;
       }
       const instrumentIds = bybitInstrumentIds
@@ -658,12 +665,17 @@ export function DashboardPage() {
         .map((item) => item.trim())
         .filter(Boolean);
       const metadata: Record<string, unknown> = {};
-      if (bybitProductType) metadata.product_types = [bybitProductType];
+      if (brokerAdapter === "bybit" && bybitProductType) {
+        metadata.product_types = [bybitProductType];
+      }
+      if (brokerAdapter === "binance" && binanceAccountType) {
+        metadata.account_type = binanceAccountType;
+      }
       if (instrumentIds.length > 0) metadata.instrument_ids = instrumentIds;
 
       createBrokerProfile.mutate({
         label,
-        adapter: "bybit",
+        adapter: brokerAdapter,
         environment: brokerEnvironment,
         credentials: {
           api_key: apiKey,
@@ -1133,7 +1145,7 @@ export function DashboardPage() {
                   <CardTitle>Broker vault</CardTitle>
                 </div>
                 <CardDescription>
-                  Save per-account Bybit or Interactive Brokers credentials. Secrets are encrypted at rest and masked on read.
+                  Save per-account Binance, Bybit, or Interactive Brokers credentials. Secrets are encrypted at rest and masked on read.
                 </CardDescription>
               </div>
               <Button
@@ -1161,7 +1173,13 @@ export function DashboardPage() {
                       id="broker-label"
                       value={brokerLabel}
                       onChange={(e) => setBrokerLabel(e.target.value)}
-                      placeholder={brokerAdapter === "bybit" ? "e.g. Bybit Testnet" : "e.g. IBKR Paper"}
+                      placeholder={
+                        brokerAdapter === "binance"
+                          ? "e.g. Binance Testnet"
+                          : brokerAdapter === "bybit"
+                            ? "e.g. Bybit Testnet"
+                            : "e.g. IBKR Paper"
+                      }
                       required
                     />
                   </div>
@@ -1173,6 +1191,7 @@ export function DashboardPage() {
                       onChange={(e) => handleAdapterChange(e.target.value as BrokerAdapter)}
                       className="h-11 w-full min-w-0 px-3"
                     >
+                      <option value="binance">Binance</option>
                       <option value="bybit">Bybit</option>
                       <option value="interactive_brokers">Interactive Brokers</option>
                     </Select>
@@ -1185,7 +1204,12 @@ export function DashboardPage() {
                       onChange={(e) => handleBrokerEnvironmentChange(e.target.value)}
                       className="h-11 w-full min-w-0 px-3"
                     >
-                      {(brokerAdapter === "bybit" ? BYBIT_ENVIRONMENTS : IBKR_ENVIRONMENTS).map((env) => (
+                      {(brokerAdapter === "binance"
+                        ? BINANCE_ENVIRONMENTS
+                        : brokerAdapter === "bybit"
+                          ? BYBIT_ENVIRONMENTS
+                          : IBKR_ENVIRONMENTS
+                      ).map((env) => (
                         <option key={env} value={env}>
                           {env}
                         </option>
@@ -1194,7 +1218,7 @@ export function DashboardPage() {
                   </div>
                 </div>
 
-                {brokerAdapter === "bybit" ? (
+                {brokerAdapter === "binance" || brokerAdapter === "bybit" ? (
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     <div>
                       <Label htmlFor="bybit-api-key">API key</Label>
@@ -1204,7 +1228,7 @@ export function DashboardPage() {
                         autoComplete="off"
                         value={bybitApiKey}
                         onChange={(e) => setBybitApiKey(e.target.value)}
-                        placeholder="Bybit API key"
+                        placeholder={`${adapterLabel(brokerAdapter)} API key`}
                         required
                       />
                     </div>
@@ -1216,32 +1240,57 @@ export function DashboardPage() {
                         autoComplete="off"
                         value={bybitApiSecret}
                         onChange={(e) => setBybitApiSecret(e.target.value)}
-                        placeholder="Bybit API secret"
+                        placeholder={`${adapterLabel(brokerAdapter)} API secret`}
                         required
                       />
                     </div>
-                    <div className="flex flex-col">
-                      <Label htmlFor="bybit-product-type">Product type (optional)</Label>
-                      <Select
-                        id="bybit-product-type"
-                        value={bybitProductType}
-                        onChange={(e) => setBybitProductType(e.target.value)}
-                        className="h-11 w-full min-w-0 px-3"
-                      >
-                        <option value="">Default (LINEAR)</option>
-                        <option value="LINEAR">LINEAR</option>
-                        <option value="SPOT">SPOT</option>
-                        <option value="INVERSE">INVERSE</option>
-                        <option value="OPTION">OPTION</option>
-                      </Select>
-                    </div>
+                    {brokerAdapter === "binance" ? (
+                      <div className="flex flex-col">
+                        <Label htmlFor="binance-account-type">Account type (optional)</Label>
+                        <Select
+                          id="binance-account-type"
+                          value={binanceAccountType}
+                          onChange={(e) => setBinanceAccountType(e.target.value)}
+                          className="h-11 w-full min-w-0 px-3"
+                        >
+                          <option value="">Default (USDT Futures)</option>
+                          <option value="usdt_futures">USDT Futures</option>
+                          <option value="spot">Spot</option>
+                          <option value="coin_futures">COIN Futures</option>
+                          <option value="margin">Margin</option>
+                          <option value="isolated_margin">Isolated Margin</option>
+                        </Select>
+                      </div>
+                    ) : (
+                      <div className="flex flex-col">
+                        <Label htmlFor="bybit-product-type">Product type (optional)</Label>
+                        <Select
+                          id="bybit-product-type"
+                          value={bybitProductType}
+                          onChange={(e) => setBybitProductType(e.target.value)}
+                          className="h-11 w-full min-w-0 px-3"
+                        >
+                          <option value="">Default (LINEAR)</option>
+                          <option value="LINEAR">LINEAR</option>
+                          <option value="SPOT">SPOT</option>
+                          <option value="INVERSE">INVERSE</option>
+                          <option value="OPTION">OPTION</option>
+                        </Select>
+                      </div>
+                    )}
                     <div>
                       <Label htmlFor="bybit-instrument-ids">Instrument IDs (optional)</Label>
                       <Input
                         id="bybit-instrument-ids"
                         value={bybitInstrumentIds}
                         onChange={(e) => setBybitInstrumentIds(e.target.value)}
-                        placeholder="BTCUSDT-LINEAR.BYBIT"
+                        placeholder={
+                          brokerAdapter === "binance"
+                            ? binanceAccountType === "spot"
+                              ? "BTCUSDT.BINANCE"
+                              : "BTCUSDT-PERP.BINANCE"
+                            : "BTCUSDT-LINEAR.BYBIT"
+                        }
                       />
                     </div>
                   </div>
