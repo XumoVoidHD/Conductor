@@ -23,7 +23,7 @@
 
 ## 2. Architecture & Reliability Improvements
 
-- [ ] **Replace unbounded Redis `events` list + `LRANGE` polling**
+- [x] **Replace unbounded Redis `events` list + `LRANGE` polling**
   - [conductor_node/redis_bus.py](conductor_node/redis_bus.py) `LPUSH`es to `conductor:events` with no `LTRIM`/TTL, and [backend/app/services/conductor_client.py](backend/app/services/conductor_client.py) polls `LRANGE 0 29` every `0.25s`.
   - **Fix:** Use per-correlation reply keys (`LPUSH conductor:reply:<correlation_id>` + `EXPIRE` + `BRPOP`) or Redis Streams with consumer groups.
 

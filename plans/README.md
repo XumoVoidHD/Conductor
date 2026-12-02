@@ -20,7 +20,7 @@ Instead of doing one huge refactor, the work is split into **11 small, digestibl
 | Phase | File | Focus | Type |
 |---|---|---|---|
 | **Phase 1** | [phase-01-container-packaging-and-migrations.md](phase-01-container-packaging-and-migrations.md) | Fix `shared/` in backend Docker image, auto-run Alembic migrations, improve `/health` | Bug Fix (**Done**) |
-| **Phase 2** | [phase-02-redis-request-reply.md](phase-02-redis-request-reply.md) | Replace unbounded `conductor:events` polling with per-correlation Redis reply keys | Reliability |
+| **Phase 2** | [phase-02-redis-request-reply.md](phase-02-redis-request-reply.md) | Replace unbounded `conductor:events` polling with per-correlation Redis reply keys | Reliability (**Done**) |
 | **Phase 3** | [phase-03-conductor-registry-reconciliation.md](phase-03-conductor-registry-reconciliation.md) | Reconcile `conductor_node` `NodeRegistry` from Docker/Postgres on startup | Bug Fix |
 | **Phase 4** | [phase-04-restful-routes-and-schemas.md](phase-04-restful-routes-and-schemas.md) | Standardize RESTful URLs, HTTP verbs, typed `response_model`s, and error shapes | API Design |
 | **Phase 5** | [phase-05-access-and-refresh-token-auth.md](phase-05-access-and-refresh-token-auth.md) | Short-lived in-memory Access JWT + `HttpOnly` Refresh Cookie rotation + `tailscale serve` HTTPS | Security / Auth |

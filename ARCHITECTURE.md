@@ -151,6 +151,9 @@ BYBIT_INSTRUMENT_ID=BTCUSDT-LINEAR.BYBIT
 REDIS_URL=redis://127.0.0.1:6379/0
 CONDUCTOR_COMMANDS_KEY=conductor:commands
 CONDUCTOR_EVENTS_KEY=conductor:events
+CONDUCTOR_REPLY_KEY_PREFIX=conductor:reply
+CONDUCTOR_REPLY_TTL_SEC=60
+CONDUCTOR_EVENTS_MAX_LEN=200
 CONDUCTOR_NODES_DIR=data/nodes
 CONDUCTOR_CONTROL_PORT_BASE=9000
 CONDUCTOR_NODE_RUNTIME=subprocess
@@ -269,7 +272,7 @@ One shared long-lived service for the platform.
 | Delete | Tear down + remove from registry (frees port + slot) |
 | List | In-memory nodes for `user_id` |
 | Strategy control | Proxy `run` / `halt` / `status` / `reset` over TCP |
-| Reply | Push to `conductor:events` |
+| Reply | Push to `conductor:reply:<correlation_id>` (60s TTL) + capped `conductor:events` audit list (max 200) |
 
 **Port allocation:** unique ports from `CONDUCTOR_CONTROL_PORT_BASE` across **all users**. Reserved until delete. Also skips host ports already bound by labeled trading-node containers.
 
@@ -325,7 +328,8 @@ Nautilus runtime — one process or container per deploy.
 | Key | Direction | Content |
 |-----|-----------|---------|
 | `conductor:commands` | API/CLI → Conductor | deploy, stop, restart, delete, list, run, halt, status, reset |
-| `conductor:events` | Conductor → API/CLI | command results |
+| `conductor:reply:<correlation_id>` | Conductor → API/CLI | per-command reply consumed via `BRPOP` (60s TTL) |
+| `conductor:events` | Conductor → API/CLI | capped recent-event audit list (`LTRIM 0 199`) |
 
 **Observe plane** (planned) — Redis Streams — see below.
 
