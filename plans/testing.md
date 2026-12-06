@@ -391,3 +391,7 @@ Validation used disposable PostgreSQL/Redis and a separate local preview on port
 - Codex gpt-6.1-sol medium review identified instrument-loading, multi-product metadata, and structured-config editing edge cases (GitHub #26). These were fixed; GitHub #25 tracks the original dashboard flow defects.
 
 Account settings intentionally use the current `/auth/me` and logout capabilities: email/password changes remain administrator-managed because no self-service endpoints currently exist. Backtests retain the existing queued-job workflow and require a backtest worker for execution. These checks do not replace the previously pending browser checks of actual Binance Demo fills/positions, and do not claim new exchange execution evidence. Applying the feature to a running stack requires the new migration and rebuilt backend/frontend; that deployment is not part of this change.
+
+### Deployment follow-up — 2026-12-06
+
+At the user's request, rebuilt and recreated the existing `conductor-backend` and `conductor-frontend` containers. A private database backup was taken before rollout. Backend startup applied Alembic `008_strategy_presets` successfully. Verified the HTTPS frontend and current settings JavaScript asset return HTTP 200, and `/api/v1/health/ready` reports PostgreSQL and Redis healthy. The app is available at `https://monolith.tail934291.ts.net:5500/` to devices on the tailnet. Database/Redis/orchestrator/trading-worker containers were not recreated, and no trades were placed.
