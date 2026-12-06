@@ -112,3 +112,10 @@ Make the main page a focused **Deploy & Monitor** workspace built around a simpl
 - Users can select a supported broker, enter only the required credentials for that broker, save it in **Broker Vault**, and see secrets masked afterward.
 - Users can browse all saved strategy configs, create new configs, and edit/duplicate/delete them in **Strategy Configs**.
 - On the **Main Deploy Page**, users can choose **Live / Paper / Backtesting**, pick a saved **Strategy Config** and **Broker**, and clicking **Deploy** starts the strategy running immediately with clear mode-safety checks.
+
+
+## Implementation status — 2026-12-06
+
+The avatar menu now opens User settings, Strategies, and Broker Vault. Saved private strategy presets and broker profile replacement are persisted through the API; dashboard deployment includes configuration edits and a saved broker profile with mode and venue guards. See the settings/UI validation entry in `testing.md` for evidence and scope.
+
+Account settings reuse existing account information, quota, refresh, and logout APIs. Self-service email/password changes and password recovery remain future backend work. Historical backtest execution remains dependent on the existing worker; this implementation preserves job queueing and passes the chosen strategy configuration. No new trading lifecycle or automatic-run behavior was introduced beyond the existing deployment path.
