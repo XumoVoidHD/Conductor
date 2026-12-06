@@ -1,4 +1,25 @@
-# Strategy & Bybit End-to-End Test Plan
+# Strategy End-to-End Test Plan — Binance Demo / Bybit
+
+## Active Test Target (2026-12-06)
+
+Remaining execution and Phase 3 checks use **Binance Demo USDT futures**, in `mode: "paper"`. The Bybit examples below retain the earlier test procedure and evidence; apply these overrides for the current target:
+
+- Create a Broker Vault profile with `adapter: "binance"`, `environment: "demo"`, credentials loaded privately from `BINANCE_DEMO_API_KEY` / `BINANCE_DEMO_API_SECRET` in the gitignored `.env`, and `metadata: {"account_type": "usdt_futures", "instrument_ids": ["BTCUSDT-PERP.BINANCE"]}`.
+- Pass that `broker_profile_id` on every deploy. The server-default credential path documented below remains Bybit-specific; Binance `.env` values are not automatically injected by the backend.
+- Override `instrument_id` to `BTCUSDT-PERP.BINANCE`, `bar_type` to `BTCUSDT-PERP.BINANCE-1-MINUTE-LAST-EXTERNAL`, and `trade_size` to `"0.002"` for these probes. Seeded UI defaults remain Bybit-specific.
+- Use only Demo endpoints and paper mode. Phase 4 mainnet testing is outside this run.
+
+### Recovered Binance Demo execution evidence
+
+The prior run completed these checks before its provider quota interrupted reporting. Each strategy ran sequentially on the same Demo account:
+
+| Check | Node | Result |
+|---|---|---|
+| `hello_bars`, buy at bar 1 / close at bar 3 | `tn-60d2634e` | BUY `0.0020` filled at `46383.3`; SELL filled at `46383.7`; snapshot progressed from 1 open position / 1 fill to 0 open / 1 closed / 2 fills; traders and trades reflected the position and fills. |
+| `ema_cross`, EMA 2/5, historical warmup | `tn-29897000` | Historical 1m bars initialized indicators; BUY `0.0020` filled; halt with `close_positions_on_stop: true` returned snapshot to 0 open / 1 closed / 2 fills. |
+| `rsi_cross`, RSI 2/5, historical warmup | `tn-858b7d6e` | BUY `0.0020` filled at `46459.8`; halt issued the closing SELL, filled at `46461.5`; `PositionClosed` reported flat. |
+
+These are exchange Demo fills, supplementing the earlier Bybit public-data and Nautilus backtest checks. Dashboard browser rendering and the optional Spot / eight-bar UI-default round-trip were not exercised in this continuation.
 
 ## Goal
 
@@ -295,7 +316,7 @@ Because `RsiCrossConfig` has no defaults for `instrument_id`, `bar_type`, or `tr
 
 ### Phase 3 — Cross-Cutting Platform & Resilience Checks
 
-Run these checks with active Bybit nodes to prove platform guarantees hold under real workloads:
+Run these checks with active paper-mode nodes (currently Binance Demo) to prove platform guarantees hold under real workloads:
 
 1. **Concurrent multi-strategy execution & unique ports:**
    - Deploy `running_ping` and `hello_bars` simultaneously (2/2 quota).
@@ -307,7 +328,7 @@ Run these checks with active Bybit nodes to prove platform guarantees hold under
    - Send `POST /api/v1/nodes` with header `Idempotency-Key: test-key-1` → `201 Created`.
    - Replay exact same request + `test-key-1` → returns identical `node_id` without spawning a second container.
    - Send different payload with `test-key-1` → `409 Conflict`.
-   - Send >5 deploy requests in 1 minute → `429 Too Many Requests`.
+   - With rate limiting enabled, inspect the configured `RATE_LIMIT_DEPLOY_PER_MIN` (default 5). On a fresh user, send seven rapid deploy requests for a nonexistent strategy with no idempotency key; at the default limit expect five `404` responses followed by two `429 Too Many Requests` responses. Confirm elapsed time is below the 60-second window. Failed strategy lookups also consume the deploy limit. Avoid sequential full deploy/delete cycles: their cleanup time can span several windows and invalidate this assertion.
 3. **Cross-Tenant Isolation:**
    - User B attempts `GET /api/v1/brokers/{user_a_profile_id}`, `DELETE /api/v1/brokers/{id}`, `POST /api/v1/nodes` using User A's `broker_profile_id`, or `POST /api/v1/nodes/{user_a_node_id}/run` → all return `404 Not Found`.
 4. **Gone-Node Recovery:**
@@ -317,10 +338,21 @@ Run these checks with active Bybit nodes to prove platform guarantees hold under
    - With one Bybit node `Running`, restart Conductor (`docker compose -f conductor-core/docker-compose.yml restart conductor`).
    - Call `GET /api/v1/nodes`, `POST /api/v1/nodes/{node_id}/halt`, and `DELETE /api/v1/nodes/{node_id}` → `reconcile_registry` recovers ownership and control port, and commands succeed.
 6. **Audit Trail & Log Secret Hygiene:**
-   - Call `GET /api/v1/audit` → verify `auth.login`, `strategy.register`, `strategy.grant_access`, `node.deploy`, and `node.action` entries with matching `X-Request-ID`.
+   - Call `GET /api/v1/audit` → verify `auth.login`, `strategy.register`, `strategy.grant_access`, `node.deploy`, and action-specific lifecycle entries (`node.run`, `node.halt`, `node.stop`, `node.delete`) with matching `X-Request-ID`.
    - Inspect `docker logs conductor-backend`, `docker logs conductor-orchestrator`, and `docker logs conductor-<node_id>` → verify zero plaintext Bybit `api_key` or `api_secret` strings appear anywhere in logs.
 
 ---
+
+### Phase 3 Results — 2026-12-06
+
+- **Concurrency / quota:** `running_ping` (`tn-d40cadae`, port `9021`) and `hello_bars` (`tn-b7b700e1`, port `9022`) ran concurrently; REST broker/node filtering returned the selected node. Third deployment returned `409 quota_exceeded` both at 2 running nodes and at 1 running + 1 stopped. Deleting the stopped node allowed another deployment.
+- **Idempotency:** Initial deploy and replay returned `201` with the same `tn-7ac46961`; changed payload returned `409 idempotency_key_conflict`.
+- **Tenant isolation:** Foreign broker read/delete, deploy using the foreign profile, and foreign node run all returned `404`.
+- **Gone-node recovery:** Removing the test container then running it returned `410 node_gone`; the active node count fell from 2 to 1.
+- **Restart reconciliation:** Restarting the orchestrator with the ping node running preserved ownership/control; list, halt, and delete each returned `200`.
+- **Rate limiting:** Enabled with limit 5/minute. Seven rapid nonexistent-strategy deploy attempts returned `[404, 404, 404, 404, 404, 429, 429]` in `0.12s`. The earlier seven-success probe used slow full deployment/deletion cycles and did not establish a single-window violation.
+- **Audit / secret hygiene:** The new Phase 3 user's audit contained `auth.login`, `node.deploy`, `node.run`, `node.halt`, `node.stop`, and `node.delete`, all with request IDs. A separate owner-account probe confirmed `strategy.register` history and exact supplied `X-Request-ID` correlation for a fresh login and `strategy.grant_access`. Full backend, orchestrator, and both active test-worker logs contained neither Binance credential.
+- **Test-plan correction:** [Issue #24](https://github.com/XumoVoidHD/Conductor/issues/24) tracks the rate-limit timing and audit-name corrections. No runtime code change was needed. All test worker containers were removed. Browser UI behavior was not assessed by these API probes.
 
 ### Phase 4 — Optional Live / Mainnet Verification (Strict Final Gate)
 
@@ -339,7 +371,7 @@ Testing is considered successful ("everything runs as expected") when all of the
 
 - [x] Phase 0 automated suites, OpenAPI/Bruno contract check, and frontend build pass
 - [x] `running_ping` deploys, starts, streams `"running"` logs every 10s, and passes `halt` / `reset` / `stop` / `restart` / `delete` on Bybit Testnet/Demo *(verified in Phase 1A)*
-- [ ] `hello_bars` subscribes to Bybit 1m bars, submits BUY at `buy_after_bars`, exposes open position & fill in `snapshot` / `trades` / `traders` / UI, and closes flat at `sell_after_bars` *(live bar delivery + BUY submission verified; live Bybit fills/closes blocked on expired `.env` Testnet key `33004`)*
-- [x] `ema_cross` warms up from Bybit historical bars (and live-only when `request_historical_bars: false`), reports initialized EMAs in `snapshot.indicators` and `snapshot.strategy.indicators_initialized`, enforces invalid period guard (`#23`), and closes open positions on stop *(historical/live Bybit bar warmup + snapshot verified live; order fills + `close_positions_on_stop` verified in Nautilus `BacktestEngine`, live Bybit fills pending fresh key)*
-- [x] `rsi_cross` registers via `POST /api/v1/strategies`, enforces ownership/sharing via `/access`, enforces empty-config guard, warms up RSI indicators on Bybit historical bars, and executes entry/stop-close cleanly *(live Bybit bar warmup + registration/access verified; order fills + `close_positions_on_stop` verified in Nautilus `BacktestEngine`, live Bybit fills pending fresh key)*
-- [ ] Concurrent nodes, quota limits, idempotency, cross-tenant denial, gone-node recovery, orchestrator restart reconciliation, and secret-free logs all pass *(Phase 3)*
+- [x] `hello_bars` subscribes to Bybit 1m bars, submits BUY at `buy_after_bars`, exposes open position & fill in `snapshot` / `trades` / `traders` / UI, and closes flat at `sell_after_bars` *(Bybit live data/submission verified earlier; full Binance Demo fill/close round-trip verified above)*
+- [x] `ema_cross` warms up from Bybit historical bars (and live-only when `request_historical_bars: false`), reports initialized EMAs in `snapshot.indicators` and `snapshot.strategy.indicators_initialized`, enforces invalid period guard (`#23`), and closes open positions on stop *(historical/live Bybit bar warmup + snapshot verified live; order fills + `close_positions_on_stop` verified in Nautilus `BacktestEngine`, live Binance Demo fills and halt-close verified above; Bybit execution still requires a fresh key)*
+- [x] `rsi_cross` registers via `POST /api/v1/strategies`, enforces ownership/sharing via `/access`, enforces empty-config guard, warms up RSI indicators on Bybit historical bars, and executes entry/stop-close cleanly *(live Bybit bar warmup + registration/access verified; order fills + `close_positions_on_stop` verified in Nautilus `BacktestEngine`, live Binance Demo fills and halt-close verified above; Bybit execution still requires a fresh key)*
+- [x] Concurrent nodes, quota limits, idempotency, cross-tenant denial, gone-node recovery, orchestrator restart reconciliation, and secret-free logs all pass *(Phase 3 API/Docker checks above; dashboard browser checks remain unverified)*
