@@ -693,16 +693,22 @@ class DashboardService:
             requires_market_data=spec.requires_market_data,
         )
 
-        validate_strategy_config(spec.slug, strategy_config, requires_market_data=spec.requires_market_data)
+        validate_strategy_config(
+            spec.slug, strategy_config,
+            requires_market_data=spec.requires_market_data,
+            defaults=spec.default_config,
+        )
         if spec.requires_market_data and broker_block["adapter"] in {"binance", "bybit"}:
             venue = {"binance": "BINANCE", "bybit": "BYBIT"}[broker_block["adapter"]]
-            if not str(strategy_config.get("instrument_id", "")).endswith("." + venue):
+            instrument = strategy_config.get("instrument_id")
+            if not str(instrument or "").endswith("." + venue):
                 raise BadRequestError(f"instrument_id must use the selected broker venue .{venue}.")
-
-        if spec.requires_market_data and spec.profile:
-            instruments = spec.profile.metadata.get("instrument_ids")
-            if instruments and strategy_config.get("instrument_id") not in instruments:
+            metadata = spec.profile.metadata if spec.profile else {}
+            instruments = metadata.get("instrument_ids")
+            if instruments and not metadata.get("load_all_instruments") and instrument not in instruments:
                 raise BadRequestError("instrument_id must be included in the broker profile instrument_ids.")
+            if not instruments:
+                broker_block["config"]["instrument_ids"] = [instrument]
 
         command = {
             "command": "deploy",

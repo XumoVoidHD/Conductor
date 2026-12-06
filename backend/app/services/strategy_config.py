@@ -8,8 +8,19 @@ from app.core.errors import BadRequestError
 
 
 def validate_strategy_config(
-    slug: str, config: dict[str, Any], *, requires_market_data: bool
+    slug: str,
+    config: dict[str, Any],
+    *,
+    requires_market_data: bool,
+    defaults: dict[str, Any] | None = None,
 ) -> None:
+    for key, default in (defaults or {}).items():
+        if isinstance(default, (dict, list)) and not isinstance(
+            config.get(key), type(default)
+        ):
+            raise BadRequestError(
+                f"{key} must be a JSON {'object' if isinstance(default, dict) else 'array'}."
+            )
     if requires_market_data and slug in {"hello_bars", "ema_cross", "rsi_cross"}:
         instrument = config.get("instrument_id")
         bar = config.get("bar_type")

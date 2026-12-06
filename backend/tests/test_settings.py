@@ -95,11 +95,18 @@ async def test_presets_crud_access_validation_and_snapshot(api, db_factory):
                 strategy_id="ema_cross",
                 mode="paper",
                 broker_profile_id=broker["id"],
-                config=updated.json()["config"],
+                config={
+                    **updated.json()["config"],
+                    "instrument_id": "ETHUSDT-LINEAR.BYBIT",
+                    "bar_type": "ETHUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL",
+                },
             ),
         )
         assert launched.status_code == 201, launched.text
         assert dispatch.await_count == 1
+        assert dispatch.call_args.args[0]["payload"]["broker"]["config"][
+            "instrument_ids"
+        ] == ["ETHUSDT-LINEAR.BYBIT"]
         assert "fake-secret" not in launched.text
     await client.delete(path, headers=headers)
     with db_factory() as db:
@@ -169,3 +176,57 @@ def test_invalid_builtin_inputs(slug, patch_config):
 
 def test_ping_has_no_market_fields():
     validate_strategy_config("running_ping", {}, requires_market_data=False)
+
+
+def test_structured_config_types_are_preserved():
+    defaults = {"rules": {"limit": 2}, "symbols": ["BTC"]}
+    validate_strategy_config(
+        "custom", defaults, requires_market_data=False, defaults=defaults
+    )
+    with pytest.raises(BadRequestError):
+        validate_strategy_config(
+            "custom",
+            {"rules": '{"limit":3}', "symbols": ["BTC"]},
+            requires_market_data=False,
+            defaults=defaults,
+        )
+
+
+@pytest.mark.asyncio
+async def test_structured_presets_validate_types_through_api(api, db_factory):
+    client, _ = api
+    owner, headers = await account(client, "structured-owner")
+    with db_factory() as db:
+        db.add(
+            Strategy(
+                slug="structured",
+                name="Structured",
+                module="fixture",
+                class_name="Fixture",
+                config_class="FixtureConfig",
+                default_config={"rules": {"limit": 2}, "symbols": ["BTC"]},
+                requires_market_data=False,
+                source_path="fixture.py",
+                created_by_user_id=uuid.UUID(owner["id"]),
+                is_global=False,
+            )
+        )
+        db.commit()
+    payload = {
+        "strategy_id": "structured",
+        "name": "Nested",
+        "config": {"rules": '{"limit":3}'},
+    }
+    assert (
+        await client.post("/api/v1/strategy-presets", headers=headers, json=payload)
+    ).status_code == 400
+    payload["config"] = {"rules": {"limit": 3}}
+    response = await client.post(
+        "/api/v1/strategy-presets", headers=headers, json=payload
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["config"] == {"rules": {"limit": 3}, "symbols": ["BTC"]}
+    page = await client.get(
+        "/api/v1/strategy-presets?limit=1&offset=1", headers=headers
+    )
+    assert page.json() == {"items": [], "has_more": False}
