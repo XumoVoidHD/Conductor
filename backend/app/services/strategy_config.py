@@ -1,0 +1,56 @@
+"""Validate built-in strategy inputs without importing trading worker dependencies."""
+
+from decimal import Decimal, InvalidOperation
+import re
+from typing import Any
+
+from app.core.errors import BadRequestError
+
+
+def validate_strategy_config(
+    slug: str, config: dict[str, Any], *, requires_market_data: bool
+) -> None:
+    if requires_market_data and slug in {"hello_bars", "ema_cross", "rsi_cross"}:
+        instrument = config.get("instrument_id")
+        bar = config.get("bar_type")
+        if not isinstance(instrument, str) or not re.fullmatch(
+            r"[^\s]+\.[A-Z][A-Z0-9_]*", instrument
+        ):
+            raise BadRequestError(
+                "instrument_id must be a Nautilus ID such as BTCUSDT-LINEAR.BYBIT."
+            )
+        if not isinstance(bar, str) or not re.fullmatch(
+            re.escape(instrument)
+            + r"-[1-9][0-9]*-(TICK|SECOND|MINUTE|HOUR|DAY|WEEK|MONTH)-(LAST|BID|ASK|MID)-(EXTERNAL|INTERNAL)",
+            bar,
+        ):
+            raise BadRequestError(
+                "bar_type must match instrument_id and include interval, price type and source."
+            )
+    if slug in {"hello_bars", "ema_cross", "rsi_cross"} and "trade_size" not in config:
+        raise BadRequestError("trade_size is required.")
+    if "trade_size" in config:
+        try:
+            size = Decimal(str(config["trade_size"]))
+            if not size.is_finite() or size <= 0:
+                raise ValueError
+        except (InvalidOperation, ValueError):
+            raise BadRequestError(
+                "trade_size must be a positive finite decimal."
+            ) from None
+    pairs = {
+        "hello_bars": ("buy_after_bars", "sell_after_bars"),
+        "ema_cross": ("fast_ema_period", "slow_ema_period"),
+        "rsi_cross": ("fast_rsi_period", "slow_rsi_period"),
+    }
+    if slug in pairs:
+        first, second = pairs[slug]
+        for field in (first, second):
+            value = config.get(field)
+            if type(value) is not int or value <= 0:
+                raise BadRequestError(f"{field} must be a positive integer.")
+        if config[first] >= config[second]:
+            raise BadRequestError(f"{first} must be less than {second}.")
+    for field in ("request_historical_bars", "close_positions_on_stop"):
+        if field in config and type(config[field]) is not bool:
+            raise BadRequestError(f"{field} must be a boolean.")

@@ -110,3 +110,13 @@ async def delete_broker_profile(
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> BrokerProfileDeleteResponse:
     return await _service(current_user, session_factory).delete_profile(profile_id)
+
+
+@router.put("/{profile_id}", response_model=BrokerProfileResponse, summary="Replace an owned broker profile and its credentials")
+async def update_broker_profile(
+    profile_id: uuid.UUID,
+    payload: BrokerProfileCreateRequest,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> BrokerProfileResponse:
+    return await _service(current_user, session_factory).update_profile(profile_id, payload)

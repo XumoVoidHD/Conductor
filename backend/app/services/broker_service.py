@@ -118,6 +118,31 @@ class BrokerService:
         )
         return created
 
+    async def update_profile(self, profile_id: uuid.UUID, payload: BrokerProfileCreateRequest) -> BrokerProfileResponse:
+        """Replace credentials atomically; masked values are never used as input."""
+        encrypted = encrypt_credentials(payload.credentials)
+        def update(db: Session) -> BrokerProfileResponse:
+            repo = BrokerProfileRepository(db)
+            row = repo.get_owned(self._user_pk, profile_id)
+            if row is None:
+                raise NotFoundError("Broker profile not found.")
+            other = repo.get_by_label(self._user_pk, payload.label)
+            if other is not None and other.id != row.id:
+                raise ConflictError("Broker profile label already exists.")
+            row.label = payload.label
+            row.adapter = payload.adapter
+            row.environment = payload.environment
+            row.encrypted_credentials = encrypted
+            row.profile_metadata = payload.metadata
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+                raise ConflictError("Broker profile label already exists.") from None
+            db.refresh(row)
+            return BrokerProfileResponse.from_model(row, mask_credentials(payload.credentials))
+        return await run_db(self._session_factory, update)
+
     async def get_profile(self, profile_id: uuid.UUID) -> BrokerProfileResponse:
         def _load(db: Session) -> BrokerProfileResponse:
             row = BrokerProfileRepository(db).get_owned(self._user_pk, profile_id)

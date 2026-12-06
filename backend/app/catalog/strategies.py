@@ -55,3 +55,11 @@ GLOBAL_STRATEGY_SEEDS: list[dict[str, Any]] = [
         "is_global": True,
     },
 ]
+
+GLOBAL_STRATEGY_SEEDS.append({
+    "slug": "rsi_cross", "name": "RsiCross",
+    "description": "Long-only fast/slow RSI crossover on 1-minute bars.",
+    "module": "strategies.rsi_cross", "class_name": "RsiCross", "config_class": "RsiCrossConfig",
+    "default_config": {"instrument_id": _BYBIT_LINEAR, "bar_type": _BYBIT_BAR, "trade_size": "0.001", "fast_rsi_period": 7, "slow_rsi_period": 14, "request_historical_bars": True, "close_positions_on_stop": True},
+    "requires_market_data": True, "is_global": True,
+})

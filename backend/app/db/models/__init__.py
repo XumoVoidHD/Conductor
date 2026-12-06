@@ -1,3 +1,4 @@
+from app.db.models.strategy_preset import StrategyPreset
 from app.db.models.audit_event import AuditEvent
 from app.db.models.backtest_job import BacktestJob
 from app.db.models.broker_profile import BrokerProfile

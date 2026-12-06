@@ -37,6 +37,7 @@ from app.repositories.strategy_repository import StrategyRepository
 from app.repositories.trading_node_repository import TradingNodeRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.node import NodeDeployResponse
+from app.services.strategy_config import validate_strategy_config
 from app.services.conductor_client import ConductorClient
 from app.services.idempotency import IdempotencyService
 
@@ -691,6 +692,17 @@ class DashboardService:
             strategy_config=strategy_config,
             requires_market_data=spec.requires_market_data,
         )
+
+        validate_strategy_config(spec.slug, strategy_config, requires_market_data=spec.requires_market_data)
+        if spec.requires_market_data and broker_block["adapter"] in {"binance", "bybit"}:
+            venue = {"binance": "BINANCE", "bybit": "BYBIT"}[broker_block["adapter"]]
+            if not str(strategy_config.get("instrument_id", "")).endswith("." + venue):
+                raise BadRequestError(f"instrument_id must use the selected broker venue .{venue}.")
+
+        if spec.requires_market_data and spec.profile:
+            instruments = spec.profile.metadata.get("instrument_ids")
+            if instruments and strategy_config.get("instrument_id") not in instruments:
+                raise BadRequestError("instrument_id must be included in the broker profile instrument_ids.")
 
         command = {
             "command": "deploy",
