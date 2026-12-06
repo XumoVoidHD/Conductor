@@ -189,6 +189,7 @@ export interface User {
   email: string;
   trading_nodes: number;
   role?: string;
+  is_active?: boolean;
 }
 
 export interface Strategy {
@@ -197,6 +198,8 @@ export interface Strategy {
   description: string;
   module: string;
   slug?: string;
+  default_config?: Record<string, unknown>;
+  requires_market_data?: boolean;
 }
 
 export interface TradingNode {
@@ -507,3 +510,5 @@ export async function api<T>(
   }
   return body as T;
 }
+
+export interface StrategyPreset { id: string; strategy_id: string; name: string; config: Record<string, unknown>; created_at: string; }

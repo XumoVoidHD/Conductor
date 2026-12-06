@@ -1,3 +1,5 @@
+import { DeploymentConfig } from "@/components/DeploymentConfig";
+import { fetchAllStrategies, fetchAllBrokers } from "@/lib/settings-data";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -5,11 +7,9 @@ import {
   ChevronRight,
   FileText,
   FlaskConical,
-  KeyRound,
   Loader2,
   Pause,
   Play,
-  Plus,
   RefreshCw,
   RotateCw,
   Square,
@@ -22,7 +22,13 @@ import { TradingModeLabel } from "@/components/layout/trading-mode-switcher";
 import { LogDialog } from "@/components/LogDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
 import {
   Table,
@@ -40,11 +46,7 @@ import {
   type BacktestCreateRequest,
   type BacktestJob,
   type BacktestListResponse,
-  type BrokerAdapter,
   type BrokerProfile,
-  type BrokerProfileCreateRequest,
-  type BrokerProfileListResponse,
-  type Strategy,
   type TradesResponse,
   type TradingNode,
 } from "@/lib/api";
@@ -70,7 +72,11 @@ function SideCell({ side }: { side?: string }) {
 
 function StatusBadge({ status }: { status?: string }) {
   const tone = statusTone(status);
-  return <Badge variant={tone === "stopped" ? "stopped" : tone}>{status || "—"}</Badge>;
+  return (
+    <Badge variant={tone === "stopped" ? "stopped" : tone}>
+      {status || "—"}
+    </Badge>
+  );
 }
 
 function TradingModeBadge({ mode }: { mode?: string }) {
@@ -89,24 +95,16 @@ function TradingModeBadge({ mode }: { mode?: string }) {
   return <Badge variant={variant}>{normalized}</Badge>;
 }
 
-function EnvironmentBadge({ environment }: { environment?: string }) {
-  const normalized = String(environment || "").toLowerCase();
-  if (!normalized) return <span className="text-muted-foreground">—</span>;
-  const variant =
-    normalized === "mainnet" || normalized === "live"
-      ? "destructive"
-      : normalized === "testnet" || normalized === "paper" || normalized === "demo"
-        ? "running"
-        : "secondary";
-  return <Badge variant={variant}>{normalized}</Badge>;
-}
-
 function BacktestStatusBadge({ status }: { status?: string }) {
   const normalized = String(status || "").toLowerCase();
   const variant =
-    normalized === "completed" || normalized === "succeeded" || normalized === "done"
+    normalized === "completed" ||
+    normalized === "succeeded" ||
+    normalized === "done"
       ? "running"
-      : normalized === "failed" || normalized === "error" || normalized === "cancelled"
+      : normalized === "failed" ||
+          normalized === "error" ||
+          normalized === "cancelled"
         ? "destructive"
         : normalized === "running" ||
             normalized === "queued" ||
@@ -121,7 +119,10 @@ function LoadingRows({ cols }: { cols: number }) {
   return (
     <TableRow>
       <TableCell colSpan={cols} className="h-24 text-center">
-        <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />
+        <Loader2
+          className="mx-auto h-5 w-5 animate-spin text-muted-foreground"
+          aria-label="Loading"
+        />
       </TableCell>
     </TableRow>
   );
@@ -134,9 +135,6 @@ const BACKTESTS_PAGE_SIZE = 50;
 const LIST_PAGE_SIZE = 200;
 const MAX_LIST_PAGES = 50;
 
-const BINANCE_ENVIRONMENTS = ["testnet", "paper", "demo", "mainnet"] as const;
-const BYBIT_ENVIRONMENTS = ["testnet", "paper", "demo", "mainnet"] as const;
-const IBKR_ENVIRONMENTS = ["paper", "live"] as const;
 const TIMEFRAME_OPTIONS = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"] as const;
 
 function adapterLabel(adapter: string): string {
@@ -197,54 +195,13 @@ function formatMetricValue(value: unknown): string {
   if (value == null) return "—";
   if (typeof value === "number") {
     if (!Number.isFinite(value)) return String(value);
-    return Number.isInteger(value) ? String(value) : value.toFixed(4).replace(/\.?0+$/, "");
+    return Number.isInteger(value)
+      ? String(value)
+      : value.toFixed(4).replace(/\.?0+$/, "");
   }
   if (typeof value === "boolean") return value ? "Yes" : "No";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
-}
-
-function formatBrokerMetadataSummary(metadata: Record<string, unknown> | undefined): string[] {
-  if (!metadata) return [];
-  const items: string[] = [];
-  if (typeof metadata.account_type === "string" && metadata.account_type) {
-    items.push(`Account: ${metadata.account_type}`);
-  }
-  if (Array.isArray(metadata.product_types) && metadata.product_types.length > 0) {
-    items.push(`Products: ${metadata.product_types.map(String).join(", ")}`);
-  }
-  if (Array.isArray(metadata.instrument_ids) && metadata.instrument_ids.length > 0) {
-    items.push(`Instruments: ${metadata.instrument_ids.map(String).join(", ")}`);
-  }
-  if (Array.isArray(metadata.load_contracts) && metadata.load_contracts.length > 0) {
-    const specs = metadata.load_contracts
-      .map((c) => {
-        if (!c || typeof c !== "object") return String(c);
-        const rec = c as Record<string, unknown>;
-        return `${rec.secType ?? ""} ${rec.symbol ?? ""} (${rec.exchange ?? ""}/${rec.currency ?? ""})`.trim();
-      })
-      .filter(Boolean);
-    if (specs.length > 0) items.push(`Contracts: ${specs.join(", ")}`);
-  }
-  if (typeof metadata.use_regular_trading_hours === "boolean") {
-    items.push(`RTH: ${metadata.use_regular_trading_hours ? "On" : "Off"}`);
-  }
-  return items;
-}
-
-async function fetchAllStrategies(): Promise<{ strategies: Strategy[] }> {
-  const all: Strategy[] = [];
-  let offset = 0;
-  for (let pageIdx = 0; pageIdx < MAX_LIST_PAGES; pageIdx += 1) {
-    const page = await api<{ strategies: Strategy[]; has_more?: boolean }>(
-      `/api/v1/strategies?limit=${LIST_PAGE_SIZE}&offset=${offset}`,
-    );
-    const items = page.strategies ?? [];
-    all.push(...items);
-    if (!page.has_more || items.length === 0) break;
-    offset += items.length;
-  }
-  return { strategies: all };
 }
 
 async function fetchAllNodes(): Promise<{
@@ -277,24 +234,10 @@ async function fetchAllNodes(): Promise<{
   };
 }
 
-async function fetchAllBrokers(): Promise<{ profiles: BrokerProfile[]; total: number }> {
-  const all: BrokerProfile[] = [];
-  let offset = 0;
-  let total = 0;
-  for (let pageIdx = 0; pageIdx < MAX_LIST_PAGES; pageIdx += 1) {
-    const page = await api<BrokerProfileListResponse>(
-      `/api/v1/brokers?limit=${LIST_PAGE_SIZE}&offset=${offset}`,
-    );
-    const items = page.profiles ?? [];
-    all.push(...items);
-    total = page.total ?? all.length;
-    if (!page.has_more || items.length === 0) break;
-    offset += items.length;
-  }
-  return { profiles: all, total };
-}
-
-async function fetchAllBacktests(): Promise<{ jobs: BacktestJob[]; total: number }> {
+async function fetchAllBacktests(): Promise<{
+  jobs: BacktestJob[];
+  total: number;
+}> {
   const all: BacktestJob[] = [];
   let offset = 0;
   let total = 0;
@@ -320,10 +263,16 @@ function deployIntentKey(
 }
 
 function newIdempotencyKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.randomUUID === "function"
+  ) {
     return crypto.randomUUID();
   }
-  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+  if (
+    typeof crypto !== "undefined" &&
+    typeof crypto.getRandomValues === "function"
+  ) {
     const bytes = new Uint8Array(16);
     crypto.getRandomValues(bytes);
     return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
@@ -339,33 +288,21 @@ export function DashboardPage() {
   const [filterBroker, setFilterBroker] = useState("");
   const [tradesOffset, setTradesOffset] = useState(0);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
-  const [selectedProfileByStrategy, setSelectedProfileByStrategy] = useState<Record<string, string>>({});
+  const [selectedProfileByStrategy, setSelectedProfileByStrategy] = useState<
+    Record<string, string>
+  >({});
+  const [deploymentConfigs, setDeploymentConfigs] = useState<
+    Record<string, Record<string, unknown>>
+  >({});
   const pendingDeployKeysRef = useRef<Record<string, string>>({});
-
-  // Broker Vault form state (raw secret fields are cleared immediately after submit)
-  const [brokerLabel, setBrokerLabel] = useState("");
-  const [brokerAdapter, setBrokerAdapter] = useState<BrokerAdapter>("bybit");
-  const [brokerEnvironment, setBrokerEnvironment] = useState<string>("testnet");
-  const [bybitApiKey, setBybitApiKey] = useState("");
-  const [bybitApiSecret, setBybitApiSecret] = useState("");
-  const [bybitProductType, setBybitProductType] = useState("");
-  const [bybitInstrumentIds, setBybitInstrumentIds] = useState("");
-  const [binanceAccountType, setBinanceAccountType] = useState("");
-  const [ibAccountId, setIbAccountId] = useState("");
-  const [ibHost, setIbHost] = useState("127.0.0.1");
-  const [ibPort, setIbPort] = useState("4002");
-  const [ibClientId, setIbClientId] = useState("1");
-  const [ibSymbol, setIbSymbol] = useState("");
-  const [ibSecType, setIbSecType] = useState("STK");
-  const [ibExchange, setIbExchange] = useState("SMART");
-  const [ibCurrency, setIbCurrency] = useState("USD");
-  const [ibUseRth, setIbUseRth] = useState(true);
 
   // Backtest launcher state
   const [btStrategyId, setBtStrategyId] = useState("");
   const [btSymbol, setBtSymbol] = useState("BTCUSDT");
   const [btTimeframe, setBtTimeframe] = useState("1h");
-  const [btStartDate, setBtStartDate] = useState(() => defaultBacktestDates().start);
+  const [btStartDate, setBtStartDate] = useState(
+    () => defaultBacktestDates().start,
+  );
   const [btEndDate, setBtEndDate] = useState(() => defaultBacktestDates().end);
   const [btInitialBalance, setBtInitialBalance] = useState("10000");
 
@@ -387,22 +324,10 @@ export function DashboardPage() {
     setTradesOffset(0);
   }
 
-  function handleAdapterChange(nextAdapter: BrokerAdapter) {
-    setBrokerAdapter(nextAdapter);
-    setBrokerEnvironment(nextAdapter === "interactive_brokers" ? "paper" : "testnet");
-  }
-
-  function handleBrokerEnvironmentChange(nextEnv: string) {
-    setBrokerEnvironment(nextEnv);
-    if (brokerAdapter === "interactive_brokers") {
-      if (nextEnv === "live" && ibPort === "4002") setIbPort("4001");
-      if (nextEnv === "paper" && ibPort === "4001") setIbPort("4002");
-    }
-  }
-
   const statusQuery = useQuery({
     queryKey: ["status", user?.id],
-    queryFn: () => api<{ redis_ok: boolean; user_id: string }>("/api/v1/status"),
+    queryFn: () =>
+      api<{ redis_ok: boolean; user_id: string }>("/api/v1/status"),
     refetchInterval: 30_000,
   });
 
@@ -430,7 +355,9 @@ export function DashboardPage() {
     refetchInterval: (query) => {
       const jobs = query.state.data?.jobs ?? [];
       const hasActive = jobs.some((j) =>
-        ["queued", "pending", "running", "starting"].includes((j.status || "").toLowerCase()),
+        ["queued", "pending", "running", "starting"].includes(
+          (j.status || "").toLowerCase(),
+        ),
       );
       return hasActive ? 3_000 : 15_000;
     },
@@ -451,7 +378,13 @@ export function DashboardPage() {
   });
 
   const nodeAction = useMutation({
-    mutationFn: ({ action, node_id }: { action: NodeAction; node_id: string }) => {
+    mutationFn: ({
+      action,
+      node_id,
+    }: {
+      action: NodeAction;
+      node_id: string;
+    }) => {
       const encodedId = encodeURIComponent(node_id);
       if (action === "delete") {
         return api(`/api/v1/nodes/${encodedId}`, {
@@ -477,12 +410,14 @@ export function DashboardPage() {
       mode: deployMode,
       broker_profile_id,
       idempotencyKey,
+      config,
     }: {
       strategy_id: string;
       mode: Exclude<TradingMode, "backtest">;
       broker_profile_id: string | null;
       intentKey: string;
       idempotencyKey: string;
+      config: Record<string, unknown>;
     }) =>
       api<{ node_id?: string }>("/api/v1/nodes", {
         method: "POST",
@@ -491,6 +426,7 @@ export function DashboardPage() {
           strategy_id,
           mode: deployMode,
           broker_profile_id,
+          config,
         }),
       }),
     onSuccess: (data, { intentKey }) => {
@@ -515,49 +451,6 @@ export function DashboardPage() {
     },
   });
 
-  const createBrokerProfile = useMutation({
-    mutationFn: (payload: BrokerProfileCreateRequest) =>
-      api<BrokerProfile>("/api/v1/brokers", {
-        method: "POST",
-        body: JSON.stringify(payload),
-      }),
-    onSuccess: (profile) => {
-      // Clear credentials immediately so raw secrets are never retained in UI state.
-      setBrokerLabel("");
-      setBybitApiKey("");
-      setBybitApiSecret("");
-      setBybitProductType("");
-      setBybitInstrumentIds("");
-      setBinanceAccountType("");
-      setIbAccountId("");
-      setIbSymbol("");
-      toast.success(`Broker profile "${profile.label}" saved`);
-      void qc.invalidateQueries({ queryKey: ["brokers"] });
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
-  const deleteBrokerProfile = useMutation({
-    mutationFn: (profileId: string) =>
-      api(`/api/v1/brokers/${encodeURIComponent(profileId)}`, {
-        method: "DELETE",
-      }),
-    onSuccess: (_, profileId) => {
-      setSelectedProfileByStrategy((prev) => {
-        const next = { ...prev };
-        for (const [stratId, selectedId] of Object.entries(next)) {
-          if (selectedId === profileId) {
-            delete next[stratId];
-          }
-        }
-        return next;
-      });
-      toast.success("Broker profile deleted");
-      void qc.invalidateQueries({ queryKey: ["brokers"] });
-    },
-    onError: (err: Error) => toast.error(err.message),
-  });
-
   const runBacktest = useMutation({
     mutationFn: (payload: BacktestCreateRequest) =>
       api<BacktestJob>("/api/v1/backtests", {
@@ -576,7 +469,8 @@ export function DashboardPage() {
   const backtestJobs = backtestsQuery.data?.jobs ?? [];
   const nodes = nodesQuery.data?.nodes ?? [];
   const quotaUsed = nodesQuery.data?.node_count ?? nodes.length;
-  const quotaMax = nodesQuery.data?.max_trading_nodes ?? user?.trading_nodes ?? 2;
+  const quotaMax =
+    nodesQuery.data?.max_trading_nodes ?? user?.trading_nodes ?? 2;
   const atLimit = quotaUsed >= quotaMax;
 
   const brokerProfileMap = useMemo(() => {
@@ -598,7 +492,9 @@ export function DashboardPage() {
   const brokers = useMemo(() => {
     const set = new Set<string>();
     nodes.forEach((n) => n.broker_adapter && set.add(n.broker_adapter));
-    tradesQuery.data?.positions.forEach((r) => r.broker_adapter && set.add(r.broker_adapter));
+    tradesQuery.data?.positions.forEach(
+      (r) => r.broker_adapter && set.add(r.broker_adapter),
+    );
     return [...set].sort();
   }, [nodes, tradesQuery.data]);
 
@@ -638,98 +534,14 @@ export function DashboardPage() {
     try {
       await nodeAction.mutateAsync({ action, node_id: nodeId });
     } catch (err) {
-      if (err instanceof ApiError && (err.code === "node_gone" || err.status === 410)) {
+      if (
+        err instanceof ApiError &&
+        (err.code === "node_gone" || err.status === 410)
+      ) {
         toast.error(err.message);
         void qc.invalidateQueries({ queryKey: ["nodes"] });
       }
     }
-  }
-
-  function handleCreateBroker(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const label = brokerLabel.trim();
-    if (!label) {
-      toast.error("Broker profile label is required");
-      return;
-    }
-
-    if (brokerAdapter === "binance" || brokerAdapter === "bybit") {
-      const apiKey = bybitApiKey.trim();
-      const apiSecret = bybitApiSecret.trim();
-      if (!apiKey || !apiSecret) {
-        toast.error(`${adapterLabel(brokerAdapter)} API key and API secret are required`);
-        return;
-      }
-      const instrumentIds = bybitInstrumentIds
-        .split(",")
-        .map((item) => item.trim())
-        .filter(Boolean);
-      const metadata: Record<string, unknown> = {};
-      if (brokerAdapter === "bybit" && bybitProductType) {
-        metadata.product_types = [bybitProductType];
-      }
-      if (brokerAdapter === "binance" && binanceAccountType) {
-        metadata.account_type = binanceAccountType;
-      }
-      if (instrumentIds.length > 0) metadata.instrument_ids = instrumentIds;
-
-      createBrokerProfile.mutate({
-        label,
-        adapter: brokerAdapter,
-        environment: brokerEnvironment,
-        credentials: {
-          api_key: apiKey,
-          api_secret: apiSecret,
-        },
-        ...(Object.keys(metadata).length > 0 ? { metadata } : {}),
-      });
-      return;
-    }
-
-    const accountId = ibAccountId.trim();
-    const host = ibHost.trim();
-    const port = Number.parseInt(ibPort, 10);
-    const clientId = Number.parseInt(ibClientId, 10);
-    if (!accountId || !host) {
-      toast.error("Interactive Brokers account ID and IBG host are required");
-      return;
-    }
-    if (!Number.isFinite(port) || port < 1 || port > 65535) {
-      toast.error("IBG port must be between 1 and 65535");
-      return;
-    }
-    if (!Number.isFinite(clientId) || clientId < 0) {
-      toast.error("IBG client ID must be a non-negative integer");
-      return;
-    }
-
-    const symbol = ibSymbol.trim().toUpperCase();
-    const metadata: Record<string, unknown> = {
-      use_regular_trading_hours: ibUseRth,
-    };
-    if (symbol) {
-      metadata.load_contracts = [
-        {
-          secType: ibSecType || "STK",
-          symbol,
-          exchange: ibExchange.trim().toUpperCase() || "SMART",
-          currency: ibCurrency.trim().toUpperCase() || "USD",
-        },
-      ];
-    }
-
-    createBrokerProfile.mutate({
-      label,
-      adapter: "interactive_brokers",
-      environment: brokerEnvironment,
-      credentials: {
-        account_id: accountId,
-        ibg_host: host,
-        ibg_port: port,
-        ibg_client_id: clientId,
-      },
-      metadata,
-    });
   }
 
   function launchBacktestForStrategy(strategyId: string, strictDates = false) {
@@ -749,7 +561,10 @@ export function DashboardPage() {
     }
 
     const parsedBalance = Number(btInitialBalance);
-    if (strictDates && (!Number.isFinite(parsedBalance) || parsedBalance <= 0)) {
+    if (
+      strictDates &&
+      (!Number.isFinite(parsedBalance) || parsedBalance <= 0)
+    ) {
       toast.error("Initial balance must be a positive number");
       return;
     }
@@ -760,7 +575,14 @@ export function DashboardPage() {
       timeframe: btTimeframe || "1h",
       start_date: isoRange.startIso,
       end_date: isoRange.endIso,
-      initial_balance: Number.isFinite(parsedBalance) && parsedBalance > 0 ? parsedBalance : 10000,
+      config:
+        deploymentConfigs[strategyId] ??
+        strategies.find((s) => s.id === strategyId)?.default_config ??
+        {},
+      initial_balance:
+        Number.isFinite(parsedBalance) && parsedBalance > 0
+          ? parsedBalance
+          : 10000,
     });
   }
 
@@ -778,17 +600,25 @@ export function DashboardPage() {
         : "Deploy a strategy to provision a paper trading worker";
 
   return (
-    <AppShell username={user?.username} redisOk={statusQuery.data?.redis_ok} onLogout={logout}>
+    <AppShell
+      username={user?.username}
+      redisOk={statusQuery.data?.redis_ok}
+      onLogout={logout}
+    >
       <PageIntro
         title="Overview"
-        description="Deploy strategies in Paper or Live mode, manage per-user broker credentials, run backtests, and monitor worker activity."
+        description="Deploy strategies in Paper or Live mode, run backtests, and monitor worker activity."
       />
 
       <div className="mb-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
           label="Node quota"
           value={`${quotaUsed} / ${quotaMax}`}
-          hint={atLimit ? "Delete a node to free a slot" : "Stopped nodes still count"}
+          hint={
+            atLimit
+              ? "Delete a node to free a slot"
+              : "Stopped nodes still count"
+          }
           tone={atLimit ? "warning" : "default"}
         />
         <StatCard
@@ -805,7 +635,11 @@ export function DashboardPage() {
         <StatCard
           label="Filtered nodes"
           value={filteredNodes.length}
-          hint={filterNode || filterBroker ? "Filters active" : "All workers visible"}
+          hint={
+            filterNode || filterBroker
+              ? "Filters active"
+              : "All workers visible"
+          }
         />
       </div>
 
@@ -833,11 +667,16 @@ export function DashboardPage() {
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => void qc.invalidateQueries({ queryKey: ["strategies"] })}
+                onClick={() =>
+                  void qc.invalidateQueries({ queryKey: ["strategies"] })
+                }
                 disabled={strategiesQuery.isFetching}
               >
                 <RefreshCw
-                  className={cn("h-3.5 w-3.5", strategiesQuery.isFetching && "animate-spin")}
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    strategiesQuery.isFetching && "animate-spin",
+                  )}
                   aria-hidden="true"
                 />
                 Refresh
@@ -846,7 +685,10 @@ export function DashboardPage() {
             <CardContent>
               {strategiesQuery.isLoading ? (
                 <div className="flex h-24 items-center justify-center">
-                  <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading strategies" />
+                  <Loader2
+                    className="h-5 w-5 animate-spin text-muted-foreground"
+                    aria-label="Loading strategies"
+                  />
                 </div>
               ) : (
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
@@ -866,10 +708,33 @@ export function DashboardPage() {
                       (selectedProfile.environment === "testnet" ||
                         selectedProfile.environment === "paper" ||
                         selectedProfile.environment === "demo");
+                    const deploymentConfig =
+                      deploymentConfigs[s.id] ?? s.default_config ?? {};
+                    const instrument = String(
+                      deploymentConfig.instrument_id ?? "",
+                    );
+                    const venue =
+                      selectedProfile?.adapter === "binance"
+                        ? "BINANCE"
+                        : selectedProfile?.adapter === "bybit"
+                          ? "BYBIT"
+                          : null;
+                    const configProblem =
+                      s.requires_market_data && mode !== "backtest"
+                        ? !instrument ||
+                          !deploymentConfig.bar_type ||
+                          !deploymentConfig.trade_size
+                          ? "Instrument ID, bar type and trade size are required. Edit the deployment configuration below."
+                          : venue && !instrument.endsWith(`.${venue}`)
+                            ? `This broker requires a .${venue} instrument ID and matching bar type. Edit the configuration below.`
+                            : null
+                        : null;
                     const isDeployingThis =
-                      deploy.isPending && deploy.variables?.strategy_id === s.id;
+                      deploy.isPending &&
+                      deploy.variables?.strategy_id === s.id;
                     const isBacktestingThis =
-                      runBacktest.isPending && runBacktest.variables?.strategy_id === s.id;
+                      runBacktest.isPending &&
+                      runBacktest.variables?.strategy_id === s.id;
 
                     return (
                       <article
@@ -883,12 +748,19 @@ export function DashboardPage() {
                             </h4>
                             <TradingModeBadge mode={mode} />
                           </div>
-                          <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">{s.description}</p>
-                          <p className="mt-3 font-mono text-[11px] text-muted-foreground/80">{s.module}</p>
+                          <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">
+                            {s.description}
+                          </p>
+                          <p className="mt-3 font-mono text-[11px] text-muted-foreground/80">
+                            {s.module}
+                          </p>
                         </div>
 
                         <div className="mt-4 flex flex-col gap-1.5 border-t border-white/[0.06] pt-3">
-                          <Label htmlFor={`broker-select-${s.id}`} className="mb-0">
+                          <Label
+                            htmlFor={`broker-select-${s.id}`}
+                            className="mb-0"
+                          >
                             Broker profile
                           </Label>
                           <Select
@@ -904,29 +776,51 @@ export function DashboardPage() {
                             className="w-full min-w-0 px-3"
                             aria-label={`Broker profile for ${s.name}`}
                           >
-                            <option value="">Server default (.env)</option>
-                            {brokerProfiles.map((p) => (
-                              <option key={p.id} value={p.id}>
-                                {p.label} · {adapterLabel(p.adapter)} ({p.environment})
-                              </option>
-                            ))}
+                            <option value="">
+                              Select a saved broker profile
+                            </option>
+                            {brokerProfiles
+                              .filter(
+                                (p) =>
+                                  mode === "backtest" ||
+                                  (mode === "live"
+                                    ? ["mainnet", "live"].includes(
+                                        p.environment,
+                                      )
+                                    : ["testnet", "paper", "demo"].includes(
+                                        p.environment,
+                                      )),
+                              )
+                              .map((p) => (
+                                <option key={p.id} value={p.id}>
+                                  {p.label} · {adapterLabel(p.adapter)} (
+                                  {p.environment})
+                                </option>
+                              ))}
                           </Select>
                           {mode === "backtest" ? (
                             <p className="text-[11px] text-muted-foreground">
-                              Backtest jobs are queued ({btSymbol.trim().toUpperCase() || "BTCUSDT"} · {btTimeframe}) — no live broker needed.
+                              Backtest jobs are queued (
+                              {btSymbol.trim().toUpperCase() || "BTCUSDT"} ·{" "}
+                              {btTimeframe}) — no live broker needed.
                             </p>
                           ) : isPaperLiveMismatch ? (
                             <p className="text-[11px] text-amber-300">
-                              Mainnet/live profile selected while header is in Paper mode.
+                              Mainnet/live profile selected while header is in
+                              Paper mode.
                             </p>
                           ) : isLiveSandboxHint ? (
                             <p className="text-[11px] text-muted-foreground">
-                              Sandbox profile selected — orders route to {selectedProfile.environment}.
+                              Sandbox profile is incompatible with Live mode.
+                              Choose a live profile.
                             </p>
                           ) : brokerProfiles.length === 0 ? (
                             <p className="text-[11px] text-muted-foreground">
-                              Using .env default. Add saved credentials in{" "}
-                              <a href="#brokers" className="text-accent underline-offset-2 hover:underline">
+                              Add saved credentials in{" "}
+                              <a
+                                href="#/settings/brokers"
+                                className="text-accent underline-offset-2 hover:underline"
+                              >
                                 Broker vault
                               </a>
                               .
@@ -934,6 +828,26 @@ export function DashboardPage() {
                           ) : null}
                         </div>
 
+                        {configProblem && (
+                          <p
+                            role="alert"
+                            className="mt-3 text-xs text-amber-300"
+                          >
+                            {configProblem}
+                          </p>
+                        )}
+                        <DeploymentConfig
+                          strategy={s}
+                          value={
+                            deploymentConfigs[s.id] ?? s.default_config ?? {}
+                          }
+                          onChange={(config) =>
+                            setDeploymentConfigs((prev) => ({
+                              ...prev,
+                              [s.id]: config,
+                            }))
+                          }
+                        />
                         {mode === "backtest" ? (
                           <Button
                             size="sm"
@@ -942,9 +856,15 @@ export function DashboardPage() {
                             onClick={() => launchBacktestForStrategy(s.id)}
                           >
                             {isBacktestingThis ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                              <Loader2
+                                className="h-3.5 w-3.5 animate-spin"
+                                aria-hidden="true"
+                              />
                             ) : (
-                              <FlaskConical className="h-3.5 w-3.5" aria-hidden="true" />
+                              <FlaskConical
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
                             )}
                             Run backtest
                           </Button>
@@ -952,24 +872,47 @@ export function DashboardPage() {
                           <Button
                             size="sm"
                             className="mt-4 w-full sm:w-auto"
-                            disabled={atLimit || deploy.isPending}
+                            disabled={
+                              atLimit ||
+                              deploy.isPending ||
+                              !selectedProfileId ||
+                              !!isPaperLiveMismatch ||
+                              !!isLiveSandboxHint ||
+                              !!configProblem
+                            }
                             onClick={() => {
                               const profileId = selectedProfileId || null;
-                              const intentKey = deployIntentKey(s.id, mode, profileId);
+                              const config =
+                                deploymentConfigs[s.id] ??
+                                s.default_config ??
+                                {};
+                              const intentKey =
+                                deployIntentKey(s.id, mode, profileId) +
+                                JSON.stringify(config);
                               deploy.mutate({
                                 strategy_id: s.id,
                                 mode,
                                 broker_profile_id: profileId,
+                                config,
                                 intentKey,
                                 idempotencyKey: getOrCreateDeployKey(intentKey),
                               });
                             }}
-                            title={atLimit ? "Delete a node to free a slot" : undefined}
+                            title={
+                              atLimit
+                                ? "Delete a node to free a slot"
+                                : undefined
+                            }
                           >
                             {isDeployingThis ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                              <Loader2
+                                className="h-3.5 w-3.5 animate-spin"
+                                aria-hidden="true"
+                              />
                             ) : null}
-                            {mode === "live" ? "Deploy live worker" : "Deploy paper worker"}
+                            {mode === "live"
+                              ? "Deploy live worker"
+                              : "Deploy paper worker"}
                           </Button>
                         )}
                       </article>
@@ -991,7 +934,9 @@ export function DashboardPage() {
             <CardHeader>
               <div>
                 <CardTitle>Trading nodes</CardTitle>
-                <CardDescription>Run, halt, stop, restart, stream logs, or remove workers</CardDescription>
+                <CardDescription>
+                  Run, halt, stop, restart, stream logs, or remove workers
+                </CardDescription>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <Select
@@ -1021,11 +966,18 @@ export function DashboardPage() {
                 <Button
                   variant="outline"
                   size="icon"
-                  onClick={() => void qc.invalidateQueries({ queryKey: ["nodes"] })}
+                  onClick={() =>
+                    void qc.invalidateQueries({ queryKey: ["nodes"] })
+                  }
                   disabled={nodesQuery.isFetching}
                   aria-label="Refresh nodes"
                 >
-                  <RefreshCw className={cn("h-3.5 w-3.5", nodesQuery.isFetching && "animate-spin")} />
+                  <RefreshCw
+                    className={cn(
+                      "h-3.5 w-3.5",
+                      nodesQuery.isFetching && "animate-spin",
+                    )}
+                  />
                 </Button>
               </div>
             </CardHeader>
@@ -1046,7 +998,8 @@ export function DashboardPage() {
                     <LoadingRows cols={6} />
                   ) : filteredNodes.length === 0 ? (
                     <TableEmpty colSpan={6}>
-                      No nodes{filterNode || filterBroker ? " match filters" : ""}
+                      No nodes
+                      {filterNode || filterBroker ? " match filters" : ""}
                     </TableEmpty>
                   ) : (
                     filteredNodes.map((n) => {
@@ -1060,17 +1013,25 @@ export function DashboardPage() {
                               {n.node_id}
                             </code>
                           </TableCell>
-                          <TableCell>{n.strategy_name || n.strategy_slug}</TableCell>
+                          <TableCell>
+                            {n.strategy_name || n.strategy_slug}
+                          </TableCell>
                           <TableCell>
                             <TradingModeBadge mode={n.trading_mode} />
                           </TableCell>
                           <TableCell>
-                            <StatusBadge status={n.status || (n.alive ? "Ready" : "Stopped")} />
+                            <StatusBadge
+                              status={
+                                n.status || (n.alive ? "Ready" : "Stopped")
+                              }
+                            />
                           </TableCell>
                           <TableCell className="text-muted-foreground">
                             {linkedProfile ? (
                               <div className="flex flex-col">
-                                <span className="text-foreground">{linkedProfile.label}</span>
+                                <span className="text-foreground">
+                                  {linkedProfile.label}
+                                </span>
                                 <span className="text-xs text-muted-foreground">
                                   {n.broker_adapter || linkedProfile.adapter}
                                 </span>
@@ -1084,413 +1045,79 @@ export function DashboardPage() {
                               <Button
                                 size="sm"
                                 variant="secondary"
-                                onClick={() => void handleNodeAction("run", n.node_id)}
+                                onClick={() =>
+                                  void handleNodeAction("run", n.node_id)
+                                }
                                 disabled={nodeAction.isPending}
                               >
-                                <Play className="h-3 w-3" aria-hidden="true" /> Run
+                                <Play className="h-3 w-3" aria-hidden="true" />{" "}
+                                Run
                               </Button>
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => void handleNodeAction("halt", n.node_id)}
+                                onClick={() =>
+                                  void handleNodeAction("halt", n.node_id)
+                                }
                                 disabled={nodeAction.isPending}
                               >
-                                <Pause className="h-3 w-3" aria-hidden="true" /> Halt
+                                <Pause className="h-3 w-3" aria-hidden="true" />{" "}
+                                Halt
                               </Button>
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => void handleNodeAction("stop", n.node_id)}
+                                onClick={() =>
+                                  void handleNodeAction("stop", n.node_id)
+                                }
                                 disabled={nodeAction.isPending}
                               >
-                                <Square className="h-3 w-3" aria-hidden="true" /> Stop
+                                <Square
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />{" "}
+                                Stop
                               </Button>
                               <Button
                                 size="sm"
                                 variant="outline"
-                                onClick={() => void handleNodeAction("restart", n.node_id)}
+                                onClick={() =>
+                                  void handleNodeAction("restart", n.node_id)
+                                }
                                 disabled={nodeAction.isPending}
                               >
-                                <RotateCw className="h-3 w-3" aria-hidden="true" /> Restart
+                                <RotateCw
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />{" "}
+                                Restart
                               </Button>
-                              <Button size="sm" variant="outline" onClick={() => setLogNodeId(n.node_id)}>
-                                <FileText className="h-3 w-3" aria-hidden="true" /> Logs
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setLogNodeId(n.node_id)}
+                              >
+                                <FileText
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />{" "}
+                                Logs
                               </Button>
                               <Button
                                 size="sm"
                                 variant="destructive"
-                                onClick={() => void handleNodeAction("delete", n.node_id)}
+                                onClick={() =>
+                                  void handleNodeAction("delete", n.node_id)
+                                }
                                 disabled={nodeAction.isPending}
                               >
-                                <Trash2 className="h-3 w-3" aria-hidden="true" /> Delete
+                                <Trash2
+                                  className="h-3 w-3"
+                                  aria-hidden="true"
+                                />{" "}
+                                Delete
                               </Button>
                             </div>
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </SectionAnchor>
-
-        <SectionAnchor id="brokers">
-          <Card>
-            <CardHeader>
-              <div>
-                <div className="flex items-center gap-2">
-                  <KeyRound className="h-4 w-4 text-accent" aria-hidden="true" />
-                  <CardTitle>Broker vault</CardTitle>
-                </div>
-                <CardDescription>
-                  Save per-account Binance, Bybit, or Interactive Brokers credentials. Secrets are encrypted at rest and masked on read.
-                </CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => void qc.invalidateQueries({ queryKey: ["brokers"] })}
-                disabled={brokersQuery.isFetching}
-              >
-                <RefreshCw
-                  className={cn("h-3.5 w-3.5", brokersQuery.isFetching && "animate-spin")}
-                  aria-hidden="true"
-                />
-                Refresh
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <form
-                onSubmit={handleCreateBroker}
-                className="space-y-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5"
-              >
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <div>
-                    <Label htmlFor="broker-label">Profile label</Label>
-                    <Input
-                      id="broker-label"
-                      value={brokerLabel}
-                      onChange={(e) => setBrokerLabel(e.target.value)}
-                      placeholder={
-                        brokerAdapter === "binance"
-                          ? "e.g. Binance Testnet"
-                          : brokerAdapter === "bybit"
-                            ? "e.g. Bybit Testnet"
-                            : "e.g. IBKR Paper"
-                      }
-                      required
-                    />
-                  </div>
-                  <div className="flex flex-col">
-                    <Label htmlFor="broker-adapter">Adapter</Label>
-                    <Select
-                      id="broker-adapter"
-                      value={brokerAdapter}
-                      onChange={(e) => handleAdapterChange(e.target.value as BrokerAdapter)}
-                      className="h-11 w-full min-w-0 px-3"
-                    >
-                      <option value="binance">Binance</option>
-                      <option value="bybit">Bybit</option>
-                      <option value="interactive_brokers">Interactive Brokers</option>
-                    </Select>
-                  </div>
-                  <div className="flex flex-col">
-                    <Label htmlFor="broker-environment">Environment</Label>
-                    <Select
-                      id="broker-environment"
-                      value={brokerEnvironment}
-                      onChange={(e) => handleBrokerEnvironmentChange(e.target.value)}
-                      className="h-11 w-full min-w-0 px-3"
-                    >
-                      {(brokerAdapter === "binance"
-                        ? BINANCE_ENVIRONMENTS
-                        : brokerAdapter === "bybit"
-                          ? BYBIT_ENVIRONMENTS
-                          : IBKR_ENVIRONMENTS
-                      ).map((env) => (
-                        <option key={env} value={env}>
-                          {env}
-                        </option>
-                      ))}
-                    </Select>
-                  </div>
-                </div>
-
-                {brokerAdapter === "binance" || brokerAdapter === "bybit" ? (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <div>
-                      <Label htmlFor="bybit-api-key">API key</Label>
-                      <Input
-                        id="bybit-api-key"
-                        type="password"
-                        autoComplete="off"
-                        value={bybitApiKey}
-                        onChange={(e) => setBybitApiKey(e.target.value)}
-                        placeholder={`${adapterLabel(brokerAdapter)} API key`}
-                        required
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="bybit-api-secret">API secret</Label>
-                      <Input
-                        id="bybit-api-secret"
-                        type="password"
-                        autoComplete="off"
-                        value={bybitApiSecret}
-                        onChange={(e) => setBybitApiSecret(e.target.value)}
-                        placeholder={`${adapterLabel(brokerAdapter)} API secret`}
-                        required
-                      />
-                    </div>
-                    {brokerAdapter === "binance" ? (
-                      <div className="flex flex-col">
-                        <Label htmlFor="binance-account-type">Account type (optional)</Label>
-                        <Select
-                          id="binance-account-type"
-                          value={binanceAccountType}
-                          onChange={(e) => setBinanceAccountType(e.target.value)}
-                          className="h-11 w-full min-w-0 px-3"
-                        >
-                          <option value="">Default (USDT Futures)</option>
-                          <option value="usdt_futures">USDT Futures</option>
-                          <option value="spot">Spot</option>
-                          <option value="coin_futures">COIN Futures</option>
-                          <option value="margin">Margin</option>
-                          <option value="isolated_margin">Isolated Margin</option>
-                        </Select>
-                      </div>
-                    ) : (
-                      <div className="flex flex-col">
-                        <Label htmlFor="bybit-product-type">Product type (optional)</Label>
-                        <Select
-                          id="bybit-product-type"
-                          value={bybitProductType}
-                          onChange={(e) => setBybitProductType(e.target.value)}
-                          className="h-11 w-full min-w-0 px-3"
-                        >
-                          <option value="">Default (LINEAR)</option>
-                          <option value="LINEAR">LINEAR</option>
-                          <option value="SPOT">SPOT</option>
-                          <option value="INVERSE">INVERSE</option>
-                          <option value="OPTION">OPTION</option>
-                        </Select>
-                      </div>
-                    )}
-                    <div>
-                      <Label htmlFor="bybit-instrument-ids">Instrument IDs (optional)</Label>
-                      <Input
-                        id="bybit-instrument-ids"
-                        value={bybitInstrumentIds}
-                        onChange={(e) => setBybitInstrumentIds(e.target.value)}
-                        placeholder={
-                          brokerAdapter === "binance"
-                            ? binanceAccountType === "spot"
-                              ? "BTCUSDT.BINANCE"
-                              : "BTCUSDT-PERP.BINANCE"
-                            : "BTCUSDT-LINEAR.BYBIT"
-                        }
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                      <div>
-                        <Label htmlFor="ib-account-id">Account ID</Label>
-                        <Input
-                          id="ib-account-id"
-                          autoComplete="off"
-                          value={ibAccountId}
-                          onChange={(e) => setIbAccountId(e.target.value)}
-                          placeholder="DU1234567"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ib-host">IBG host</Label>
-                        <Input
-                          id="ib-host"
-                          value={ibHost}
-                          onChange={(e) => setIbHost(e.target.value)}
-                          placeholder="127.0.0.1"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ib-port">IBG port</Label>
-                        <Input
-                          id="ib-port"
-                          type="number"
-                          min={1}
-                          max={65535}
-                          value={ibPort}
-                          onChange={(e) => setIbPort(e.target.value)}
-                          placeholder="4002"
-                          required
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ib-client-id">IBG client ID</Label>
-                        <Input
-                          id="ib-client-id"
-                          type="number"
-                          min={0}
-                          value={ibClientId}
-                          onChange={(e) => setIbClientId(e.target.value)}
-                          placeholder="1"
-                          required
-                        />
-                      </div>
-                    </div>
-
-                    <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                      <div>
-                        <Label htmlFor="ib-symbol">Contract symbol (optional)</Label>
-                        <Input
-                          id="ib-symbol"
-                          value={ibSymbol}
-                          onChange={(e) => setIbSymbol(e.target.value)}
-                          placeholder="AAPL"
-                        />
-                      </div>
-                      <div className="flex flex-col">
-                        <Label htmlFor="ib-sec-type">SecType</Label>
-                        <Select
-                          id="ib-sec-type"
-                          value={ibSecType}
-                          onChange={(e) => setIbSecType(e.target.value)}
-                          className="h-11 w-full min-w-0 px-3"
-                        >
-                          <option value="STK">STK</option>
-                          <option value="FUT">FUT</option>
-                          <option value="CASH">CASH</option>
-                          <option value="OPT">OPT</option>
-                          <option value="IND">IND</option>
-                        </Select>
-                      </div>
-                      <div>
-                        <Label htmlFor="ib-exchange">Exchange</Label>
-                        <Input
-                          id="ib-exchange"
-                          value={ibExchange}
-                          onChange={(e) => setIbExchange(e.target.value)}
-                          placeholder="SMART"
-                        />
-                      </div>
-                      <div>
-                        <Label htmlFor="ib-currency">Currency</Label>
-                        <Input
-                          id="ib-currency"
-                          value={ibCurrency}
-                          onChange={(e) => setIbCurrency(e.target.value)}
-                          placeholder="USD"
-                        />
-                      </div>
-                      <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs text-muted-foreground">
-                        <input
-                          type="checkbox"
-                          checked={ibUseRth}
-                          onChange={(e) => setIbUseRth(e.target.checked)}
-                          className="h-4 w-4 accent-emerald-500"
-                        />
-                        Regular trading hours
-                      </label>
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex justify-end">
-                  <Button type="submit" size="sm" disabled={createBrokerProfile.isPending}>
-                    {createBrokerProfile.isPending ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    Save broker profile
-                  </Button>
-                </div>
-              </form>
-
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Label</TableHead>
-                    <TableHead>Adapter</TableHead>
-                    <TableHead>Environment</TableHead>
-                    <TableHead>Masked credentials</TableHead>
-                    <TableHead>Metadata</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {brokersQuery.isLoading ? (
-                    <LoadingRows cols={6} />
-                  ) : brokerProfiles.length === 0 ? (
-                    <TableEmpty colSpan={6}>
-                      No saved broker profiles yet. Add one above or deploy using server .env defaults.
-                    </TableEmpty>
-                  ) : (
-                    brokerProfiles.map((profile) => {
-                      const maskedEntries = Object.entries(profile.masked_credentials ?? {});
-                      const metaSummary = formatBrokerMetadataSummary(profile.metadata);
-                      const isDeletingThis =
-                        deleteBrokerProfile.isPending &&
-                        deleteBrokerProfile.variables === profile.id;
-                      return (
-                        <TableRow key={profile.id}>
-                          <TableCell>
-                            <div className="font-medium text-foreground">{profile.label}</div>
-                            <div className="text-[11px] text-muted-foreground">
-                              Added {formatShortDate(profile.created_at)}
-                            </div>
-                          </TableCell>
-                          <TableCell>{adapterLabel(profile.adapter)}</TableCell>
-                          <TableCell>
-                            <EnvironmentBadge environment={profile.environment} />
-                          </TableCell>
-                          <TableCell>
-                            {maskedEntries.length === 0 ? (
-                              <span className="text-muted-foreground">—</span>
-                            ) : (
-                              <div className="flex flex-wrap gap-1.5">
-                                {maskedEntries.map(([k, v]) => (
-                                  <code
-                                    key={k}
-                                    className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-foreground/90"
-                                  >
-                                    {k}: {String(v)}
-                                  </code>
-                                ))}
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell>
-                            {metaSummary.length === 0 ? (
-                              <span className="text-muted-foreground">—</span>
-                            ) : (
-                              <div className="space-y-0.5 text-xs text-muted-foreground">
-                                {metaSummary.map((line) => (
-                                  <div key={line}>{line}</div>
-                                ))}
-                              </div>
-                            )}
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              disabled={deleteBrokerProfile.isPending}
-                              onClick={() => deleteBrokerProfile.mutate(profile.id)}
-                            >
-                              {isDeletingThis ? (
-                                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                              ) : (
-                                <Trash2 className="h-3 w-3" aria-hidden="true" />
-                              )}
-                              Delete
-                            </Button>
                           </TableCell>
                         </TableRow>
                       );
@@ -1507,21 +1134,30 @@ export function DashboardPage() {
             <CardHeader>
               <div>
                 <div className="flex items-center gap-2">
-                  <FlaskConical className="h-4 w-4 text-accent" aria-hidden="true" />
+                  <FlaskConical
+                    className="h-4 w-4 text-accent"
+                    aria-hidden="true"
+                  />
                   <CardTitle>Backtests</CardTitle>
                 </div>
                 <CardDescription>
-                  Queue historical strategy runs. Execution and performance results require a backtest worker.
+                  Queue historical strategy runs. Execution and performance
+                  results require a backtest worker.
                 </CardDescription>
               </div>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => void qc.invalidateQueries({ queryKey: ["backtests"] })}
+                onClick={() =>
+                  void qc.invalidateQueries({ queryKey: ["backtests"] })
+                }
                 disabled={backtestsQuery.isFetching}
               >
                 <RefreshCw
-                  className={cn("h-3.5 w-3.5", backtestsQuery.isFetching && "animate-spin")}
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    backtestsQuery.isFetching && "animate-spin",
+                  )}
                   aria-hidden="true"
                 />
                 Refresh
@@ -1615,7 +1251,10 @@ export function DashboardPage() {
                     disabled={runBacktest.isPending || !effectiveBtStrategyId}
                   >
                     {runBacktest.isPending ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      <Loader2
+                        className="h-3.5 w-3.5 animate-spin"
+                        aria-hidden="true"
+                      />
                     ) : (
                       <Play className="h-3.5 w-3.5" aria-hidden="true" />
                     )}
@@ -1639,7 +1278,8 @@ export function DashboardPage() {
                     <LoadingRows cols={5} />
                   ) : backtestJobs.length === 0 ? (
                     <TableEmpty colSpan={5}>
-                      No backtest jobs yet. Launch one above or switch header mode to Backtest.
+                      No backtest jobs yet. Launch one above or switch header
+                      mode to Backtest.
                     </TableEmpty>
                   ) : (
                     backtestJobs.map((job) => {
@@ -1660,13 +1300,18 @@ export function DashboardPage() {
                           </TableCell>
                           <TableCell>
                             <div className="flex items-center gap-2">
-                              <code className="data-cell">{job.symbol || "—"}</code>
-                              <Badge variant="secondary">{job.timeframe || "—"}</Badge>
+                              <code className="data-cell">
+                                {job.symbol || "—"}
+                              </code>
+                              <Badge variant="secondary">
+                                {job.timeframe || "—"}
+                              </Badge>
                             </div>
                           </TableCell>
                           <TableCell>
                             <div className="tabular-nums text-foreground">
-                              {formatShortDate(job.start_date)} → {formatShortDate(job.end_date)}
+                              {formatShortDate(job.start_date)} →{" "}
+                              {formatShortDate(job.end_date)}
                             </div>
                             <div className="text-[11px] text-muted-foreground tabular-nums">
                               Initial: ${job.initial_balance}
@@ -1722,16 +1367,23 @@ export function DashboardPage() {
             <CardHeader>
               <div>
                 <CardTitle>Live trades</CardTitle>
-                <CardDescription>Positions, orders, and fills aggregated from node snapshots</CardDescription>
+                <CardDescription>
+                  Positions, orders, and fills aggregated from node snapshots
+                </CardDescription>
               </div>
               <Button
                 variant="outline"
                 size="sm"
-                onClick={() => void qc.invalidateQueries({ queryKey: ["trades"] })}
+                onClick={() =>
+                  void qc.invalidateQueries({ queryKey: ["trades"] })
+                }
                 disabled={tradesQuery.isFetching}
               >
                 <RefreshCw
-                  className={cn("h-3.5 w-3.5", tradesQuery.isFetching && "animate-spin")}
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    tradesQuery.isFetching && "animate-spin",
+                  )}
                   aria-hidden="true"
                 />
                 Refresh
@@ -1740,8 +1392,12 @@ export function DashboardPage() {
             <CardContent>
               <Tabs defaultValue="positions">
                 <TabsList>
-                  <TabsTrigger value="positions">Positions ({totalPositions})</TabsTrigger>
-                  <TabsTrigger value="orders">Orders ({totalOrders})</TabsTrigger>
+                  <TabsTrigger value="positions">
+                    Positions ({totalPositions})
+                  </TabsTrigger>
+                  <TabsTrigger value="orders">
+                    Orders ({totalOrders})
+                  </TabsTrigger>
                   <TabsTrigger value="fills">Fills ({totalFills})</TabsTrigger>
                 </TabsList>
 
@@ -1765,20 +1421,32 @@ export function DashboardPage() {
                         <TableEmpty colSpan={7}>No open positions</TableEmpty>
                       ) : (
                         positions.map((p, i) => (
-                          <TableRow key={`${p.node_id}-${p.instrument_id}-${i}`}>
+                          <TableRow
+                            key={`${p.node_id}-${p.instrument_id}-${i}`}
+                          >
                             <TableCell>
                               <code className="data-cell">{p.node_id}</code>
                             </TableCell>
-                            <TableCell>{p.strategy_name || p.strategy_slug}</TableCell>
                             <TableCell>
-                              <code className="data-cell">{p.instrument_id}</code>
+                              {p.strategy_name || p.strategy_slug}
+                            </TableCell>
+                            <TableCell>
+                              <code className="data-cell">
+                                {p.instrument_id}
+                              </code>
                             </TableCell>
                             <TableCell>
                               <SideCell side={p.side} />
                             </TableCell>
-                            <TableCell className="tabular-nums">{p.quantity ?? "—"}</TableCell>
-                            <TableCell className="tabular-nums">{p.avg_px_open ?? "—"}</TableCell>
-                            <TableCell className="tabular-nums">{p.unrealized_pnl ?? "—"}</TableCell>
+                            <TableCell className="tabular-nums">
+                              {p.quantity ?? "—"}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {p.avg_px_open ?? "—"}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {p.unrealized_pnl ?? "—"}
+                            </TableCell>
                           </TableRow>
                         ))
                       )}
@@ -1806,20 +1474,30 @@ export function DashboardPage() {
                         <TableEmpty colSpan={7}>No open orders</TableEmpty>
                       ) : (
                         orders.map((o, i) => (
-                          <TableRow key={`${o.node_id}-${o.instrument_id}-${i}`}>
+                          <TableRow
+                            key={`${o.node_id}-${o.instrument_id}-${i}`}
+                          >
                             <TableCell>
                               <code className="data-cell">{o.node_id}</code>
                             </TableCell>
                             <TableCell>
-                              <code className="data-cell">{o.instrument_id}</code>
+                              <code className="data-cell">
+                                {o.instrument_id}
+                              </code>
                             </TableCell>
                             <TableCell>
                               <SideCell side={o.side} />
                             </TableCell>
                             <TableCell>{o.order_type ?? "—"}</TableCell>
-                            <TableCell>{o.status ?? o.order_bucket ?? "—"}</TableCell>
-                            <TableCell className="tabular-nums">{o.quantity ?? o.leaves_qty ?? "—"}</TableCell>
-                            <TableCell className="tabular-nums">{o.price ?? o.avg_px ?? "—"}</TableCell>
+                            <TableCell>
+                              {o.status ?? o.order_bucket ?? "—"}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {o.quantity ?? o.leaves_qty ?? "—"}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {o.price ?? o.avg_px ?? "—"}
+                            </TableCell>
                           </TableRow>
                         ))
                       )}
@@ -1846,18 +1524,26 @@ export function DashboardPage() {
                         <TableEmpty colSpan={6}>No fills yet</TableEmpty>
                       ) : (
                         fills.map((f, i) => (
-                          <TableRow key={`${f.node_id}-${f.instrument_id}-${i}`}>
+                          <TableRow
+                            key={`${f.node_id}-${f.instrument_id}-${i}`}
+                          >
                             <TableCell>
                               <code className="data-cell">{f.node_id}</code>
                             </TableCell>
                             <TableCell>
-                              <code className="data-cell">{f.instrument_id}</code>
+                              <code className="data-cell">
+                                {f.instrument_id}
+                              </code>
                             </TableCell>
                             <TableCell>
                               <SideCell side={f.side} />
                             </TableCell>
-                            <TableCell className="tabular-nums">{f.filled_qty ?? "—"}</TableCell>
-                            <TableCell className="tabular-nums">{f.avg_px ?? "—"}</TableCell>
+                            <TableCell className="tabular-nums">
+                              {f.filled_qty ?? "—"}
+                            </TableCell>
+                            <TableCell className="tabular-nums">
+                              {f.avg_px ?? "—"}
+                            </TableCell>
                             <TableCell>{f.status ?? "—"}</TableCell>
                           </TableRow>
                         ))
@@ -1873,7 +1559,11 @@ export function DashboardPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setTradesOffset((o) => Math.max(0, o - TRADES_PAGE_SIZE))}
+                      onClick={() =>
+                        setTradesOffset((o) =>
+                          Math.max(0, o - TRADES_PAGE_SIZE),
+                        )
+                      }
                       disabled={tradesOffset === 0}
                     >
                       <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1882,11 +1572,16 @@ export function DashboardPage() {
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => setTradesOffset((o) => o + TRADES_PAGE_SIZE)}
+                      onClick={() =>
+                        setTradesOffset((o) => o + TRADES_PAGE_SIZE)
+                      }
                       disabled={!hasMoreTrades || tradesQuery.isLoading}
                     >
                       Next
-                      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      <ChevronRight
+                        className="h-3.5 w-3.5"
+                        aria-hidden="true"
+                      />
                     </Button>
                   </div>
                 </div>
@@ -1896,7 +1591,11 @@ export function DashboardPage() {
         </SectionAnchor>
       </div>
 
-      <LogDialog nodeId={logNodeId} open={!!logNodeId} onOpenChange={(o) => !o && setLogNodeId(null)} />
+      <LogDialog
+        nodeId={logNodeId}
+        open={!!logNodeId}
+        onOpenChange={(o) => !o && setLogNodeId(null)}
+      />
     </AppShell>
   );
 }
