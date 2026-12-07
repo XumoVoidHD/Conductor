@@ -21,9 +21,7 @@ export function DeploymentConfig({
   });
   return (
     <div className="mt-4 space-y-3">
-      <Label htmlFor={`preset-${strategy.id}`}>
-        Saved strategy configuration
-      </Label>
+      <Label htmlFor={`preset-${strategy.id}`}>Preset</Label>
       <Select
         id={`preset-${strategy.id}`}
         defaultValue=""
@@ -35,7 +33,7 @@ export function DeploymentConfig({
           )
         }
       >
-        <option value="">Strategy defaults / custom</option>
+        <option value="">Default configuration</option>
         {presets.data
           ?.filter((p) => p.strategy_id === strategy.id)
           .map((p) => (
@@ -51,7 +49,7 @@ export function DeploymentConfig({
       )}
       <details>
         <summary className="cursor-pointer text-sm text-accent">
-          Edit configuration for this deployment
+          Adjust parameters
         </summary>
         <div className="mt-3">
           <StrategyConfigEditor

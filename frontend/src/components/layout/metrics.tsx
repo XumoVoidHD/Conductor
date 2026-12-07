@@ -32,7 +32,7 @@ export function StatCard({
 
 export function SectionAnchor({ id, children }: { id: string; children: ReactNode }) {
   return (
-    <section id={id} className="scroll-mt-28 animate-slide-up">
+    <section id={id} className="scroll-mt-28">
       {children}
     </section>
   );

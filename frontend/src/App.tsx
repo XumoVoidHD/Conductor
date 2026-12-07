@@ -17,12 +17,7 @@ export function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (hash.startsWith("#/settings/")) window.scrollTo({ top: 0 });
-    const section = hash.startsWith("#/?section=") ? hash.split("=")[1] : null;
-    if (section && user)
-      requestAnimationFrame(() =>
-        document.getElementById(section)?.scrollIntoView(),
-      );
+    window.scrollTo({ top: 0 });
   }, [hash, user]);
 
   if (loading) {

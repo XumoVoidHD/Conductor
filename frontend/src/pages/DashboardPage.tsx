@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { DeploymentConfig } from "@/components/DeploymentConfig";
 import { fetchAllStrategies, fetchAllBrokers } from "@/lib/settings-data";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft,
@@ -23,9 +23,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AppShell, PageIntro } from "@/components/layout/app-shell";
-import { SectionAnchor, StatCard } from "@/components/layout/metrics";
-import { TradingModeLabel } from "@/components/layout/trading-mode-switcher";
+import { AppShell } from "@/components/layout/app-shell";
+import { SectionAnchor } from "@/components/layout/metrics";
 import { LogDialog } from "@/components/LogDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,7 +33,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import { Input, Label, Select } from "@/components/ui/input";
 import {
@@ -289,10 +287,21 @@ function newIdempotencyKey(): string {
 
 export function DashboardPage() {
   const { user, logout } = useAuth();
-  const { mode } = useTradingMode();
+  const { mode: storedMode } = useTradingMode();
+  const mode = storedMode === "live" ? "live" : "paper";
+  const requestedSection = window.location.hash.replace(
+    /^#\/?(?:\?section=)?/,
+    "",
+  );
+  const activeSection = ["nodes", "backtests", "trades"].includes(
+    requestedSection,
+  )
+    ? requestedSection
+    : "strategies";
   const qc = useQueryClient();
   const [filterNode, setFilterNode] = useState("");
   const [activeDeployment, setActiveDeployment] = useState<string | null>(null);
+  useEffect(() => setActiveDeployment(null), [activeSection]);
   const [tradesOffset, setTradesOffset] = useState(0);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
   const [selectedProfileByStrategy, setSelectedProfileByStrategy] = useState<
@@ -584,132 +593,106 @@ export function DashboardPage() {
     launchBacktestForStrategy(effectiveBtStrategyId, true);
   }
 
-  const strategyCount = strategies.length;
-  const strategyModeDescription =
-    mode === "backtest"
-      ? "Queue historical backtest jobs"
-      : mode === "live"
-        ? "Deploy a strategy to provision a live trading worker"
-        : "Deploy a strategy to provision a paper trading worker";
-
   return (
     <AppShell
       username={user?.username}
       redisOk={statusQuery.data?.redis_ok}
       onLogout={logout}
     >
-      <PageIntro
-        title="Overview"
-        description="Deploy strategies in Paper or Live mode, run backtests, and monitor worker activity."
-      />
-
-      <div className="mb-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Node quota"
-          value={`${quotaUsed} / ${quotaMax}`}
-          hint={
-            atLimit
-              ? "Delete a node to free a slot"
-              : "Stopped nodes still count"
-          }
-          tone={atLimit ? "warning" : "default"}
-        />
-        <StatCard
-          label="Strategies"
-          value={strategyCount}
-          hint={`${backtestJobs.length} backtests`}
-        />
-        <StatCard
-          label="Open positions"
-          value={totalPositions}
-          hint={`${totalOrders} orders · ${totalFills} fills`}
-          tone="accent"
-        />
-        <StatCard
-          label="Filtered nodes"
-          value={filteredNodes.length}
-          hint={filterNode ? "Filters active" : "All workers visible"}
-        />
+      <div className="mb-4 flex items-center justify-between gap-4">
+        <div className="flex flex-wrap items-center gap-3">
+          {" "}
+          <p className="text-sm text-muted-foreground">
+            {activeSection === "strategies" || activeSection === "nodes"
+              ? `${quotaUsed} / ${quotaMax} worker slots used`
+              : ""}
+            {atLimit &&
+            (activeSection === "strategies" || activeSection === "nodes")
+              ? " · Delete a worker to free a slot"
+              : ""}
+          </p>
+          {(activeSection === "nodes" || activeSection === "trades") && (
+            <Select
+              value={filterNode}
+              onChange={(e) => handleFilterNodeChange(e.target.value)}
+              aria-label="Filter by worker"
+            >
+              <option value="">All workers</option>
+              {nodes.map((n) => (
+                <option key={n.node_id} value={n.node_id}>
+                  {n.node_id}
+                </option>
+              ))}
+            </Select>
+          )}
+        </div>
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label="Refresh workspace"
+          onClick={() => {
+            for (const key of ["strategies", "nodes", "backtests", "trades"])
+              void qc.invalidateQueries({ queryKey: [key] });
+          }}
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          Refresh
+        </Button>
       </div>
 
       <div className="space-y-10">
-        <SectionAnchor id="strategies">
-          <Card>
-            <CardHeader>
-              <div>
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <CardTitle>Strategy vault</CardTitle>
-                  <Badge
-                    variant={
-                      mode === "live"
-                        ? "destructive"
-                        : mode === "paper"
-                          ? "running"
-                          : "pending"
-                    }
-                  >
-                    <TradingModeLabel mode={mode} /> mode
-                  </Badge>
+        {activeSection === "strategies" && (
+          <SectionAnchor id="strategies">
+            <Card>
+              <CardHeader>
+                <div>
+                  <h1 className="font-heading text-xl font-semibold">
+                    Deploy a strategy
+                  </h1>
+                  <CardDescription>
+                    Choose a strategy, then review its configuration before
+                    deploying.
+                  </CardDescription>
                 </div>
-                <CardDescription>{strategyModeDescription}</CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void qc.invalidateQueries({ queryKey: ["strategies"] })
-                }
-                disabled={strategiesQuery.isFetching}
-              >
-                <RefreshCw
-                  className={cn(
-                    "h-3.5 w-3.5",
-                    strategiesQuery.isFetching && "animate-spin",
-                  )}
-                  aria-hidden="true"
-                />
-                Refresh
-              </Button>
-            </CardHeader>
-            <CardContent>
-              {strategiesQuery.isLoading ? (
-                <div className="flex h-24 items-center justify-center">
-                  <Loader2
-                    className="h-5 w-5 animate-spin text-muted-foreground"
-                    aria-label="Loading strategies"
-                  />
-                </div>
-              ) : (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                  {strategies.map((s) => {
-                    const selectedProfileId = getSelectedBrokerId(s.id);
-                    const selectedProfile = selectedProfileId
-                      ? brokerProfileMap.get(selectedProfileId)
-                      : undefined;
-                    const isPaperLiveMismatch =
-                      mode === "paper" &&
-                      selectedProfile &&
-                      (selectedProfile.environment === "mainnet" ||
-                        selectedProfile.environment === "live");
-                    const isLiveSandboxHint =
-                      mode === "live" &&
-                      selectedProfile &&
-                      (selectedProfile.environment === "testnet" ||
-                        selectedProfile.environment === "paper" ||
-                        selectedProfile.environment === "demo");
-                    const deploymentConfig =
-                      deploymentConfigs[s.id] ?? s.default_config ?? {};
-                    const instrument = String(
-                      deploymentConfig.instrument_id ?? "",
-                    );
-                    const venue =
-                      selectedProfile?.adapter === "binance"
-                        ? "BINANCE"
-                        : selectedProfile?.adapter === "bybit"
-                          ? "BYBIT"
-                          : null;
-                    const configProblem =
-                      s.requires_market_data && mode !== "backtest"
+              </CardHeader>
+              <CardContent>
+                {strategiesQuery.isLoading ? (
+                  <div className="flex h-24 items-center justify-center">
+                    <Loader2
+                      className="h-5 w-5 animate-spin text-muted-foreground"
+                      aria-label="Loading strategies"
+                    />
+                  </div>
+                ) : (
+                  <div className="grid gap-3 md:grid-cols-2">
+                    {strategies.map((s) => {
+                      const selectedProfileId = getSelectedBrokerId(s.id);
+                      const selectedProfile = selectedProfileId
+                        ? brokerProfileMap.get(selectedProfileId)
+                        : undefined;
+                      const isPaperLiveMismatch =
+                        mode === "paper" &&
+                        selectedProfile &&
+                        (selectedProfile.environment === "mainnet" ||
+                          selectedProfile.environment === "live");
+                      const isLiveSandboxHint =
+                        mode === "live" &&
+                        selectedProfile &&
+                        (selectedProfile.environment === "testnet" ||
+                          selectedProfile.environment === "paper" ||
+                          selectedProfile.environment === "demo");
+                      const deploymentConfig =
+                        deploymentConfigs[s.id] ?? s.default_config ?? {};
+                      const instrument = String(
+                        deploymentConfig.instrument_id ?? "",
+                      );
+                      const venue =
+                        selectedProfile?.adapter === "binance"
+                          ? "BINANCE"
+                          : selectedProfile?.adapter === "bybit"
+                            ? "BYBIT"
+                            : null;
+                      const configProblem = s.requires_market_data
                         ? !instrument ||
                           !deploymentConfig.bar_type ||
                           !deploymentConfig.trade_size
@@ -718,70 +701,26 @@ export function DashboardPage() {
                             ? `This broker requires a .${venue} instrument ID and matching bar type. Edit the configuration below.`
                             : null
                         : null;
-                    const isDeployingThis =
-                      deploy.isPending &&
-                      deploy.variables?.strategy_id === s.id;
-                    const isBacktestingThis =
-                      runBacktest.isPending &&
-                      runBacktest.variables?.strategy_id === s.id;
+                      const isDeployingThis =
+                        deploy.isPending &&
+                        deploy.variables?.strategy_id === s.id;
 
-                    return (
-                      <article
-                        key={s.id}
-                        className="group flex flex-col rounded-xl border border-white/[0.08] bg-white/[0.04] p-5 backdrop-blur-sm transition-all duration-300 hover:border-accent/25 hover:bg-white/[0.07] hover:shadow-glow-sm"
-                      >
-                        <div className="flex-1">
-                          <div className="flex items-start justify-between gap-2">
-                            <h4 className="font-heading text-base font-semibold group-hover:text-accent transition-colors">
-                              {s.name}
-                            </h4>
-                            <TradingModeBadge mode={mode} />
+                      return (
+                        <article
+                          key={s.id}
+                          className="group flex flex-col rounded-xl border border-white/[0.08] bg-white/[0.04] p-5 backdrop-blur-sm transition-all duration-300 hover:border-accent/25 hover:bg-white/[0.07] hover:shadow-glow-sm"
+                        >
+                          <div className="flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="font-heading text-base font-semibold group-hover:text-accent transition-colors">
+                                {s.name}
+                              </h4>
+                            </div>
+                            <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">
+                              {s.description}
+                            </p>
                           </div>
-                          <p className="mt-1.5 line-clamp-2 text-sm text-muted-foreground">
-                            {s.description}
-                          </p>
-                          <p className="mt-3 font-mono text-[11px] text-muted-foreground/80">
-                            {s.module}
-                          </p>
-                        </div>
 
-                        {mode === "backtest" ? (
-                          <>
-                            <DeploymentConfig
-                              strategy={s}
-                              value={
-                                deploymentConfigs[s.id] ??
-                                s.default_config ??
-                                {}
-                              }
-                              onChange={(config) =>
-                                setDeploymentConfigs((prev) => ({
-                                  ...prev,
-                                  [s.id]: config,
-                                }))
-                              }
-                            />
-                            <Button
-                              size="sm"
-                              className="mt-4 w-full sm:w-auto"
-                              disabled={runBacktest.isPending}
-                              onClick={() => launchBacktestForStrategy(s.id)}
-                            >
-                              {isBacktestingThis ? (
-                                <Loader2
-                                  className="h-3.5 w-3.5 animate-spin"
-                                  aria-hidden="true"
-                                />
-                              ) : (
-                                <FlaskConical
-                                  className="h-3.5 w-3.5"
-                                  aria-hidden="true"
-                                />
-                              )}
-                              Run backtest
-                            </Button>
-                          </>
-                        ) : (
                           <>
                             <Button
                               size="sm"
@@ -794,7 +733,7 @@ export function DashboardPage() {
                                   : undefined
                               }
                             >
-                              Deploy {mode === "live" ? "live" : "paper"} worker
+                              Configure & deploy
                             </Button>
                             <Dialog
                               open={activeDeployment === s.id}
@@ -856,9 +795,16 @@ export function DashboardPage() {
                                         ))}
                                     </Select>
                                     {brokersQuery.isLoading ? (
-                                      <p className="text-sm text-muted-foreground">Loading saved connections…</p>
+                                      <p className="text-sm text-muted-foreground">
+                                        Loading saved connections…
+                                      </p>
                                     ) : brokersQuery.isError ? (
-                                      <p role="alert" className="text-sm text-destructive">{brokersQuery.error.message}</p>
+                                      <p
+                                        role="alert"
+                                        className="text-sm text-destructive"
+                                      >
+                                        {brokersQuery.error.message}
+                                      </p>
                                     ) : isPaperLiveMismatch ? (
                                       <p className="text-[11px] text-amber-300">
                                         Mainnet/live profile selected while
@@ -956,651 +902,631 @@ export function DashboardPage() {
                               </DialogContent>
                             </Dialog>
                           </>
-                        )}
-                      </article>
-                    );
-                  })}
-                  {!strategies.length && (
-                    <p className="text-sm text-muted-foreground md:col-span-2 xl:col-span-3">
-                      No strategies in catalog
-                    </p>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </SectionAnchor>
-
-        <SectionAnchor id="nodes">
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>Trading nodes</CardTitle>
-                <CardDescription>
-                  Run, halt, stop, restart, stream logs, or remove workers
-                </CardDescription>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <Select
-                  value={filterNode}
-                  onChange={(e) => handleFilterNodeChange(e.target.value)}
-                  aria-label="Filter by node"
-                >
-                  <option value="">All nodes</option>
-                  {nodes.map((n) => (
-                    <option key={n.node_id} value={n.node_id}>
-                      {n.node_id}
-                    </option>
-                  ))}
-                </Select>
-                <Button
-                  variant="outline"
-                  size="icon"
-                  onClick={() =>
-                    void qc.invalidateQueries({ queryKey: ["nodes"] })
-                  }
-                  disabled={nodesQuery.isFetching}
-                  aria-label="Refresh nodes"
-                >
-                  <RefreshCw
-                    className={cn(
-                      "h-3.5 w-3.5",
-                      nodesQuery.isFetching && "animate-spin",
-                    )}
-                  />
-                </Button>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Node</TableHead>
-                    <TableHead>Strategy</TableHead>
-                    <TableHead>Mode</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {nodesQuery.isLoading ? (
-                    <LoadingRows cols={5} />
-                  ) : filteredNodes.length === 0 ? (
-                    <TableEmpty colSpan={5}>
-                      No nodes
-                      {filterNode ? " match filters" : ""}
-                    </TableEmpty>
-                  ) : (
-                    filteredNodes.map((n) => {
-                      return (
-                        <TableRow key={n.node_id}>
-                          <TableCell>
-                            <code className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-accent">
-                              {n.node_id}
-                            </code>
-                          </TableCell>
-                          <TableCell>
-                            {n.strategy_name || n.strategy_slug}
-                          </TableCell>
-                          <TableCell>
-                            <TradingModeBadge mode={n.trading_mode} />
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge
-                              status={
-                                n.status || (n.alive ? "Ready" : "Stopped")
-                              }
-                            />
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex flex-wrap justify-end gap-1">
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() =>
-                                  void handleNodeAction("run", n.node_id)
-                                }
-                                disabled={nodeAction.isPending}
-                              >
-                                <Play className="h-3 w-3" aria-hidden="true" />{" "}
-                                Run
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() =>
-                                  void handleNodeAction("halt", n.node_id)
-                                }
-                                disabled={nodeAction.isPending}
-                              >
-                                <Pause className="h-3 w-3" aria-hidden="true" />{" "}
-                                Halt
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() =>
-                                  void handleNodeAction("stop", n.node_id)
-                                }
-                                disabled={nodeAction.isPending}
-                              >
-                                <Square
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />{" "}
-                                Stop
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() =>
-                                  void handleNodeAction("restart", n.node_id)
-                                }
-                                disabled={nodeAction.isPending}
-                              >
-                                <RotateCw
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />{" "}
-                                Restart
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => setLogNodeId(n.node_id)}
-                              >
-                                <FileText
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />{" "}
-                                Logs
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="destructive"
-                                onClick={() =>
-                                  void handleNodeAction("delete", n.node_id)
-                                }
-                                disabled={nodeAction.isPending}
-                              >
-                                <Trash2
-                                  className="h-3 w-3"
-                                  aria-hidden="true"
-                                />{" "}
-                                Delete
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
+                        </article>
                       );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </SectionAnchor>
-
-        <SectionAnchor id="backtests">
-          <Card>
-            <CardHeader>
-              <div>
-                <div className="flex items-center gap-2">
-                  <FlaskConical
-                    className="h-4 w-4 text-accent"
-                    aria-hidden="true"
-                  />
-                  <CardTitle>Backtests</CardTitle>
-                </div>
-                <CardDescription>
-                  Queue historical strategy runs. Execution and performance
-                  results require a backtest worker.
-                </CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void qc.invalidateQueries({ queryKey: ["backtests"] })
-                }
-                disabled={backtestsQuery.isFetching}
-              >
-                <RefreshCw
-                  className={cn(
-                    "h-3.5 w-3.5",
-                    backtestsQuery.isFetching && "animate-spin",
-                  )}
-                  aria-hidden="true"
-                />
-                Refresh
-              </Button>
-            </CardHeader>
-            <CardContent className="space-y-6">
-              <form
-                onSubmit={handleRunBacktestForm}
-                className="grid items-end gap-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5 sm:grid-cols-2 lg:grid-cols-6"
-              >
-                <div className="flex flex-col">
-                  <Label htmlFor="bt-strategy">Strategy</Label>
-                  <Select
-                    id="bt-strategy"
-                    value={effectiveBtStrategyId}
-                    onChange={(e) => setBtStrategyId(e.target.value)}
-                    disabled={strategies.length === 0}
-                    className="h-11 w-full min-w-0 px-3"
-                  >
-                    {strategies.length === 0 ? (
-                      <option value="">No strategies</option>
-                    ) : (
-                      strategies.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))
+                    })}
+                    {!strategies.length && (
+                      <p className="text-sm text-muted-foreground md:col-span-2">
+                        No strategies in catalog
+                      </p>
                     )}
-                  </Select>
-                </div>
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          </SectionAnchor>
+        )}
+
+        {activeSection === "nodes" && (
+          <SectionAnchor id="nodes">
+            <Card>
+              <CardHeader>
                 <div>
-                  <Label htmlFor="bt-symbol">Symbol</Label>
-                  <Input
-                    id="bt-symbol"
-                    value={btSymbol}
-                    onChange={(e) => setBtSymbol(e.target.value)}
-                    placeholder="BTCUSDT"
-                  />
+                  <h1 className="font-heading text-xl font-semibold">
+                    Workers
+                  </h1>
+                  <CardDescription>
+                    Manage running and stopped strategies.
+                  </CardDescription>
                 </div>
-                <div className="flex flex-col">
-                  <Label htmlFor="bt-timeframe">Timeframe</Label>
-                  <Select
-                    id="bt-timeframe"
-                    value={btTimeframe}
-                    onChange={(e) => setBtTimeframe(e.target.value)}
-                    className="h-11 w-full min-w-0 px-3"
-                  >
-                    {TIMEFRAME_OPTIONS.map((tf) => (
-                      <option key={tf} value={tf}>
-                        {tf}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
+              </CardHeader>
+              <CardContent className="pt-0">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Worker</TableHead>
+                      <TableHead>Strategy</TableHead>
+                      <TableHead>Mode</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {nodesQuery.isLoading ? (
+                      <LoadingRows cols={5} />
+                    ) : filteredNodes.length === 0 ? (
+                      <TableEmpty colSpan={5}>
+                        No nodes
+                        {filterNode ? " match filters" : ""}
+                      </TableEmpty>
+                    ) : (
+                      filteredNodes.map((n) => {
+                        return (
+                          <TableRow key={n.node_id}>
+                            <TableCell>
+                              <code className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-accent">
+                                {n.node_id}
+                              </code>
+                            </TableCell>
+                            <TableCell>
+                              {n.strategy_name || n.strategy_slug}
+                            </TableCell>
+                            <TableCell>
+                              <TradingModeBadge mode={n.trading_mode} />
+                            </TableCell>
+                            <TableCell>
+                              <StatusBadge
+                                status={
+                                  n.status || (n.alive ? "Ready" : "Stopped")
+                                }
+                              />
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap justify-end gap-1">
+                                {String(n.status).toLowerCase() !==
+                                  "running" && (
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() =>
+                                      void handleNodeAction("run", n.node_id)
+                                    }
+                                    disabled={nodeAction.isPending}
+                                  >
+                                    <Play className="h-3 w-3" />
+                                    Run
+                                  </Button>
+                                )}
+                                {String(n.status).toLowerCase() ===
+                                  "running" && (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() =>
+                                      void handleNodeAction("halt", n.node_id)
+                                    }
+                                    disabled={nodeAction.isPending}
+                                  >
+                                    <Pause className="h-3 w-3" />
+                                    Halt
+                                  </Button>
+                                )}
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  onClick={() => setLogNodeId(n.node_id)}
+                                >
+                                  <FileText className="h-3 w-3" />
+                                  Logs
+                                </Button>
+                                <details className="rounded-lg border border-white/10 px-3 py-1 text-sm">
+                                  <summary className="cursor-pointer">
+                                    More
+                                  </summary>
+                                  <div className="mt-2 flex flex-wrap gap-1">
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        void handleNodeAction("stop", n.node_id)
+                                      }
+                                      disabled={nodeAction.isPending}
+                                    >
+                                      <Square className="h-3 w-3" />
+                                      Stop
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        void handleNodeAction(
+                                          "restart",
+                                          n.node_id,
+                                        )
+                                      }
+                                      disabled={nodeAction.isPending}
+                                    >
+                                      <RotateCw className="h-3 w-3" />
+                                      Restart
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="destructive"
+                                      onClick={() =>
+                                        void handleNodeAction(
+                                          "delete",
+                                          n.node_id,
+                                        )
+                                      }
+                                      disabled={nodeAction.isPending}
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                      Delete
+                                    </Button>
+                                  </div>
+                                </details>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </SectionAnchor>
+        )}
+
+        {activeSection === "backtests" && (
+          <SectionAnchor id="backtests">
+            <Card>
+              <CardHeader>
                 <div>
-                  <Label htmlFor="bt-start">Start date</Label>
-                  <Input
-                    id="bt-start"
-                    type="date"
-                    value={btStartDate}
-                    onChange={(e) => setBtStartDate(e.target.value)}
-                    required
-                  />
+                  <div className="flex items-center gap-2">
+                    <FlaskConical
+                      className="h-4 w-4 text-accent"
+                      aria-hidden="true"
+                    />
+                    <h1 className="font-heading text-xl font-semibold">
+                      Backtests
+                    </h1>
+                  </div>
+                  <CardDescription>
+                    Queue historical strategy runs. Execution and performance
+                    results require a backtest worker.
+                  </CardDescription>
                 </div>
-                <div>
-                  <Label htmlFor="bt-end">End date</Label>
-                  <Input
-                    id="bt-end"
-                    type="date"
-                    value={btEndDate}
-                    onChange={(e) => setBtEndDate(e.target.value)}
-                    required
-                  />
-                </div>
-                <div className="flex items-end gap-2">
-                  <div className="min-w-0 flex-1">
-                    <Label htmlFor="bt-balance">Balance</Label>
+              </CardHeader>
+              <CardContent className="space-y-6">
+                <form
+                  onSubmit={handleRunBacktestForm}
+                  className="grid items-end gap-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5 sm:grid-cols-2 lg:grid-cols-6"
+                >
+                  <div className="flex flex-col">
+                    <Label htmlFor="bt-strategy">Strategy</Label>
+                    <Select
+                      id="bt-strategy"
+                      value={effectiveBtStrategyId}
+                      onChange={(e) => setBtStrategyId(e.target.value)}
+                      disabled={strategies.length === 0}
+                      className="h-11 w-full min-w-0 px-3"
+                    >
+                      {strategies.length === 0 ? (
+                        <option value="">No strategies</option>
+                      ) : (
+                        strategies.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.name}
+                          </option>
+                        ))
+                      )}
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="bt-symbol">Symbol</Label>
                     <Input
-                      id="bt-balance"
-                      type="number"
-                      min={1}
-                      step="any"
-                      value={btInitialBalance}
-                      onChange={(e) => setBtInitialBalance(e.target.value)}
-                      placeholder="10000"
+                      id="bt-symbol"
+                      value={btSymbol}
+                      onChange={(e) => setBtSymbol(e.target.value)}
+                      placeholder="BTCUSDT"
                     />
                   </div>
-                  <Button
-                    type="submit"
-                    className="h-11 shrink-0"
-                    disabled={runBacktest.isPending || !effectiveBtStrategyId}
-                  >
-                    {runBacktest.isPending ? (
-                      <Loader2
-                        className="h-3.5 w-3.5 animate-spin"
-                        aria-hidden="true"
-                      />
-                    ) : (
-                      <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                    )}
-                    Run
-                  </Button>
-                </div>
-              </form>
-
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Strategy</TableHead>
-                    <TableHead>Market</TableHead>
-                    <TableHead>Date range</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Results</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {backtestsQuery.isLoading ? (
-                    <LoadingRows cols={5} />
-                  ) : backtestJobs.length === 0 ? (
-                    <TableEmpty colSpan={5}>
-                      No backtest jobs yet. Launch one above or switch header
-                      mode to Backtest.
-                    </TableEmpty>
-                  ) : (
-                    backtestJobs.map((job) => {
-                      const summaryEntries = job.result_summary
-                        ? Object.entries(job.result_summary)
-                        : [];
-                      return (
-                        <TableRow key={job.id}>
-                          <TableCell>
-                            <div className="font-medium text-foreground">
-                              {job.strategy_name || job.strategy_slug || "—"}
-                            </div>
-                            {job.strategy_slug ? (
-                              <code className="data-cell text-xs text-muted-foreground">
-                                {job.strategy_slug}
-                              </code>
-                            ) : null}
-                          </TableCell>
-                          <TableCell>
-                            <div className="flex items-center gap-2">
-                              <code className="data-cell">
-                                {job.symbol || "—"}
-                              </code>
-                              <Badge variant="secondary">
-                                {job.timeframe || "—"}
-                              </Badge>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <div className="tabular-nums text-foreground">
-                              {formatShortDate(job.start_date)} →{" "}
-                              {formatShortDate(job.end_date)}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground tabular-nums">
-                              Initial: ${job.initial_balance}
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <BacktestStatusBadge status={job.status} />
-                          </TableCell>
-                          <TableCell>
-                            {job.error_message ? (
-                              <p
-                                className="max-w-md truncate text-xs text-destructive"
-                                title={job.error_message}
-                              >
-                                {job.error_message}
-                              </p>
-                            ) : summaryEntries.length > 0 ? (
-                              <div className="flex flex-wrap gap-1.5">
-                                {summaryEntries.map(([key, val]) => (
-                                  <span
-                                    key={key}
-                                    className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums"
-                                  >
-                                    <span className="text-muted-foreground">
-                                      {formatMetricLabel(key)}:
-                                    </span>
-                                    <span className="font-medium text-foreground">
-                                      {formatMetricValue(val)}
-                                    </span>
-                                  </span>
-                                ))}
-                              </div>
-                            ) : job.status.toLowerCase() === "queued" ? (
-                              <span className="text-xs text-muted-foreground">
-                                Queued — backtest execution is not yet available
-                              </span>
-                            ) : (
-                              <span className="text-muted-foreground">—</span>
-                            )}
-                          </TableCell>
-                        </TableRow>
-                      );
-                    })
-                  )}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </SectionAnchor>
-
-        <SectionAnchor id="trades">
-          <Card>
-            <CardHeader>
-              <div>
-                <CardTitle>Live trades</CardTitle>
-                <CardDescription>
-                  Positions, orders, and fills aggregated from node snapshots
-                </CardDescription>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  void qc.invalidateQueries({ queryKey: ["trades"] })
-                }
-                disabled={tradesQuery.isFetching}
-              >
-                <RefreshCw
-                  className={cn(
-                    "h-3.5 w-3.5",
-                    tradesQuery.isFetching && "animate-spin",
-                  )}
-                  aria-hidden="true"
-                />
-                Refresh
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <Tabs defaultValue="positions">
-                <TabsList>
-                  <TabsTrigger value="positions">
-                    Positions ({totalPositions})
-                  </TabsTrigger>
-                  <TabsTrigger value="orders">
-                    Orders ({totalOrders})
-                  </TabsTrigger>
-                  <TabsTrigger value="fills">Fills ({totalFills})</TabsTrigger>
-                </TabsList>
-
-                <TabsContent value="positions">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Node</TableHead>
-                        <TableHead>Strategy</TableHead>
-                        <TableHead>Instrument</TableHead>
-                        <TableHead>Side</TableHead>
-                        <TableHead>Qty</TableHead>
-                        <TableHead>Avg open</TableHead>
-                        <TableHead>Unreal. PnL</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {tradesQuery.isLoading ? (
-                        <LoadingRows cols={7} />
-                      ) : positions.length === 0 ? (
-                        <TableEmpty colSpan={7}>No open positions</TableEmpty>
-                      ) : (
-                        positions.map((p, i) => (
-                          <TableRow
-                            key={`${p.node_id}-${p.instrument_id}-${i}`}
-                          >
-                            <TableCell>
-                              <code className="data-cell">{p.node_id}</code>
-                            </TableCell>
-                            <TableCell>
-                              {p.strategy_name || p.strategy_slug}
-                            </TableCell>
-                            <TableCell>
-                              <code className="data-cell">
-                                {p.instrument_id}
-                              </code>
-                            </TableCell>
-                            <TableCell>
-                              <SideCell side={p.side} />
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {p.quantity ?? "—"}
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {p.avg_px_open ?? "—"}
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {p.unrealized_pnl ?? "—"}
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </TabsContent>
-
-                <TabsContent value="orders">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Node</TableHead>
-                        <TableHead>Instrument</TableHead>
-                        <TableHead>Side</TableHead>
-                        <TableHead>Type</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Qty</TableHead>
-                        <TableHead>Price</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {tradesQuery.isLoading ? (
-                        <LoadingRows cols={7} />
-                      ) : orders.length === 0 ? (
-                        <TableEmpty colSpan={7}>No open orders</TableEmpty>
-                      ) : (
-                        orders.map((o, i) => (
-                          <TableRow
-                            key={`${o.node_id}-${o.instrument_id}-${i}`}
-                          >
-                            <TableCell>
-                              <code className="data-cell">{o.node_id}</code>
-                            </TableCell>
-                            <TableCell>
-                              <code className="data-cell">
-                                {o.instrument_id}
-                              </code>
-                            </TableCell>
-                            <TableCell>
-                              <SideCell side={o.side} />
-                            </TableCell>
-                            <TableCell>{o.order_type ?? "—"}</TableCell>
-                            <TableCell>
-                              {o.status ?? o.order_bucket ?? "—"}
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {o.quantity ?? o.leaves_qty ?? "—"}
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {o.price ?? o.avg_px ?? "—"}
-                            </TableCell>
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </TabsContent>
-
-                <TabsContent value="fills">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>Node</TableHead>
-                        <TableHead>Instrument</TableHead>
-                        <TableHead>Side</TableHead>
-                        <TableHead>Filled</TableHead>
-                        <TableHead>Avg px</TableHead>
-                        <TableHead>Status</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {tradesQuery.isLoading ? (
-                        <LoadingRows cols={6} />
-                      ) : fills.length === 0 ? (
-                        <TableEmpty colSpan={6}>No fills yet</TableEmpty>
-                      ) : (
-                        fills.map((f, i) => (
-                          <TableRow
-                            key={`${f.node_id}-${f.instrument_id}-${i}`}
-                          >
-                            <TableCell>
-                              <code className="data-cell">{f.node_id}</code>
-                            </TableCell>
-                            <TableCell>
-                              <code className="data-cell">
-                                {f.instrument_id}
-                              </code>
-                            </TableCell>
-                            <TableCell>
-                              <SideCell side={f.side} />
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {f.filled_qty ?? "—"}
-                            </TableCell>
-                            <TableCell className="tabular-nums">
-                              {f.avg_px ?? "—"}
-                            </TableCell>
-                            <TableCell>{f.status ?? "—"}</TableCell>
-                          </TableRow>
-                        ))
-                      )}
-                    </TableBody>
-                  </Table>
-                </TabsContent>
-              </Tabs>
-              {showTradesPagination ? (
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4 text-xs text-muted-foreground">
-                  <span className="tabular-nums">{tradesRangeLabel}</span>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setTradesOffset((o) =>
-                          Math.max(0, o - TRADES_PAGE_SIZE),
-                        )
-                      }
-                      disabled={tradesOffset === 0}
+                  <div className="flex flex-col">
+                    <Label htmlFor="bt-timeframe">Timeframe</Label>
+                    <Select
+                      id="bt-timeframe"
+                      value={btTimeframe}
+                      onChange={(e) => setBtTimeframe(e.target.value)}
+                      className="h-11 w-full min-w-0 px-3"
                     >
-                      <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
-                      Prev
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() =>
-                        setTradesOffset((o) => o + TRADES_PAGE_SIZE)
-                      }
-                      disabled={!hasMoreTrades || tradesQuery.isLoading}
-                    >
-                      Next
-                      <ChevronRight
-                        className="h-3.5 w-3.5"
-                        aria-hidden="true"
+                      {TIMEFRAME_OPTIONS.map((tf) => (
+                        <option key={tf} value={tf}>
+                          {tf}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div>
+                    <Label htmlFor="bt-start">Start date</Label>
+                    <Input
+                      id="bt-start"
+                      type="date"
+                      value={btStartDate}
+                      onChange={(e) => setBtStartDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="bt-end">End date</Label>
+                    <Input
+                      id="bt-end"
+                      type="date"
+                      value={btEndDate}
+                      onChange={(e) => setBtEndDate(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="flex items-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Label htmlFor="bt-balance">Balance</Label>
+                      <Input
+                        id="bt-balance"
+                        type="number"
+                        min={1}
+                        step="any"
+                        value={btInitialBalance}
+                        onChange={(e) => setBtInitialBalance(e.target.value)}
+                        placeholder="10000"
                       />
+                    </div>
+                    <Button
+                      type="submit"
+                      className="h-11 shrink-0"
+                      disabled={runBacktest.isPending || !effectiveBtStrategyId}
+                    >
+                      {runBacktest.isPending ? (
+                        <Loader2
+                          className="h-3.5 w-3.5 animate-spin"
+                          aria-hidden="true"
+                        />
+                      ) : (
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      Run
                     </Button>
                   </div>
+                  <div className="sm:col-span-2 lg:col-span-6">
+                    {strategies.find(
+                      (strategy) => strategy.id === effectiveBtStrategyId,
+                    ) && (
+                      <DeploymentConfig
+                        key={effectiveBtStrategyId}
+                        strategy={strategies.find(
+                          (strategy) => strategy.id === effectiveBtStrategyId,
+                        )!}
+                        value={
+                          deploymentConfigs[effectiveBtStrategyId] ??
+                          strategies.find(
+                            (strategy) => strategy.id === effectiveBtStrategyId,
+                          )?.default_config ??
+                          {}
+                        }
+                        onChange={(config) =>
+                          setDeploymentConfigs((prev) => ({
+                            ...prev,
+                            [effectiveBtStrategyId]: config,
+                          }))
+                        }
+                      />
+                    )}
+                  </div>
+                </form>
+
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Strategy</TableHead>
+                      <TableHead>Market</TableHead>
+                      <TableHead>Date range</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead>Results</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {backtestsQuery.isLoading ? (
+                      <LoadingRows cols={5} />
+                    ) : backtestJobs.length === 0 ? (
+                      <TableEmpty colSpan={5}>
+                        No backtests yet. Configure your first run above.
+                      </TableEmpty>
+                    ) : (
+                      backtestJobs.map((job) => {
+                        const summaryEntries = job.result_summary
+                          ? Object.entries(job.result_summary)
+                          : [];
+                        return (
+                          <TableRow key={job.id}>
+                            <TableCell>
+                              <div className="font-medium text-foreground">
+                                {job.strategy_name || job.strategy_slug || "—"}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="flex items-center gap-2">
+                                <code className="data-cell">
+                                  {job.symbol || "—"}
+                                </code>
+                                <Badge variant="secondary">
+                                  {job.timeframe || "—"}
+                                </Badge>
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <div className="tabular-nums text-foreground">
+                                {formatShortDate(job.start_date)} →{" "}
+                                {formatShortDate(job.end_date)}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground tabular-nums">
+                                Initial: ${job.initial_balance}
+                              </div>
+                            </TableCell>
+                            <TableCell>
+                              <BacktestStatusBadge status={job.status} />
+                            </TableCell>
+                            <TableCell>
+                              {job.error_message ? (
+                                <p
+                                  className="max-w-md truncate text-xs text-destructive"
+                                  title={job.error_message}
+                                >
+                                  {job.error_message}
+                                </p>
+                              ) : summaryEntries.length > 0 ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {summaryEntries.map(([key, val]) => (
+                                    <span
+                                      key={key}
+                                      className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums"
+                                    >
+                                      <span className="text-muted-foreground">
+                                        {formatMetricLabel(key)}:
+                                      </span>
+                                      <span className="font-medium text-foreground">
+                                        {formatMetricValue(val)}
+                                      </span>
+                                    </span>
+                                  ))}
+                                </div>
+                              ) : job.status.toLowerCase() === "queued" ? (
+                                <span className="text-xs text-muted-foreground">
+                                  Queued — backtest execution is not yet
+                                  available
+                                </span>
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        );
+                      })
+                    )}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+          </SectionAnchor>
+        )}
+
+        {activeSection === "trades" && (
+          <SectionAnchor id="trades">
+            <Card>
+              <CardHeader>
+                <div>
+                  <h1 className="font-heading text-xl font-semibold">
+                    Trading activity
+                  </h1>
+                  <CardDescription>
+                    Review positions, orders, and fills.
+                  </CardDescription>
                 </div>
-              ) : null}
-            </CardContent>
-          </Card>
-        </SectionAnchor>
+              </CardHeader>
+              <CardContent>
+                <Tabs defaultValue="positions">
+                  <TabsList>
+                    <TabsTrigger value="positions">
+                      Positions ({totalPositions})
+                    </TabsTrigger>
+                    <TabsTrigger value="orders">
+                      Orders ({totalOrders})
+                    </TabsTrigger>
+                    <TabsTrigger value="fills">
+                      Fills ({totalFills})
+                    </TabsTrigger>
+                  </TabsList>
+
+                  <TabsContent value="positions">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Worker</TableHead>
+                          <TableHead>Strategy</TableHead>
+                          <TableHead>Instrument</TableHead>
+                          <TableHead>Side</TableHead>
+                          <TableHead>Qty</TableHead>
+                          <TableHead>Avg open</TableHead>
+                          <TableHead>Unreal. PnL</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {tradesQuery.isLoading ? (
+                          <LoadingRows cols={7} />
+                        ) : positions.length === 0 ? (
+                          <TableEmpty colSpan={7}>No open positions</TableEmpty>
+                        ) : (
+                          positions.map((p, i) => (
+                            <TableRow
+                              key={`${p.node_id}-${p.instrument_id}-${i}`}
+                            >
+                              <TableCell>
+                                <code className="data-cell">{p.node_id}</code>
+                              </TableCell>
+                              <TableCell>
+                                {p.strategy_name || p.strategy_slug}
+                              </TableCell>
+                              <TableCell>
+                                <code className="data-cell">
+                                  {p.instrument_id}
+                                </code>
+                              </TableCell>
+                              <TableCell>
+                                <SideCell side={p.side} />
+                              </TableCell>
+                              <TableCell className="tabular-nums">
+                                {p.quantity ?? "—"}
+                              </TableCell>
+                              <TableCell className="tabular-nums">
+                                {p.avg_px_open ?? "—"}
+                              </TableCell>
+                              <TableCell className="tabular-nums">
+                                {p.unrealized_pnl ?? "—"}
+                              </TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  </TabsContent>
+
+                  <TabsContent value="orders">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Worker</TableHead>
+                          <TableHead>Instrument</TableHead>
+                          <TableHead>Side</TableHead>
+                          <TableHead>Type</TableHead>
+                          <TableHead>Status</TableHead>
+                          <TableHead>Qty</TableHead>
+                          <TableHead>Price</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {tradesQuery.isLoading ? (
+                          <LoadingRows cols={7} />
+                        ) : orders.length === 0 ? (
+                          <TableEmpty colSpan={7}>No open orders</TableEmpty>
+                        ) : (
+                          orders.map((o, i) => (
+                            <TableRow
+                              key={`${o.node_id}-${o.instrument_id}-${i}`}
+                            >
+                              <TableCell>
+                                <code className="data-cell">{o.node_id}</code>
+                              </TableCell>
+                              <TableCell>
+                                <code className="data-cell">
+                                  {o.instrument_id}
+                                </code>
+                              </TableCell>
+                              <TableCell>
+                                <SideCell side={o.side} />
+                              </TableCell>
+                              <TableCell>{o.order_type ?? "—"}</TableCell>
+                              <TableCell>
+                                {o.status ?? o.order_bucket ?? "—"}
+                              </TableCell>
+                              <TableCell className="tabular-nums">
+                                {o.quantity ?? o.leaves_qty ?? "—"}
+                              </TableCell>
+                              <TableCell className="tabular-nums">
+                                {o.price ?? o.avg_px ?? "—"}
+                              </TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  </TabsContent>
+
+                  <TabsContent value="fills">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Worker</TableHead>
+                          <TableHead>Instrument</TableHead>
+                          <TableHead>Side</TableHead>
+                          <TableHead>Filled</TableHead>
+                          <TableHead>Avg px</TableHead>
+                          <TableHead>Status</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {tradesQuery.isLoading ? (
+                          <LoadingRows cols={6} />
+                        ) : fills.length === 0 ? (
+                          <TableEmpty colSpan={6}>No fills yet</TableEmpty>
+                        ) : (
+                          fills.map((f, i) => (
+                            <TableRow
+                              key={`${f.node_id}-${f.instrument_id}-${i}`}
+                            >
+                              <TableCell>
+                                <code className="data-cell">{f.node_id}</code>
+                              </TableCell>
+                              <TableCell>
+                                <code className="data-cell">
+                                  {f.instrument_id}
+                                </code>
+                              </TableCell>
+                              <TableCell>
+                                <SideCell side={f.side} />
+                              </TableCell>
+                              <TableCell className="tabular-nums">
+                                {f.filled_qty ?? "—"}
+                              </TableCell>
+                              <TableCell className="tabular-nums">
+                                {f.avg_px ?? "—"}
+                              </TableCell>
+                              <TableCell>{f.status ?? "—"}</TableCell>
+                            </TableRow>
+                          ))
+                        )}
+                      </TableBody>
+                    </Table>
+                  </TabsContent>
+                </Tabs>
+                {showTradesPagination ? (
+                  <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4 text-xs text-muted-foreground">
+                    <span className="tabular-nums">{tradesRangeLabel}</span>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setTradesOffset((o) =>
+                            Math.max(0, o - TRADES_PAGE_SIZE),
+                          )
+                        }
+                        disabled={tradesOffset === 0}
+                      >
+                        <ChevronLeft
+                          className="h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                        Prev
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          setTradesOffset((o) => o + TRADES_PAGE_SIZE)
+                        }
+                        disabled={!hasMoreTrades || tradesQuery.isLoading}
+                      >
+                        Next
+                        <ChevronRight
+                          className="h-3.5 w-3.5"
+                          aria-hidden="true"
+                        />
+                      </Button>
+                    </div>
+                  </div>
+                ) : null}
+              </CardContent>
+            </Card>
+          </SectionAnchor>
+        )}
       </div>
 
       <LogDialog

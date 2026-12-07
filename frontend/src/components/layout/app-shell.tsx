@@ -16,9 +16,9 @@ import { cn } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { id: "strategies", label: "Deploy", icon: LayoutGrid },
-  { id: "nodes", label: "Nodes", icon: Server },
+  { id: "nodes", label: "Workers", icon: Server },
   { id: "backtests", label: "Backtests", icon: History },
-  { id: "trades", label: "Market & trades", icon: TrendingUp },
+  { id: "trades", label: "Activity", icon: TrendingUp },
 ] as const;
 
 interface AppShellProps {
@@ -34,6 +34,17 @@ export function AppShell({
   children,
   onLogout,
 }: AppShellProps) {
+  const isSettings = window.location.hash.startsWith("#/settings/");
+  const requestedSection = window.location.hash.replace(
+    /^#\/?(?:\?section=)?/,
+    "",
+  );
+  const activeSection = ["nodes", "backtests", "trades"].includes(
+    requestedSection,
+  )
+    ? requestedSection
+    : "strategies";
+  const showMode = !isSettings && activeSection === "strategies";
   return (
     <div className="relative min-h-screen">
       <AmbientBackground />
@@ -48,7 +59,7 @@ export function AppShell({
             </div>
 
             <div className="hidden justify-center md:flex">
-              <TradingModeSwitcher />
+              {showMode && <TradingModeSwitcher />}
             </div>
 
             <div className="flex items-center justify-end gap-2 sm:gap-3">
@@ -109,29 +120,44 @@ export function AppShell({
             </div>
           </div>
 
-          <div className="flex justify-center pb-3 md:hidden">
-            <TradingModeSwitcher />
+          <div
+            className={cn(
+              "justify-center pb-3 md:hidden",
+              showMode ? "flex" : "hidden",
+            )}
+          >
+            {showMode && <TradingModeSwitcher />}
           </div>
 
-          <nav
-            className="flex items-center gap-2 overflow-x-auto border-t border-white/[0.06] py-1.5"
-            aria-label="Sections"
-          >
-            {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-              <a
-                key={id}
-                href={
-                  window.location.hash.startsWith("#/settings/")
-                    ? `#/?section=${id}`
-                    : `#${id}`
-                }
-                className="nav-pill h-8 shrink-0 px-3.5"
-              >
-                <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-                {label}
-              </a>
-            ))}
-          </nav>
+          {!isSettings && (
+            <nav
+              className="grid grid-cols-4 items-center gap-1 border-t border-white/[0.06] py-1.5 sm:flex sm:gap-2"
+              aria-label="Sections"
+            >
+              {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
+                <a
+                  key={id}
+                  href={
+                    window.location.hash.startsWith("#/settings/")
+                      ? `#/?section=${id}`
+                      : `#${id}`
+                  }
+                  aria-current={activeSection === id ? "page" : undefined}
+                  className={cn(
+                    "nav-pill h-8 justify-center px-1 text-[11px] sm:shrink-0 sm:px-3.5 sm:text-xs",
+                    activeSection === id &&
+                      "bg-accent/10 text-accent border-accent/30",
+                  )}
+                >
+                  <Icon
+                    className="hidden h-3.5 w-3.5 sm:block"
+                    aria-hidden="true"
+                  />
+                  {label}
+                </a>
+              ))}
+            </nav>
+          )}
         </div>
       </header>
 
@@ -154,9 +180,8 @@ export function PageIntro({
   description: string;
 }) {
   return (
-    <div className="mb-10 max-w-2xl animate-slide-up">
-      <p className="field-label mb-3 text-accent">Control plane</p>
-      <h1 className="font-heading text-3xl font-bold tracking-tight sm:text-4xl">
+    <div className="mb-6 max-w-2xl animate-slide-up">
+      <h1 className="font-heading text-2xl font-bold tracking-tight">
         <span className="gradient-text">{title}</span>
       </h1>
       <p className="mt-3 text-base leading-relaxed text-muted-foreground">

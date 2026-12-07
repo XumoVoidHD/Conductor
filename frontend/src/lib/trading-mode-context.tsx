@@ -20,7 +20,7 @@ const STORAGE_KEY = "conductor_trading_mode";
 function readStoredMode(): TradingMode {
   try {
     const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored === "live" || stored === "paper" || stored === "backtest") return stored;
+    if (stored === "live" || stored === "paper") return stored;
   } catch {
     /* ignore */
   }
@@ -48,11 +48,16 @@ export function TradingModeProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(() => ({ mode, setMode }), [mode, setMode]);
 
-  return <TradingModeContext.Provider value={value}>{children}</TradingModeContext.Provider>;
+  return (
+    <TradingModeContext.Provider value={value}>
+      {children}
+    </TradingModeContext.Provider>
+  );
 }
 
 export function useTradingMode() {
   const ctx = useContext(TradingModeContext);
-  if (!ctx) throw new Error("useTradingMode must be used within TradingModeProvider");
+  if (!ctx)
+    throw new Error("useTradingMode must be used within TradingModeProvider");
   return ctx;
 }
