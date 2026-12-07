@@ -63,3 +63,15 @@ GLOBAL_STRATEGY_SEEDS.append({
     "default_config": {"instrument_id": _BYBIT_LINEAR, "bar_type": _BYBIT_BAR, "trade_size": "0.001", "fast_rsi_period": 7, "slow_rsi_period": 14, "request_historical_bars": True, "close_positions_on_stop": True},
     "requires_market_data": True, "is_global": True,
 })
+
+GLOBAL_STRATEGY_SEEDS.append({
+    "slug": "ping_bars",
+    "name": "PingBars",
+    "description": "Logs every received bar. No orders.",
+    "module": "strategies.ping_bars",
+    "class_name": "PingBars",
+    "config_class": "PingBarsConfig",
+    "default_config": {"instrument_id": _BYBIT_LINEAR, "bar_type": _BYBIT_BAR},
+    "requires_market_data": True,
+    "is_global": True,
+})

@@ -21,7 +21,12 @@ def validate_strategy_config(
             raise BadRequestError(
                 f"{key} must be a JSON {'object' if isinstance(default, dict) else 'array'}."
             )
-    if requires_market_data and slug in {"hello_bars", "ema_cross", "rsi_cross"}:
+    if requires_market_data and slug in {
+        "hello_bars",
+        "ema_cross",
+        "rsi_cross",
+        "ping_bars",
+    }:
         instrument = config.get("instrument_id")
         bar = config.get("bar_type")
         if not isinstance(instrument, str) or not re.fullmatch(
