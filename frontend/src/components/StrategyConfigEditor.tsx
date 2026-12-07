@@ -1,3 +1,4 @@
+import { requiresTradeSize } from "@/lib/strategy-config";
 import { useState } from "react";
 import { Input, Label } from "@/components/ui/input";
 import type { Strategy } from "@/lib/api";
@@ -68,9 +69,8 @@ export function StrategyConfigEditor({
     new Set([
       ...Object.keys(defaults),
       ...Object.keys(value),
-      ...(strategy.requires_market_data
-        ? ["instrument_id", "bar_type", "trade_size"]
-        : []),
+      ...(requiresTradeSize(strategy) ? ["trade_size"] : []),
+      ...(strategy.requires_market_data ? ["instrument_id", "bar_type"] : []),
     ]),
   );
   return (

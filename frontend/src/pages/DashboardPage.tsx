@@ -1,3 +1,4 @@
+import { requiresTradeSize } from "@/lib/strategy-config";
 import {
   Dialog,
   DialogContent,
@@ -695,8 +696,8 @@ export function DashboardPage() {
                       const configProblem = s.requires_market_data
                         ? !instrument ||
                           !deploymentConfig.bar_type ||
-                          !deploymentConfig.trade_size
-                          ? "Instrument ID, bar type and trade size are required. Edit the deployment configuration below."
+                          (requiresTradeSize(s) && !deploymentConfig.trade_size)
+                          ? "Complete the required strategy parameters below."
                           : venue && !instrument.endsWith(`.${venue}`)
                             ? `This broker requires a .${venue} instrument ID and matching bar type. Edit the configuration below.`
                             : null
