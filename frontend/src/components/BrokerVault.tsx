@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { KeyRound, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { KeyRound, Loader2, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { SectionAnchor } from "@/components/layout/metrics";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +29,6 @@ import {
   type BrokerProfileCreateRequest,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { cn } from "@/lib/utils";
 import { fetchAllBrokers } from "@/lib/settings-data";
 const BINANCE_ENVIRONMENTS = [
   "testnet",
@@ -125,6 +124,7 @@ function formatShortDate(iso?: string | null): string {
 export function BrokerVault() {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const [showForm, setShowForm] = useState(false);
   const [advancedMetadata, setAdvancedMetadata] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const brokersQuery = useQuery({
@@ -193,6 +193,7 @@ export function BrokerVault() {
     onSuccess: (profile) => {
       // Clear credentials immediately so raw secrets are never retained in UI state.
       setEditingId(null);
+      setShowForm(false);
       setAdvancedMetadata("");
       setBrokerLabel("");
       setBybitApiKey("");
@@ -327,21 +328,12 @@ export function BrokerVault() {
               credentials. Secrets are encrypted at rest and masked on read.
             </CardDescription>
           </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => void qc.invalidateQueries({ queryKey: ["brokers"] })}
-            disabled={brokersQuery.isFetching}
-          >
-            <RefreshCw
-              className={cn(
-                "h-3.5 w-3.5",
-                brokersQuery.isFetching && "animate-spin",
-              )}
-              aria-hidden="true"
-            />
-            Refresh
-          </Button>
+          {!showForm && !editingId && (
+            <Button size="sm" onClick={() => setShowForm(true)}>
+              <Plus className="h-3.5 w-3.5" />
+              Add profile
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-6">
           {brokersQuery.isError && (
@@ -349,323 +341,342 @@ export function BrokerVault() {
               {brokersQuery.error.message}
             </p>
           )}
-          <form
-            onSubmit={handleCreateBroker}
-            className="space-y-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5"
-          >
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <Label htmlFor="broker-label">Profile label</Label>
-                <Input
-                  id="broker-label"
-                  value={brokerLabel}
-                  onChange={(e) => setBrokerLabel(e.target.value)}
-                  placeholder={
-                    brokerAdapter === "binance"
-                      ? "e.g. Binance Testnet"
-                      : brokerAdapter === "bybit"
-                        ? "e.g. Bybit Testnet"
-                        : "e.g. IBKR Paper"
-                  }
-                  required
-                />
-              </div>
-              <div className="flex flex-col">
-                <Label htmlFor="broker-adapter">Adapter</Label>
-                <Select
-                  id="broker-adapter"
-                  value={brokerAdapter}
-                  onChange={(e) =>
-                    handleAdapterChange(e.target.value as BrokerAdapter)
-                  }
-                  className="h-11 w-full min-w-0 px-3"
-                >
-                  <option value="binance">Binance</option>
-                  <option value="bybit">Bybit</option>
-                  <option value="interactive_brokers">
-                    Interactive Brokers
-                  </option>
-                </Select>
-              </div>
-              <div className="flex flex-col">
-                <Label htmlFor="broker-environment">Environment</Label>
-                <Select
-                  id="broker-environment"
-                  value={brokerEnvironment}
-                  onChange={(e) =>
-                    handleBrokerEnvironmentChange(e.target.value)
-                  }
-                  className="h-11 w-full min-w-0 px-3"
-                >
-                  {(brokerAdapter === "binance"
-                    ? BINANCE_ENVIRONMENTS
-                    : brokerAdapter === "bybit"
-                      ? BYBIT_ENVIRONMENTS
-                      : IBKR_ENVIRONMENTS
-                  ).map((env) => (
-                    <option key={env} value={env}>
-                      {env}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-            </div>
-
-            {brokerAdapter === "binance" || brokerAdapter === "bybit" ? (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {(showForm || editingId) && (
+            <form
+              onSubmit={handleCreateBroker}
+              className="space-y-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5"
+            >
+              <div className="grid gap-4 sm:grid-cols-3">
                 <div>
-                  <Label htmlFor="bybit-api-key">API key</Label>
+                  <Label htmlFor="broker-label">Profile label</Label>
                   <Input
-                    id="bybit-api-key"
-                    type="password"
-                    autoComplete="off"
-                    value={bybitApiKey}
-                    onChange={(e) => setBybitApiKey(e.target.value)}
-                    placeholder={`${adapterLabel(brokerAdapter)} API key`}
-                    required
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="bybit-api-secret">API secret</Label>
-                  <Input
-                    id="bybit-api-secret"
-                    type="password"
-                    autoComplete="off"
-                    value={bybitApiSecret}
-                    onChange={(e) => setBybitApiSecret(e.target.value)}
-                    placeholder={`${adapterLabel(brokerAdapter)} API secret`}
-                    required
-                  />
-                </div>
-                {brokerAdapter === "binance" ? (
-                  <div className="flex flex-col">
-                    <Label htmlFor="binance-account-type">
-                      Account type (optional)
-                    </Label>
-                    <Select
-                      id="binance-account-type"
-                      value={binanceAccountType}
-                      onChange={(e) => setBinanceAccountType(e.target.value)}
-                      className="h-11 w-full min-w-0 px-3"
-                    >
-                      <option value="">Default (USDT Futures)</option>
-                      <option value="usdt_futures">USDT Futures</option>
-                      <option value="spot">Spot</option>
-                      <option value="coin_futures">COIN Futures</option>
-                      <option value="margin">Margin</option>
-                      <option value="isolated_margin">Isolated Margin</option>
-                    </Select>
-                  </div>
-                ) : (
-                  <div className="flex flex-col">
-                    <Label htmlFor="bybit-product-type">
-                      Product type (optional)
-                    </Label>
-                    <Select
-                      id="bybit-product-type"
-                      value={bybitProductType}
-                      onChange={(e) => setBybitProductType(e.target.value)}
-                      className="h-11 w-full min-w-0 px-3"
-                    >
-                      <option value="">Default (LINEAR)</option>
-                      <option value="LINEAR">LINEAR</option>
-                      <option value="SPOT">SPOT</option>
-                      <option value="INVERSE">INVERSE</option>
-                      <option value="OPTION">OPTION</option>
-                    </Select>
-                  </div>
-                )}
-                <div>
-                  <Label htmlFor="bybit-instrument-ids">
-                    Instrument IDs (optional)
-                  </Label>
-                  <Input
-                    id="bybit-instrument-ids"
-                    value={bybitInstrumentIds}
-                    onChange={(e) => setBybitInstrumentIds(e.target.value)}
+                    id="broker-label"
+                    value={brokerLabel}
+                    onChange={(e) => setBrokerLabel(e.target.value)}
                     placeholder={
                       brokerAdapter === "binance"
-                        ? binanceAccountType === "spot"
-                          ? "BTCUSDT.BINANCE"
-                          : "BTCUSDT-PERP.BINANCE"
-                        : "BTCUSDT-LINEAR.BYBIT"
+                        ? "e.g. Binance Testnet"
+                        : brokerAdapter === "bybit"
+                          ? "e.g. Bybit Testnet"
+                          : "e.g. IBKR Paper"
                     }
+                    required
                   />
                 </div>
+                <div className="flex flex-col">
+                  <Label htmlFor="broker-adapter">Adapter</Label>
+                  <Select
+                    id="broker-adapter"
+                    value={brokerAdapter}
+                    onChange={(e) =>
+                      handleAdapterChange(e.target.value as BrokerAdapter)
+                    }
+                    className="h-11 w-full min-w-0 px-3"
+                  >
+                    <option value="binance">Binance</option>
+                    <option value="bybit">Bybit</option>
+                    <option value="interactive_brokers">
+                      Interactive Brokers
+                    </option>
+                  </Select>
+                </div>
+                <div className="flex flex-col">
+                  <Label htmlFor="broker-environment">Environment</Label>
+                  <Select
+                    id="broker-environment"
+                    value={brokerEnvironment}
+                    onChange={(e) =>
+                      handleBrokerEnvironmentChange(e.target.value)
+                    }
+                    className="h-11 w-full min-w-0 px-3"
+                  >
+                    {(brokerAdapter === "binance"
+                      ? BINANCE_ENVIRONMENTS
+                      : brokerAdapter === "bybit"
+                        ? BYBIT_ENVIRONMENTS
+                        : IBKR_ENVIRONMENTS
+                    ).map((env) => (
+                      <option key={env} value={env}>
+                        {env}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
               </div>
-            ) : (
-              <div className="space-y-4">
+
+              {brokerAdapter === "binance" || brokerAdapter === "bybit" ? (
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <div>
-                    <Label htmlFor="ib-account-id">Account ID</Label>
+                    <Label htmlFor="bybit-api-key">API key</Label>
                     <Input
-                      id="ib-account-id"
+                      id="bybit-api-key"
+                      type="password"
                       autoComplete="off"
-                      value={ibAccountId}
-                      onChange={(e) => setIbAccountId(e.target.value)}
-                      placeholder="DU1234567"
+                      value={bybitApiKey}
+                      onChange={(e) => setBybitApiKey(e.target.value)}
+                      placeholder={`${adapterLabel(brokerAdapter)} API key`}
                       required
                     />
                   </div>
                   <div>
-                    <Label htmlFor="ib-host">IBG host</Label>
+                    <Label htmlFor="bybit-api-secret">API secret</Label>
                     <Input
-                      id="ib-host"
-                      value={ibHost}
-                      onChange={(e) => setIbHost(e.target.value)}
-                      placeholder="127.0.0.1"
+                      id="bybit-api-secret"
+                      type="password"
+                      autoComplete="off"
+                      value={bybitApiSecret}
+                      onChange={(e) => setBybitApiSecret(e.target.value)}
+                      placeholder={`${adapterLabel(brokerAdapter)} API secret`}
                       required
                     />
                   </div>
+                  {brokerAdapter === "binance" ? (
+                    <div className="flex flex-col">
+                      <Label htmlFor="binance-account-type">
+                        Account type (optional)
+                      </Label>
+                      <Select
+                        id="binance-account-type"
+                        value={binanceAccountType}
+                        onChange={(e) => setBinanceAccountType(e.target.value)}
+                        className="h-11 w-full min-w-0 px-3"
+                      >
+                        <option value="">Default (USDT Futures)</option>
+                        <option value="usdt_futures">USDT Futures</option>
+                        <option value="spot">Spot</option>
+                        <option value="coin_futures">COIN Futures</option>
+                        <option value="margin">Margin</option>
+                        <option value="isolated_margin">Isolated Margin</option>
+                      </Select>
+                    </div>
+                  ) : (
+                    <div className="flex flex-col">
+                      <Label htmlFor="bybit-product-type">
+                        Product type (optional)
+                      </Label>
+                      <Select
+                        id="bybit-product-type"
+                        value={bybitProductType}
+                        onChange={(e) => setBybitProductType(e.target.value)}
+                        className="h-11 w-full min-w-0 px-3"
+                      >
+                        <option value="">Default (LINEAR)</option>
+                        <option value="LINEAR">LINEAR</option>
+                        <option value="SPOT">SPOT</option>
+                        <option value="INVERSE">INVERSE</option>
+                        <option value="OPTION">OPTION</option>
+                      </Select>
+                    </div>
+                  )}
                   <div>
-                    <Label htmlFor="ib-port">IBG port</Label>
+                    <Label htmlFor="bybit-instrument-ids">
+                      Instrument IDs (optional)
+                    </Label>
                     <Input
-                      id="ib-port"
-                      type="number"
-                      min={1}
-                      max={65535}
-                      value={ibPort}
-                      onChange={(e) => setIbPort(e.target.value)}
-                      placeholder="4002"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="ib-client-id">IBG client ID</Label>
-                    <Input
-                      id="ib-client-id"
-                      type="number"
-                      min={0}
-                      value={ibClientId}
-                      onChange={(e) => setIbClientId(e.target.value)}
-                      placeholder="1"
-                      required
+                      id="bybit-instrument-ids"
+                      value={bybitInstrumentIds}
+                      onChange={(e) => setBybitInstrumentIds(e.target.value)}
+                      placeholder={
+                        brokerAdapter === "binance"
+                          ? binanceAccountType === "spot"
+                            ? "BTCUSDT.BINANCE"
+                            : "BTCUSDT-PERP.BINANCE"
+                          : "BTCUSDT-LINEAR.BYBIT"
+                      }
                     />
                   </div>
                 </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                    <div>
+                      <Label htmlFor="ib-account-id">Account ID</Label>
+                      <Input
+                        id="ib-account-id"
+                        autoComplete="off"
+                        value={ibAccountId}
+                        onChange={(e) => setIbAccountId(e.target.value)}
+                        placeholder="DU1234567"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="ib-host">IBG host</Label>
+                      <Input
+                        id="ib-host"
+                        value={ibHost}
+                        onChange={(e) => setIbHost(e.target.value)}
+                        placeholder="127.0.0.1"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="ib-port">IBG port</Label>
+                      <Input
+                        id="ib-port"
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={ibPort}
+                        onChange={(e) => setIbPort(e.target.value)}
+                        placeholder="4002"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="ib-client-id">IBG client ID</Label>
+                      <Input
+                        id="ib-client-id"
+                        type="number"
+                        min={0}
+                        value={ibClientId}
+                        onChange={(e) => setIbClientId(e.target.value)}
+                        placeholder="1"
+                        required
+                      />
+                    </div>
+                  </div>
 
-                <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                  <div>
-                    <Label htmlFor="ib-symbol">Contract symbol</Label>
-                    <Input
-                      id="ib-symbol"
-                      required
-                      value={ibSymbol}
-                      onChange={(e) => setIbSymbol(e.target.value)}
-                      placeholder="AAPL"
-                    />
+                  <div className="grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                    <div>
+                      <Label htmlFor="ib-symbol">Contract symbol</Label>
+                      <Input
+                        id="ib-symbol"
+                        required
+                        value={ibSymbol}
+                        onChange={(e) => setIbSymbol(e.target.value)}
+                        placeholder="AAPL"
+                      />
+                    </div>
+                    <div className="flex flex-col">
+                      <Label htmlFor="ib-sec-type">SecType</Label>
+                      <Select
+                        id="ib-sec-type"
+                        value={ibSecType}
+                        onChange={(e) => setIbSecType(e.target.value)}
+                        className="h-11 w-full min-w-0 px-3"
+                      >
+                        <option value="STK">STK</option>
+                        <option value="FUT">FUT</option>
+                        <option value="CASH">CASH</option>
+                        <option value="OPT">OPT</option>
+                        <option value="IND">IND</option>
+                      </Select>
+                    </div>
+                    <div>
+                      <Label htmlFor="ib-exchange">Exchange</Label>
+                      <Input
+                        id="ib-exchange"
+                        value={ibExchange}
+                        onChange={(e) => setIbExchange(e.target.value)}
+                        placeholder="SMART"
+                      />
+                    </div>
+                    <div>
+                      <Label htmlFor="ib-currency">Currency</Label>
+                      <Input
+                        id="ib-currency"
+                        value={ibCurrency}
+                        onChange={(e) => setIbCurrency(e.target.value)}
+                        placeholder="USD"
+                      />
+                    </div>
+                    <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs text-muted-foreground">
+                      <input
+                        type="checkbox"
+                        checked={ibUseRth}
+                        onChange={(e) => setIbUseRth(e.target.checked)}
+                        className="h-4 w-4 accent-emerald-500"
+                      />
+                      Regular trading hours
+                    </label>
                   </div>
-                  <div className="flex flex-col">
-                    <Label htmlFor="ib-sec-type">SecType</Label>
-                    <Select
-                      id="ib-sec-type"
-                      value={ibSecType}
-                      onChange={(e) => setIbSecType(e.target.value)}
-                      className="h-11 w-full min-w-0 px-3"
-                    >
-                      <option value="STK">STK</option>
-                      <option value="FUT">FUT</option>
-                      <option value="CASH">CASH</option>
-                      <option value="OPT">OPT</option>
-                      <option value="IND">IND</option>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label htmlFor="ib-exchange">Exchange</Label>
-                    <Input
-                      id="ib-exchange"
-                      value={ibExchange}
-                      onChange={(e) => setIbExchange(e.target.value)}
-                      placeholder="SMART"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="ib-currency">Currency</Label>
-                    <Input
-                      id="ib-currency"
-                      value={ibCurrency}
-                      onChange={(e) => setIbCurrency(e.target.value)}
-                      placeholder="USD"
-                    />
-                  </div>
-                  <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs text-muted-foreground">
-                    <input
-                      type="checkbox"
-                      checked={ibUseRth}
-                      onChange={(e) => setIbUseRth(e.target.checked)}
-                      className="h-4 w-4 accent-emerald-500"
-                    />
-                    Regular trading hours
-                  </label>
                 </div>
-              </div>
-            )}
-
-            <details>
-              <summary className="cursor-pointer text-sm text-accent">
-                Advanced adapter configuration
-              </summary>
-              <Label htmlFor="broker-metadata">
-                Metadata overrides (JSON object)
-              </Label>
-              <textarea
-                id="broker-metadata"
-                rows={4}
-                className="w-full rounded-lg border border-white/10 bg-background p-3 font-mono text-xs"
-                value={advancedMetadata}
-                onChange={(e) => setAdvancedMetadata(e.target.value)}
-                placeholder={
-                  brokerAdapter === "interactive_brokers"
-                    ? '{"instrument_id":"AAPL.NASDAQ","load_contracts":[{"secType":"STK","symbol":"AAPL","exchange":"SMART","currency":"USD"}]}'
-                    : '{"load_all_instruments":false}'
-                }
-              />
-              <p className="text-xs text-muted-foreground">
-                {brokerAdapter === "interactive_brokers"
-                  ? "Optional instrument_id or multiple load_contracts. Overrides the single contract above."
-                  : "Optional load_all_instruments; Binance also supports us. Instrument IDs can be comma-separated above."}{" "}
-                The server validates supported keys. Do not enter secrets here.
-              </p>
-            </details>
-            <p className="text-sm text-muted-foreground">
-              {editingId
-                ? "Replacing this profile requires re-entering all credentials. Existing deployments keep their launch settings."
-                : "Credentials are encrypted and never returned. Use a sandbox environment for paper trading."}
-            </p>
-            <div className="flex justify-end gap-2">
-              {editingId && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setEditingId(null);
-                    setAdvancedMetadata("");
-                    setBrokerLabel("");
-                    setBybitApiKey("");
-                    setBybitApiSecret("");
-                    setIbAccountId("");
-                  }}
-                >
-                  Cancel edit
-                </Button>
               )}
-              <Button
-                type="submit"
-                size="sm"
-                disabled={createBrokerProfile.isPending}
-              >
-                {createBrokerProfile.isPending ? (
-                  <Loader2
-                    className="h-3.5 w-3.5 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+
+              <details>
+                <summary className="cursor-pointer text-sm text-accent">
+                  Advanced adapter configuration
+                </summary>
+                <Label htmlFor="broker-metadata">
+                  Metadata overrides (JSON object)
+                </Label>
+                <textarea
+                  id="broker-metadata"
+                  rows={4}
+                  className="w-full rounded-lg border border-white/10 bg-background p-3 font-mono text-xs"
+                  value={advancedMetadata}
+                  onChange={(e) => setAdvancedMetadata(e.target.value)}
+                  placeholder={
+                    brokerAdapter === "interactive_brokers"
+                      ? '{"instrument_id":"AAPL.NASDAQ","load_contracts":[{"secType":"STK","symbol":"AAPL","exchange":"SMART","currency":"USD"}]}'
+                      : '{"load_all_instruments":false}'
+                  }
+                />
+                <p className="text-xs text-muted-foreground">
+                  {brokerAdapter === "interactive_brokers"
+                    ? "Optional instrument_id or multiple load_contracts. Overrides the single contract above."
+                    : "Optional load_all_instruments; Binance also supports us. Instrument IDs can be comma-separated above."}{" "}
+                  The server validates supported keys. Do not enter secrets
+                  here.
+                </p>
+              </details>
+              <p className="text-sm text-muted-foreground">
+                {editingId
+                  ? "Replacing this profile requires re-entering all credentials. Existing deployments keep their launch settings."
+                  : "Credentials are encrypted and never returned. Use a sandbox environment for paper trading."}
+              </p>
+              <div className="flex justify-end gap-2">
+                {!editingId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setShowForm(false);
+                      setBybitApiKey("");
+                      setBybitApiSecret("");
+                      setIbAccountId("");
+                      setAdvancedMetadata("");
+                    }}
+                  >
+                    Cancel
+                  </Button>
                 )}
-                {editingId ? "Replace broker profile" : "Save broker profile"}
-              </Button>
-            </div>
-          </form>
+                {editingId && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setEditingId(null);
+                      setShowForm(false);
+                      setAdvancedMetadata("");
+                      setBrokerLabel("");
+                      setBybitApiKey("");
+                      setBybitApiSecret("");
+                      setIbAccountId("");
+                    }}
+                  >
+                    Cancel edit
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={createBrokerProfile.isPending}
+                >
+                  {createBrokerProfile.isPending ? (
+                    <Loader2
+                      className="h-3.5 w-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                  {editingId ? "Replace broker profile" : "Save broker profile"}
+                </Button>
+              </div>
+            </form>
+          )}
 
           <Table>
             <TableHeader>
@@ -835,7 +846,9 @@ export function BrokerVault() {
                                 ? JSON.stringify(extra, null, 2)
                                 : "",
                             );
-                            document.getElementById("broker-label")?.focus();
+                            requestAnimationFrame(() =>
+                              document.getElementById("broker-label")?.focus(),
+                            );
                           }}
                         >
                           Edit / replace

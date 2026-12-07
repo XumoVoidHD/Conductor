@@ -22,6 +22,7 @@ function StrategySettings() {
     queryKey: ["strategy-presets", user?.id],
     queryFn: fetchAllPresets,
   });
+  const [showForm, setShowForm] = useState(false);
   const [strategyId, setStrategyId] = useState("");
   const [name, setName] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
@@ -47,6 +48,7 @@ function StrategySettings() {
     onSuccess: () => {
       toast.success("Strategy preset saved");
       setEditing(null);
+      setShowForm(false);
       setName("");
       setConfig(null);
       void qc.invalidateQueries({ queryKey: ["strategy-presets"] });
@@ -63,90 +65,111 @@ function StrategySettings() {
     onError: (e: Error) => toast.error(e.message),
   });
   function edit(preset: StrategyPreset, duplicate = false) {
+    setShowForm(true);
     setEditing(duplicate ? null : preset.id);
     setName(preset.name + (duplicate ? " copy" : ""));
     setStrategyId(preset.strategy_id);
     setConfig(preset.config);
-    document.getElementById("preset-name")?.focus();
+    requestAnimationFrame(() =>
+      document.getElementById("preset-name")?.focus(),
+    );
   }
   function submit(e: FormEvent) {
     e.preventDefault();
     save.mutate();
   }
   return (
-    <div className="grid gap-6 lg:grid-cols-2">
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            {editing ? "Edit preset" : "Create strategy preset"}
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
-          {strategies.isError && <p role="alert">{strategies.error.message}</p>}
-          <form onSubmit={submit} className="space-y-4">
-            <div>
-              <Label htmlFor="strategy-choice">Strategy</Label>
-              <Select
-                id="strategy-choice"
-                value={strategy?.id ?? ""}
-                disabled={!!editing}
-                onChange={(e) => {
-                  setStrategyId(e.target.value);
-                  setConfig(null);
-                }}
-              >
-                {strategies.data?.strategies.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </Select>
-            </div>
-            <p className="text-sm text-muted-foreground">
-              {strategy?.description}
-            </p>
-            <div>
-              <Label htmlFor="preset-name">Preset name</Label>
-              <Input
-                id="preset-name"
-                required
-                maxLength={128}
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. BTC one-minute paper"
-              />
-            </div>
-            {strategy && (
-              <StrategyConfigEditor
-                strategy={strategy}
-                value={config ?? strategy.default_config ?? {}}
-                onChange={setConfig}
-              />
+    <div className={showForm ? "grid gap-6 lg:grid-cols-2" : "space-y-6"}>
+      {showForm && (
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              {editing ? "Edit preset" : "Create strategy preset"}
+            </CardTitle>
+          </CardHeader>
+          <CardContent>
+            {strategies.isError && (
+              <p role="alert">{strategies.error.message}</p>
             )}
-            <div className="flex gap-2">
-              <Button disabled={!strategy || save.isPending} type="submit">
-                Save preset
-              </Button>
-              {editing && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    setEditing(null);
-                    setName("");
+            <form onSubmit={submit} className="space-y-4">
+              <div>
+                <Label htmlFor="strategy-choice">Strategy</Label>
+                <Select
+                  id="strategy-choice"
+                  value={strategy?.id ?? ""}
+                  disabled={!!editing}
+                  onChange={(e) => {
+                    setStrategyId(e.target.value);
                     setConfig(null);
                   }}
                 >
-                  Cancel edit
-                </Button>
+                  {strategies.data?.strategies.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <p className="text-sm text-muted-foreground">
+                {strategy?.description}
+              </p>
+              <div>
+                <Label htmlFor="preset-name">Preset name</Label>
+                <Input
+                  id="preset-name"
+                  required
+                  maxLength={128}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. BTC one-minute paper"
+                />
+              </div>
+              {strategy && (
+                <StrategyConfigEditor
+                  strategy={strategy}
+                  value={config ?? strategy.default_config ?? {}}
+                  onChange={setConfig}
+                />
               )}
-            </div>
-          </form>
-        </CardContent>
-      </Card>
+              <div className="flex gap-2">
+                <Button disabled={!strategy || save.isPending} type="submit">
+                  Save preset
+                </Button>
+                {showForm && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setEditing(null);
+                      setShowForm(false);
+                      setName("");
+                      setConfig(null);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                )}
+              </div>
+            </form>
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
-          <CardTitle>Your saved presets</CardTitle>
+          <CardTitle>Saved presets</CardTitle>
+          {!showForm && (
+            <Button
+              size="sm"
+              onClick={() => {
+                setEditing(null);
+                setName("");
+                setConfig(null);
+                setShowForm(true);
+              }}
+            >
+              Create preset
+            </Button>
+          )}
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
@@ -156,10 +179,7 @@ function StrategySettings() {
           {presets.isLoading && <p>Loading presets…</p>}
           {presets.isError && <p role="alert">{presets.error.message}</p>}
           {presets.data?.length === 0 && (
-            <p>
-              No presets yet. Choose a strategy and save your first
-              configuration.
-            </p>
+            <p>No presets yet. Create one to reuse a strategy configuration.</p>
           )}
           {presets.data?.map((p) => (
             <article
@@ -173,9 +193,9 @@ function StrategySettings() {
                 </span>
               </div>
               <p className="break-all text-xs text-muted-foreground">
-                {Object.entries(p.config)
-                  .map(([key, value]) => `${key}: ${String(value)}`)
-                  .join(" · ") || "No configuration required"}
+                {p.config.instrument_id
+                  ? `${String(p.config.instrument_id)}${p.config.trade_size ? ` · Size ${String(p.config.trade_size)}` : ""}`
+                  : "No market data required"}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => edit(p)}>
@@ -209,7 +229,7 @@ function StrategySettings() {
 }
 
 export function SettingsPage({ section }: { section: string }) {
-  const { user, logout, refreshMe } = useAuth();
+  const { user, logout } = useAuth();
   const status = useQuery({
     queryKey: ["status", user?.id],
     queryFn: () => api<{ redis_ok: boolean }>("/api/v1/status"),
@@ -283,21 +303,6 @@ export function SettingsPage({ section }: { section: string }) {
               Account details and access are managed by your administrator.
               Contact them for email or password changes.
             </p>
-            <div className="flex gap-3">
-              <Button
-                variant="outline"
-                onClick={() =>
-                  void refreshMe()
-                    .then(() => toast.success("Account refreshed"))
-                    .catch((e: Error) => toast.error(e.message))
-                }
-              >
-                Refresh account
-              </Button>
-              <Button variant="destructive" onClick={() => void logout()}>
-                Sign out
-              </Button>
-            </div>
           </CardContent>
         </Card>
       )}
