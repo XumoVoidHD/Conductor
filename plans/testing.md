@@ -395,3 +395,7 @@ Account settings intentionally use the current `/auth/me` and logout capabilitie
 ### Deployment follow-up — 2026-12-06
 
 At the user's request, rebuilt and recreated the existing `conductor-backend` and `conductor-frontend` containers. A private database backup was taken before rollout. Backend startup applied Alembic `008_strategy_presets` successfully. Verified the HTTPS frontend and current settings JavaScript asset return HTTP 200, and `/api/v1/health/ready` reports PostgreSQL and Redis healthy. The app is available at `https://monolith.tail934291.ts.net:5500/` to devices on the tailnet. Database/Redis/orchestrator/trading-worker containers were not recreated, and no trades were placed.
+
+### Dashboard cleanup — 2026-12-07
+
+Removed broker-profile counts, the broker filter, and broker details from the main dashboard's node table. Strategy cards now open a deployment dialog containing saved-profile selection and strategy configuration, keeping the dashboard focused on strategies and monitoring. Broker Vault remains in Settings. Existing mode/venue checks, explicit saved-profile deployment, idempotency, and configuration overrides remain in place. Frontend TypeScript and production build checks passed; the frontend container was rebuilt for the existing HTTPS endpoint. No backend/schema changes or trading actions were required.

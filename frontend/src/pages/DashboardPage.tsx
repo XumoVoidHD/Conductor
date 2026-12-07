@@ -1,3 +1,10 @@
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { DeploymentConfig } from "@/components/DeploymentConfig";
 import { fetchAllStrategies, fetchAllBrokers } from "@/lib/settings-data";
 import { useMemo, useRef, useState, type FormEvent } from "react";
@@ -285,7 +292,7 @@ export function DashboardPage() {
   const { mode } = useTradingMode();
   const qc = useQueryClient();
   const [filterNode, setFilterNode] = useState("");
-  const [filterBroker, setFilterBroker] = useState("");
+  const [activeDeployment, setActiveDeployment] = useState<string | null>(null);
   const [tradesOffset, setTradesOffset] = useState(0);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
   const [selectedProfileByStrategy, setSelectedProfileByStrategy] = useState<
@@ -319,11 +326,6 @@ export function DashboardPage() {
     setTradesOffset(0);
   }
 
-  function handleFilterBrokerChange(value: string) {
-    setFilterBroker(value);
-    setTradesOffset(0);
-  }
-
   const statusQuery = useQuery({
     queryKey: ["status", user?.id],
     queryFn: () =>
@@ -346,6 +348,7 @@ export function DashboardPage() {
   const brokersQuery = useQuery({
     queryKey: ["brokers", user?.id],
     queryFn: fetchAllBrokers,
+    enabled: activeDeployment !== null,
     refetchInterval: 30_000,
   });
 
@@ -364,14 +367,13 @@ export function DashboardPage() {
   });
 
   const tradesQuery = useQuery({
-    queryKey: ["trades", user?.id, tradesOffset, filterNode, filterBroker],
+    queryKey: ["trades", user?.id, tradesOffset, filterNode],
     queryFn: () => {
       const params = new URLSearchParams({
         limit: String(TRADES_PAGE_SIZE),
         offset: String(tradesOffset),
       });
       if (filterNode) params.set("node_id", filterNode);
-      if (filterBroker) params.set("broker", filterBroker);
       return api<TradesResponse>(`/api/v1/trades?${params.toString()}`);
     },
     refetchInterval: 15_000,
@@ -430,6 +432,7 @@ export function DashboardPage() {
         }),
       }),
     onSuccess: (data, { intentKey }) => {
+      setActiveDeployment(null);
       delete pendingDeployKeysRef.current[intentKey];
       toast.success(`Deployed → ${data.node_id || "ok"}`);
       void qc.invalidateQueries({ queryKey: ["nodes"] });
@@ -489,18 +492,8 @@ export function DashboardPage() {
       ? btStrategyId
       : (strategies[0]?.id ?? "");
 
-  const brokers = useMemo(() => {
-    const set = new Set<string>();
-    nodes.forEach((n) => n.broker_adapter && set.add(n.broker_adapter));
-    tradesQuery.data?.positions.forEach(
-      (r) => r.broker_adapter && set.add(r.broker_adapter),
-    );
-    return [...set].sort();
-  }, [nodes, tradesQuery.data]);
-
-  const match = (row: { node_id: string; broker_adapter?: string }) => {
+  const match = (row: { node_id: string }) => {
     if (filterNode && row.node_id !== filterNode) return false;
-    if (filterBroker && row.broker_adapter !== filterBroker) return false;
     return true;
   };
 
@@ -624,7 +617,7 @@ export function DashboardPage() {
         <StatCard
           label="Strategies"
           value={strategyCount}
-          hint={`${brokerProfiles.length} broker profiles · ${backtestJobs.length} backtests`}
+          hint={`${backtestJobs.length} backtests`}
         />
         <StatCard
           label="Open positions"
@@ -635,11 +628,7 @@ export function DashboardPage() {
         <StatCard
           label="Filtered nodes"
           value={filteredNodes.length}
-          hint={
-            filterNode || filterBroker
-              ? "Filters active"
-              : "All workers visible"
-          }
+          hint={filterNode ? "Filters active" : "All workers visible"}
         />
       </div>
 
@@ -756,164 +745,217 @@ export function DashboardPage() {
                           </p>
                         </div>
 
-                        <div className="mt-4 flex flex-col gap-1.5 border-t border-white/[0.06] pt-3">
-                          <Label
-                            htmlFor={`broker-select-${s.id}`}
-                            className="mb-0"
-                          >
-                            Broker profile
-                          </Label>
-                          <Select
-                            id={`broker-select-${s.id}`}
-                            value={selectedProfileId}
-                            disabled={mode === "backtest"}
-                            onChange={(e) =>
-                              setSelectedProfileByStrategy((prev) => ({
-                                ...prev,
-                                [s.id]: e.target.value,
-                              }))
-                            }
-                            className="w-full min-w-0 px-3"
-                            aria-label={`Broker profile for ${s.name}`}
-                          >
-                            <option value="">
-                              Select a saved broker profile
-                            </option>
-                            {brokerProfiles
-                              .filter(
-                                (p) =>
-                                  mode === "backtest" ||
-                                  (mode === "live"
-                                    ? ["mainnet", "live"].includes(
-                                        p.environment,
-                                      )
-                                    : ["testnet", "paper", "demo"].includes(
-                                        p.environment,
-                                      )),
-                              )
-                              .map((p) => (
-                                <option key={p.id} value={p.id}>
-                                  {p.label} · {adapterLabel(p.adapter)} (
-                                  {p.environment})
-                                </option>
-                              ))}
-                          </Select>
-                          {mode === "backtest" ? (
-                            <p className="text-[11px] text-muted-foreground">
-                              Backtest jobs are queued (
-                              {btSymbol.trim().toUpperCase() || "BTCUSDT"} ·{" "}
-                              {btTimeframe}) — no live broker needed.
-                            </p>
-                          ) : isPaperLiveMismatch ? (
-                            <p className="text-[11px] text-amber-300">
-                              Mainnet/live profile selected while header is in
-                              Paper mode.
-                            </p>
-                          ) : isLiveSandboxHint ? (
-                            <p className="text-[11px] text-muted-foreground">
-                              Sandbox profile is incompatible with Live mode.
-                              Choose a live profile.
-                            </p>
-                          ) : brokerProfiles.length === 0 ? (
-                            <p className="text-[11px] text-muted-foreground">
-                              Add saved credentials in{" "}
-                              <a
-                                href="#/settings/brokers"
-                                className="text-accent underline-offset-2 hover:underline"
-                              >
-                                Broker vault
-                              </a>
-                              .
-                            </p>
-                          ) : null}
-                        </div>
-
-                        {configProblem && (
-                          <p
-                            role="alert"
-                            className="mt-3 text-xs text-amber-300"
-                          >
-                            {configProblem}
-                          </p>
-                        )}
-                        <DeploymentConfig
-                          strategy={s}
-                          value={
-                            deploymentConfigs[s.id] ?? s.default_config ?? {}
-                          }
-                          onChange={(config) =>
-                            setDeploymentConfigs((prev) => ({
-                              ...prev,
-                              [s.id]: config,
-                            }))
-                          }
-                        />
                         {mode === "backtest" ? (
-                          <Button
-                            size="sm"
-                            className="mt-4 w-full sm:w-auto"
-                            disabled={runBacktest.isPending}
-                            onClick={() => launchBacktestForStrategy(s.id)}
-                          >
-                            {isBacktestingThis ? (
-                              <Loader2
-                                className="h-3.5 w-3.5 animate-spin"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <FlaskConical
-                                className="h-3.5 w-3.5"
-                                aria-hidden="true"
-                              />
-                            )}
-                            Run backtest
-                          </Button>
-                        ) : (
-                          <Button
-                            size="sm"
-                            className="mt-4 w-full sm:w-auto"
-                            disabled={
-                              atLimit ||
-                              deploy.isPending ||
-                              !selectedProfileId ||
-                              !!isPaperLiveMismatch ||
-                              !!isLiveSandboxHint ||
-                              !!configProblem
-                            }
-                            onClick={() => {
-                              const profileId = selectedProfileId || null;
-                              const config =
+                          <>
+                            <DeploymentConfig
+                              strategy={s}
+                              value={
                                 deploymentConfigs[s.id] ??
                                 s.default_config ??
-                                {};
-                              const intentKey =
-                                deployIntentKey(s.id, mode, profileId) +
-                                JSON.stringify(config);
-                              deploy.mutate({
-                                strategy_id: s.id,
-                                mode,
-                                broker_profile_id: profileId,
-                                config,
-                                intentKey,
-                                idempotencyKey: getOrCreateDeployKey(intentKey),
-                              });
-                            }}
-                            title={
-                              atLimit
-                                ? "Delete a node to free a slot"
-                                : undefined
-                            }
-                          >
-                            {isDeployingThis ? (
-                              <Loader2
-                                className="h-3.5 w-3.5 animate-spin"
-                                aria-hidden="true"
-                              />
-                            ) : null}
-                            {mode === "live"
-                              ? "Deploy live worker"
-                              : "Deploy paper worker"}
-                          </Button>
+                                {}
+                              }
+                              onChange={(config) =>
+                                setDeploymentConfigs((prev) => ({
+                                  ...prev,
+                                  [s.id]: config,
+                                }))
+                              }
+                            />
+                            <Button
+                              size="sm"
+                              className="mt-4 w-full sm:w-auto"
+                              disabled={runBacktest.isPending}
+                              onClick={() => launchBacktestForStrategy(s.id)}
+                            >
+                              {isBacktestingThis ? (
+                                <Loader2
+                                  className="h-3.5 w-3.5 animate-spin"
+                                  aria-hidden="true"
+                                />
+                              ) : (
+                                <FlaskConical
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                              )}
+                              Run backtest
+                            </Button>
+                          </>
+                        ) : (
+                          <>
+                            <Button
+                              size="sm"
+                              className="mt-4 w-full sm:w-auto"
+                              disabled={atLimit || deploy.isPending}
+                              onClick={() => setActiveDeployment(s.id)}
+                              title={
+                                atLimit
+                                  ? "Delete a node to free a slot"
+                                  : undefined
+                              }
+                            >
+                              Deploy {mode === "live" ? "live" : "paper"} worker
+                            </Button>
+                            <Dialog
+                              open={activeDeployment === s.id}
+                              onOpenChange={(open) =>
+                                setActiveDeployment(open ? s.id : null)
+                              }
+                            >
+                              <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)]">
+                                <DialogHeader>
+                                  <DialogTitle>Deploy {s.name}</DialogTitle>
+                                  <DialogDescription>
+                                    Choose a saved connection and review this{" "}
+                                    {mode} deployment.
+                                  </DialogDescription>
+                                </DialogHeader>
+                                <div className="overflow-y-auto px-6 pb-6">
+                                  <div className="mt-4 flex flex-col gap-1.5 border-t border-white/[0.06] pt-3">
+                                    <Label
+                                      htmlFor={`broker-select-${s.id}`}
+                                      className="mb-0"
+                                    >
+                                      Broker profile
+                                    </Label>
+                                    <Select
+                                      id={`broker-select-${s.id}`}
+                                      value={selectedProfileId}
+                                      onChange={(e) =>
+                                        setSelectedProfileByStrategy(
+                                          (prev) => ({
+                                            ...prev,
+                                            [s.id]: e.target.value,
+                                          }),
+                                        )
+                                      }
+                                      className="w-full min-w-0 px-3"
+                                      aria-label={`Broker profile for ${s.name}`}
+                                    >
+                                      <option value="">
+                                        Select a saved broker profile
+                                      </option>
+                                      {brokerProfiles
+                                        .filter((p) =>
+                                          mode === "live"
+                                            ? ["mainnet", "live"].includes(
+                                                p.environment,
+                                              )
+                                            : [
+                                                "testnet",
+                                                "paper",
+                                                "demo",
+                                              ].includes(p.environment),
+                                        )
+                                        .map((p) => (
+                                          <option key={p.id} value={p.id}>
+                                            {p.label} ·{" "}
+                                            {adapterLabel(p.adapter)} (
+                                            {p.environment})
+                                          </option>
+                                        ))}
+                                    </Select>
+                                    {brokersQuery.isLoading ? (
+                                      <p className="text-sm text-muted-foreground">Loading saved connections…</p>
+                                    ) : brokersQuery.isError ? (
+                                      <p role="alert" className="text-sm text-destructive">{brokersQuery.error.message}</p>
+                                    ) : isPaperLiveMismatch ? (
+                                      <p className="text-[11px] text-amber-300">
+                                        Mainnet/live profile selected while
+                                        header is in Paper mode.
+                                      </p>
+                                    ) : isLiveSandboxHint ? (
+                                      <p className="text-[11px] text-muted-foreground">
+                                        Sandbox profile is incompatible with
+                                        Live mode. Choose a live profile.
+                                      </p>
+                                    ) : brokerProfiles.length === 0 ? (
+                                      <p className="text-[11px] text-muted-foreground">
+                                        Add saved credentials in{" "}
+                                        <a
+                                          href="#/settings/brokers"
+                                          className="text-accent underline-offset-2 hover:underline"
+                                        >
+                                          Broker vault
+                                        </a>
+                                        .
+                                      </p>
+                                    ) : null}
+                                  </div>
+
+                                  {configProblem && (
+                                    <p
+                                      role="alert"
+                                      className="mt-3 text-xs text-amber-300"
+                                    >
+                                      {configProblem}
+                                    </p>
+                                  )}
+                                  <DeploymentConfig
+                                    strategy={s}
+                                    value={
+                                      deploymentConfigs[s.id] ??
+                                      s.default_config ??
+                                      {}
+                                    }
+                                    onChange={(config) =>
+                                      setDeploymentConfigs((prev) => ({
+                                        ...prev,
+                                        [s.id]: config,
+                                      }))
+                                    }
+                                  />
+                                  <Button
+                                    size="sm"
+                                    className="mt-4 w-full sm:w-auto"
+                                    disabled={
+                                      atLimit ||
+                                      deploy.isPending ||
+                                      !selectedProfileId ||
+                                      !!isPaperLiveMismatch ||
+                                      !!isLiveSandboxHint ||
+                                      !!configProblem
+                                    }
+                                    onClick={() => {
+                                      const profileId =
+                                        selectedProfileId || null;
+                                      const config =
+                                        deploymentConfigs[s.id] ??
+                                        s.default_config ??
+                                        {};
+                                      const intentKey =
+                                        deployIntentKey(s.id, mode, profileId) +
+                                        JSON.stringify(config);
+                                      deploy.mutate({
+                                        strategy_id: s.id,
+                                        mode,
+                                        broker_profile_id: profileId,
+                                        config,
+                                        intentKey,
+                                        idempotencyKey:
+                                          getOrCreateDeployKey(intentKey),
+                                      });
+                                    }}
+                                    title={
+                                      atLimit
+                                        ? "Delete a node to free a slot"
+                                        : undefined
+                                    }
+                                  >
+                                    {isDeployingThis ? (
+                                      <Loader2
+                                        className="h-3.5 w-3.5 animate-spin"
+                                        aria-hidden="true"
+                                      />
+                                    ) : null}
+                                    {mode === "live"
+                                      ? "Deploy live worker"
+                                      : "Deploy paper worker"}
+                                  </Button>
+                                </div>
+                              </DialogContent>
+                            </Dialog>
+                          </>
                         )}
                       </article>
                     );
@@ -951,18 +993,6 @@ export function DashboardPage() {
                     </option>
                   ))}
                 </Select>
-                <Select
-                  value={filterBroker}
-                  onChange={(e) => handleFilterBrokerChange(e.target.value)}
-                  aria-label="Filter by broker"
-                >
-                  <option value="">All brokers</option>
-                  {brokers.map((b) => (
-                    <option key={b} value={b}>
-                      {b}
-                    </option>
-                  ))}
-                </Select>
                 <Button
                   variant="outline"
                   size="icon"
@@ -989,23 +1019,19 @@ export function DashboardPage() {
                     <TableHead>Strategy</TableHead>
                     <TableHead>Mode</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead>Broker</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {nodesQuery.isLoading ? (
-                    <LoadingRows cols={6} />
+                    <LoadingRows cols={5} />
                   ) : filteredNodes.length === 0 ? (
-                    <TableEmpty colSpan={6}>
+                    <TableEmpty colSpan={5}>
                       No nodes
-                      {filterNode || filterBroker ? " match filters" : ""}
+                      {filterNode ? " match filters" : ""}
                     </TableEmpty>
                   ) : (
                     filteredNodes.map((n) => {
-                      const linkedProfile = n.broker_profile_id
-                        ? brokerProfileMap.get(n.broker_profile_id)
-                        : undefined;
                       return (
                         <TableRow key={n.node_id}>
                           <TableCell>
@@ -1025,20 +1051,6 @@ export function DashboardPage() {
                                 n.status || (n.alive ? "Ready" : "Stopped")
                               }
                             />
-                          </TableCell>
-                          <TableCell className="text-muted-foreground">
-                            {linkedProfile ? (
-                              <div className="flex flex-col">
-                                <span className="text-foreground">
-                                  {linkedProfile.label}
-                                </span>
-                                <span className="text-xs text-muted-foreground">
-                                  {n.broker_adapter || linkedProfile.adapter}
-                                </span>
-                              </div>
-                            ) : (
-                              n.broker_adapter || "—"
-                            )}
                           </TableCell>
                           <TableCell>
                             <div className="flex flex-wrap justify-end gap-1">
