@@ -47,3 +47,14 @@ Conductor builds/runs a trading-node container with strategy source mounted or f
 4. Run / stop / delete lifecycle  
 
 Document new strategies in the vault README or this docs site if they are first-party examples.
+
+## Log-only bar example
+
+`ping_bars` (`PingBars`) subscribes to the configured `bar_type` and logs the
+complete bar received by `on_bar`. It never submits orders or closes positions.
+Its only strategy-specific settings are `instrument_id` and `bar_type`; there
+are no trade-size, buy-after, or sell-after settings. Unlike `running_ping`, it
+requires a working market-data connection. It appears in the global catalog
+through migration `009_ping_bars`; deployment still requires a compatible saved
+broker profile. This addition does not launch a worker; deploy it explicitly to begin
+receiving bars.
