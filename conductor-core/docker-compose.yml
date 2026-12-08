@@ -99,6 +99,37 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
 
+  backtest-worker:
+    image: conductor-backend:latest
+    container_name: conductor-backtest-worker
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "app.services.backtest_worker"]
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-conductor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-conductor}
+      POSTGRES_DB: ${POSTGRES_DB:-conductor}
+      TRADING_NODE_IMAGE: ${TRADING_NODE_IMAGE:-conductor-trading-node:latest}
+      BACKTEST_TIMEOUT_SECONDS: "120"
+      BACKTEST_OUTPUT_VOLUME: conductor-backtest-runs
+      BACKTEST_OUTPUT_DIR: /backtest-runs
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../data/catalog:/catalog:ro
+      - conductor-backtest-runs:/backtest-runs
+    networks:
+      - conductor-net
+    labels:
+      - "conductor.stack=core"
+      - "conductor.role=backtest-worker"
+    depends_on:
+      backend:
+        condition: service_healthy
+
   conductor:
     build:
       context: ..
@@ -165,3 +196,5 @@ volumes:
     name: conductor-postgres
   conductor-nodes:
     name: conductor-nodes
+  conductor-backtest-runs:
+    name: conductor-backtest-runs

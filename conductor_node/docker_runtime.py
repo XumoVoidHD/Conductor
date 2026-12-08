@@ -238,7 +238,8 @@ def spawn_trading_node_container(
     except ImageNotFound as exc:
         raise ValueError(
             f"trading node image not found: {TRADING_NODE_IMAGE} "
-            "(build with: docker compose build trading-node)",
+            "(build with: docker compose -f conductor-core/docker-compose.yml "
+            "--profile build build trading-node)",
         ) from exc
     except APIError as exc:
         raise ValueError(f"docker run failed for {name}: {exc}") from exc

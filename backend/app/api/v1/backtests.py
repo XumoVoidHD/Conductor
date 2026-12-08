@@ -17,6 +17,7 @@ from app.db.models.user import User
 from app.schemas.backtest import BacktestCreateRequest
 from app.schemas.backtest import BacktestJobResponse
 from app.schemas.backtest import BacktestListResponse
+from app.schemas.backtest import BacktestReportResponse
 from app.schemas.common import ErrorEnvelope
 from app.services.backtest_service import BacktestService
 
@@ -89,3 +90,20 @@ async def get_backtest(
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> BacktestJobResponse:
     return await _service(current_user, session_factory).get_backtest(job_id)
+
+
+@router.get(
+    "/{job_id}/report",
+    summary="Get backtest QuantStats report and trades",
+    description="Return the full QuantStats tearsheet, metrics, equity curve, trades, and order fills for a backtest job owned by the authenticated user.",
+    response_model=BacktestReportResponse,
+    responses={
+        404: {"model": ErrorEnvelope, "description": "Backtest job not found"},
+    },
+)
+async def get_backtest_report(
+    job_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+) -> BacktestReportResponse:
+    return await _service(current_user, session_factory).get_backtest_report(job_id)

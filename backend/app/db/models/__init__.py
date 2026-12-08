@@ -1,6 +1,7 @@
 from app.db.models.strategy_preset import StrategyPreset
 from app.db.models.audit_event import AuditEvent
 from app.db.models.backtest_job import BacktestJob
+from app.db.models.backtest_report import BacktestReport
 from app.db.models.broker_profile import BrokerProfile
 from app.db.models.refresh_token import RefreshToken
 from app.db.models.strategy import Strategy
@@ -12,6 +13,7 @@ from app.db.models.user import UserRole
 
 __all__ = [
     "BacktestJob",
+    "BacktestReport",
     "BrokerProfile",
     "RefreshToken",
     "User",

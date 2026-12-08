@@ -70,9 +70,10 @@ class BacktestJobResponse(BaseModel):
     error_message: str | None = None
     created_at: str
     completed_at: str | None = None
+    has_report: bool = False
 
     @classmethod
-    def from_model(cls, row: BacktestJob) -> Self:
+    def from_model(cls, row: BacktestJob, *, has_report: bool = False) -> Self:
         return cls(
             id=str(row.id),
             strategy_id=str(row.strategy_id) if row.strategy_id is not None else None,
@@ -89,7 +90,20 @@ class BacktestJobResponse(BaseModel):
             error_message=row.error_message,
             created_at=row.created_at.isoformat() if row.created_at else "",
             completed_at=row.completed_at.isoformat() if row.completed_at else None,
+            has_report=has_report,
         )
+
+
+class BacktestReportResponse(BaseModel):
+    job: BacktestJobResponse
+    has_report: bool
+    quantstats_html: str | None = None
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    equity_curve: list[dict[str, Any]] = Field(default_factory=list)
+    trades: list[dict[str, Any]] = Field(default_factory=list)
+    fills: list[dict[str, Any]] = Field(default_factory=list)
+    report_error: str | None = None
+    created_at: str | None = None
 
 
 class BacktestListResponse(BaseModel):

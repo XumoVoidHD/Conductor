@@ -20,6 +20,7 @@ from app.repositories.backtest_repository import BacktestRepository
 from app.repositories.strategy_repository import StrategyRepository
 from app.schemas.backtest import BacktestCreateRequest
 from app.schemas.backtest import BacktestJobResponse
+from app.schemas.backtest import BacktestReportResponse
 
 logger = get_logger(__name__)
 
@@ -70,8 +71,13 @@ class BacktestService:
         offset: int = 0,
     ) -> dict[str, Any]:
         def _load(db: Session) -> list[BacktestJobResponse]:
-            rows = BacktestRepository(db).list_for_user(self._user_pk)
-            return [BacktestJobResponse.from_model(row) for row in rows]
+            repo = BacktestRepository(db)
+            rows = repo.list_for_user(self._user_pk)
+            report_ids = repo.report_ids_for_jobs([row.id for row in rows])
+            return [
+                BacktestJobResponse.from_model(row, has_report=row.id in report_ids)
+                for row in rows
+            ]
 
         items = await run_db(self._session_factory, _load)
         total = len(items)
@@ -133,9 +139,35 @@ class BacktestService:
 
     async def get_backtest(self, job_id: uuid.UUID) -> BacktestJobResponse:
         def _load(db: Session) -> BacktestJobResponse:
-            row = BacktestRepository(db).get_owned(self._user_pk, job_id)
+            repo = BacktestRepository(db)
+            row = repo.get_owned(self._user_pk, job_id)
             if row is None:
                 raise NotFoundError(f"Backtest job '{job_id}' not found.")
-            return BacktestJobResponse.from_model(row)
+            has_report = row.id in repo.report_ids_for_jobs([row.id])
+            return BacktestJobResponse.from_model(row, has_report=has_report)
+
+        return await run_db(self._session_factory, _load)
+
+    async def get_backtest_report(self, job_id: uuid.UUID) -> BacktestReportResponse:
+        def _load(db: Session) -> BacktestReportResponse:
+            repo = BacktestRepository(db)
+            row = repo.get_owned(self._user_pk, job_id)
+            if row is None:
+                raise NotFoundError(f"Backtest job '{job_id}' not found.")
+            report = repo.get_report(row.id)
+            job_resp = BacktestJobResponse.from_model(row, has_report=report is not None)
+            if report is None:
+                return BacktestReportResponse(job=job_resp, has_report=False)
+            return BacktestReportResponse(
+                job=job_resp,
+                has_report=True,
+                quantstats_html=report.quantstats_html,
+                metrics=dict(report.metrics or {}),
+                equity_curve=list(report.equity_curve or []),
+                trades=list(report.trades or []),
+                fills=list(report.fills or []),
+                report_error=report.report_error,
+                created_at=report.created_at.isoformat() if report.created_at else None,
+            )
 
         return await run_db(self._session_factory, _load)

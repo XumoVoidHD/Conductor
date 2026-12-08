@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.models.backtest_job import BacktestJob
+from app.db.models.backtest_report import BacktestReport
 
 
 class BacktestRepository:
@@ -35,6 +36,15 @@ class BacktestRepository:
             BacktestJob.user_id == user_id,
         )
         return self._db.scalar(stmt)
+
+    def report_ids_for_jobs(self, job_ids: list[uuid.UUID]) -> set[uuid.UUID]:
+        if not job_ids:
+            return set()
+        stmt = select(BacktestReport.job_id).where(BacktestReport.job_id.in_(job_ids))
+        return set(self._db.scalars(stmt).all())
+
+    def get_report(self, job_id: uuid.UUID) -> BacktestReport | None:
+        return self._db.get(BacktestReport, job_id)
 
     def create(
         self,
