@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:config": "node --test tests/strategy-config.test.mjs"
   },
   "dependencies": {
     "@radix-ui/react-dialog": "^1.1.15",

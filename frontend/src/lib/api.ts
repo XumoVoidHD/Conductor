@@ -7,8 +7,12 @@ let authGeneration = 0;
 let lastCrossTabRefreshAt = 0;
 let lastRefreshUser: User | null = null;
 let authFailureHandler: (() => void) | null = null;
-let sessionSyncHandler: ((session: { access_token: string; user: User }) => void) | null = null;
-let refreshInFlight: Promise<{ access_token: string; user: User } | null> | null = null;
+let sessionSyncHandler:
+  ((session: { access_token: string; user: User }) => void) | null = null;
+let refreshInFlight: Promise<{
+  access_token: string;
+  user: User;
+} | null> | null = null;
 
 const RECENT_REFRESH_WINDOW_MS = 5000;
 const AUTH_CHANNEL_NAME = "conductor_auth";
@@ -43,7 +47,10 @@ function getAuthChannel(): BroadcastChannel | null {
           accessToken = msg.access_token;
           lastCrossTabRefreshAt = msg.ts;
           lastRefreshUser = msg.user;
-          sessionSyncHandler?.({ access_token: msg.access_token, user: msg.user });
+          sessionSyncHandler?.({
+            access_token: msg.access_token,
+            user: msg.user,
+          });
         }
       }
     };
@@ -108,7 +115,10 @@ async function withCrossTabRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   return fn();
 }
 
-export async function refreshSession(): Promise<{ access_token: string; user: User } | null> {
+export async function refreshSession(): Promise<{
+  access_token: string;
+  user: User;
+} | null> {
   if (refreshInFlight) {
     return refreshInFlight;
   }
@@ -192,6 +202,38 @@ export interface User {
   is_active?: boolean;
 }
 
+export interface ConfigFieldSchema {
+  type?:
+    "string" | "integer" | "number" | "boolean" | "array" | "object" | "null";
+  format?: "decimal" | "instrument-id" | "bar-type";
+  default?: unknown;
+  runtimeDefault?: boolean;
+  description?: string;
+  enum?: (string | number | boolean | null)[];
+  anyOf?: ConfigFieldSchema[];
+  items?: ConfigFieldSchema;
+  properties?: Record<string, ConfigFieldSchema>;
+  required?: string[];
+  additionalProperties?: boolean | ConfigFieldSchema;
+  minimum?: number;
+  maximum?: number;
+  exclusiveMinimum?: number;
+  exclusiveMaximum?: number;
+  minLength?: number;
+  maxLength?: number;
+  minItems?: number;
+  maxItems?: number;
+  minProperties?: number;
+  maxProperties?: number;
+  pattern?: string;
+}
+export interface StrategyConfigSchema extends ConfigFieldSchema {
+  version: 1;
+  type: "object";
+  properties: Record<string, ConfigFieldSchema>;
+  required: string[];
+}
+
 export interface Strategy {
   id: string;
   name: string;
@@ -200,6 +242,7 @@ export interface Strategy {
   slug?: string;
   default_config?: Record<string, unknown>;
   requires_market_data?: boolean;
+  config_schema?: StrategyConfigSchema | null;
 }
 
 export interface TradingNode {
@@ -215,7 +258,8 @@ export interface TradingNode {
 }
 
 export type BrokerAdapter = "binance" | "bybit" | "interactive_brokers";
-export type BrokerEnvironment = "testnet" | "mainnet" | "paper" | "live" | "demo";
+export type BrokerEnvironment =
+  "testnet" | "mainnet" | "paper" | "live" | "demo";
 
 export interface BrokerProfile {
   id: string;
@@ -430,7 +474,12 @@ function formatDetail(detail: unknown, meta?: unknown): string {
     return formatValidationErrors(metaErrors);
   }
   if (typeof detail === "string" && detail.length > 0) return detail;
-  if (detail && typeof detail === "object" && !Array.isArray(detail) && "message" in detail) {
+  if (
+    detail &&
+    typeof detail === "object" &&
+    !Array.isArray(detail) &&
+    "message" in detail
+  ) {
     const msg = (detail as ApiErrorDetail).message;
     if (msg != null && String(msg).length > 0) return String(msg);
   }
@@ -460,19 +509,25 @@ export class ApiError extends Error {
     this.status = status;
 
     const envelope =
-      detailOrEnvelope && typeof detailOrEnvelope === "object" && !Array.isArray(detailOrEnvelope)
+      detailOrEnvelope &&
+      typeof detailOrEnvelope === "object" &&
+      !Array.isArray(detailOrEnvelope)
         ? (detailOrEnvelope as ApiErrorDetail)
         : undefined;
 
     const nestedDetail =
-      envelope?.detail && typeof envelope.detail === "object" && !Array.isArray(envelope.detail)
+      envelope?.detail &&
+      typeof envelope.detail === "object" &&
+      !Array.isArray(envelope.detail)
         ? (envelope.detail as ApiErrorDetail)
         : envelope;
 
     const resolvedMeta =
       meta && typeof meta === "object" && !Array.isArray(meta)
         ? (meta as ApiErrorMeta)
-        : envelope?.meta && typeof envelope.meta === "object" && !Array.isArray(envelope.meta)
+        : envelope?.meta &&
+            typeof envelope.meta === "object" &&
+            !Array.isArray(envelope.meta)
           ? envelope.meta
           : undefined;
 
@@ -539,7 +594,11 @@ export async function api<T>(
       throw new ApiError("Session changed.", 401);
     }
     if (refreshed) {
-      return api<T>(path, { ...options, token: refreshed.access_token, retryOnAuth: false });
+      return api<T>(path, {
+        ...options,
+        token: refreshed.access_token,
+        retryOnAuth: false,
+      });
     }
     if (authGeneration === reqGen) {
       invalidateSession(false);
@@ -569,7 +628,13 @@ export async function api<T>(
   return body as T;
 }
 
-export interface StrategyPreset { id: string; strategy_id: string; name: string; config: Record<string, unknown>; created_at: string; }
+export interface StrategyPreset {
+  id: string;
+  strategy_id: string;
+  name: string;
+  config: Record<string, unknown>;
+  created_at: string;
+}
 
 export interface NodeResultsMetrics {
   currency: string;

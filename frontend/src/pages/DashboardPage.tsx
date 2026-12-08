@@ -1,4 +1,4 @@
-import { requiresTradeSize } from "@/lib/strategy-config";
+import { configError, effectiveConfig } from "@/lib/strategy-config";
 import {
   Dialog,
   DialogContent,
@@ -572,16 +572,28 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
       return;
     }
 
+    const selectedStrategy = strategies.find(
+      (strategy) => strategy.id === strategyId,
+    );
+    if (!selectedStrategy) return;
+    const problem = configError(
+      selectedStrategy,
+      deploymentConfigs[strategyId] ?? {},
+    );
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     runBacktest.mutate({
       strategy_id: strategyId,
       symbol: btSymbol.trim().toUpperCase() || "BTCUSDT",
       timeframe: btTimeframe || "1h",
       start_date: isoRange.startIso,
       end_date: isoRange.endIso,
-      config:
-        deploymentConfigs[strategyId] ??
-        strategies.find((s) => s.id === strategyId)?.default_config ??
-        {},
+      config: effectiveConfig(
+        selectedStrategy,
+        deploymentConfigs[strategyId] ?? {},
+      ),
       initial_balance:
         Number.isFinite(parsedBalance) && parsedBalance > 0
           ? parsedBalance
@@ -682,8 +694,10 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                         (selectedProfile.environment === "testnet" ||
                           selectedProfile.environment === "paper" ||
                           selectedProfile.environment === "demo");
-                      const deploymentConfig =
-                        deploymentConfigs[s.id] ?? s.default_config ?? {};
+                      const deploymentConfig = effectiveConfig(
+                        s,
+                        deploymentConfigs[s.id] ?? {},
+                      );
                       const instrument = String(
                         deploymentConfig.instrument_id ?? "",
                       );
@@ -693,15 +707,13 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                           : selectedProfile?.adapter === "bybit"
                             ? "BYBIT"
                             : null;
-                      const configProblem = s.requires_market_data
-                        ? !instrument ||
-                          !deploymentConfig.bar_type ||
-                          (requiresTradeSize(s) && !deploymentConfig.trade_size)
-                          ? "Complete the required strategy parameters below."
-                          : venue && !instrument.endsWith(`.${venue}`)
-                            ? `This broker requires a .${venue} instrument ID and matching bar type. Edit the configuration below.`
-                            : null
-                        : null;
+                      const configProblem =
+                        configError(s, deploymentConfig) ||
+                        (venue &&
+                        instrument &&
+                        !instrument.endsWith(`.${venue}`)
+                          ? `This connection requires a .${venue} instrument ID and matching bar type.`
+                          : null);
                       const isDeployingThis =
                         deploy.isPending &&
                         deploy.variables?.strategy_id === s.id;
@@ -863,13 +875,27 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                       !!isLiveSandboxHint ||
                                       !!configProblem
                                     }
-                                    onClick={() => {
+                                    onClick={(event) => {
+                                      const controls = event.currentTarget
+                                        .closest("[role=dialog]")
+                                        ?.querySelectorAll<
+                                          | HTMLInputElement
+                                          | HTMLTextAreaElement
+                                          | HTMLSelectElement
+                                        >("input, textarea, select");
+                                      if (
+                                        controls &&
+                                        !Array.from(controls).every((control) =>
+                                          control.reportValidity(),
+                                        )
+                                      )
+                                        return;
                                       const profileId =
                                         selectedProfileId || null;
-                                      const config =
-                                        deploymentConfigs[s.id] ??
-                                        s.default_config ??
-                                        {};
+                                      const config = effectiveConfig(
+                                        s,
+                                        deploymentConfigs[s.id] ?? {},
+                                      );
                                       const intentKey =
                                         deployIntentKey(s.id, mode, profileId) +
                                         JSON.stringify(config);
@@ -1288,7 +1314,8 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                 </p>
                               ) : hasStandardSummary ? (
                                 <div className="flex flex-wrap gap-1.5">
-                                  {(balanceChange != null || returnPct != null) && (
+                                  {(balanceChange != null ||
+                                    returnPct != null) && (
                                     <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
                                       <span className="text-muted-foreground">
                                         PnL:
@@ -1298,7 +1325,9 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                           "font-medium",
                                           (balanceChange ?? returnPct ?? 0) > 0
                                             ? "text-success"
-                                            : (balanceChange ?? returnPct ?? 0) < 0
+                                            : (balanceChange ??
+                                                  returnPct ??
+                                                  0) < 0
                                               ? "text-destructive"
                                               : "text-foreground",
                                         )}
