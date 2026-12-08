@@ -1,2 +1,3 @@
 redis>=5.0
 nautilus-trader[ib]
+quantstats>=0.0.86
