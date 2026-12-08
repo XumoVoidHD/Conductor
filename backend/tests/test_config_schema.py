@@ -105,3 +105,33 @@ def test_builtin_fields_come_from_config_class():
     assert "trade_size" in ema.config_schema["required"]
     hello = discover_strategy_from_file("hello_bars.py")
     assert hello.config_schema["properties"]["trade_size"]["default"] == "100000"
+
+
+def test_registration_uses_actual_constructor_config_with_aliases_and_inheritance(
+    tmp_path,
+):
+    from unittest.mock import patch
+    from app.services.strategy_discovery import discover_strategy_from_location
+    from shared.artifacts import ArtifactLocation
+
+    source = """
+from nautilus_trader.config import StrategyConfig as CfgBase
+from nautilus_trader.trading.strategy import Strategy as StrategyBase
+class CommonConfig(CfgBase):
+    label: str = ""
+class ActualParams(CommonConfig):
+    quantity: Decimal
+class Observer(StrategyBase):
+    def __init__(self, config: ActualParams):
+        pass
+"""
+    root = tmp_path / "strategies"
+    root.mkdir()
+    (root / "observer.py").write_text(source)
+    with patch("shared.artifacts.store.REPO_ROOT", tmp_path):
+        actual = discover_strategy_from_location(
+            ArtifactLocation.local_strategies("observer.py")
+        )
+    assert actual.config_class == "ActualParams"
+    assert actual.config_schema["required"] == ["quantity"]
+    assert set(actual.config_schema["properties"]) == {"label", "quantity"}

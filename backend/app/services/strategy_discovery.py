@@ -104,28 +104,71 @@ def _find_classes_via_ast(source: str, slug: str) -> tuple[str, str]:
     except SyntaxError as exc:
         raise ValueError(f"Cannot parse strategy source for '{slug}': {exc}") from exc
 
+    classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+    aliases = {
+        alias.asname: alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if alias.asname
+    }
+
+    def base_names(node):
+        return {aliases.get(_base_name(base), _base_name(base)) for base in node.bases}
+
     strategy_classes: list[str] = []
     config_classes: list[str] = []
+    for name, node in classes.items():
+        bases = base_names(node)
+        if "Strategy" in bases or any(base in strategy_classes for base in bases):
+            strategy_classes.append(name)
+        if "StrategyConfig" in bases or any(base in config_classes for base in bases):
+            config_classes.append(name)
+    parents = {base for name in strategy_classes for base in base_names(classes[name])}
+    leaves = [name for name in strategy_classes if name not in parents]
+    if len(leaves) != 1:
+        raise ValueError(
+            f"Artifact '{slug}' must declare exactly one runnable Strategy subclass."
+        )
+    strategy_name = leaves[0]
+    strategy_node = classes[strategy_name]
 
-    for node in tree.body:
-        if not isinstance(node, ast.ClassDef):
-            continue
-        base_names = {_base_name(b) for b in node.bases}
-        if "Strategy" in base_names:
-            strategy_classes.append(node.name)
-        if "StrategyConfig" in base_names or any(
-            name in config_classes for name in base_names
-        ):
-            config_classes.append(node.name)
+    def constructor_config(node):
+        for method in node.body:
+            if (
+                isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and method.name == "__init__"
+            ):
+                for arg in [
+                    *method.args.posonlyargs,
+                    *method.args.args,
+                    *method.args.kwonlyargs,
+                ]:
+                    if arg.arg == "config" and arg.annotation is not None:
+                        annotation = arg.annotation
+                        if isinstance(annotation, ast.Constant) and isinstance(
+                            annotation.value, str
+                        ):
+                            annotation = ast.parse(annotation.value, mode="eval").body
+                        return _base_name(annotation)
+        return None
 
-    if not strategy_classes:
-        raise ValueError(f"No Strategy subclass found in '{slug}'")
-    if not config_classes:
-        config_classes = [f"{strategy_classes[0]}Config"]
-
-    strategy_name = strategy_classes[0]
+    config_name = constructor_config(strategy_node)
     preferred = f"{strategy_name}Config"
-    config_name = preferred if preferred in config_classes else config_classes[0]
+    if config_name is None and preferred in classes:
+        config_name = preferred
+    if config_name is None:
+        for base in strategy_node.bases:
+            if _base_name(base) in classes:
+                config_name = constructor_config(classes[_base_name(base)])
+                if config_name:
+                    break
+    if config_name is None and len(config_classes) == 1:
+        config_name = config_classes[0]
+    if config_name is None:
+        raise ValueError(
+            f"Cannot determine the config class for '{strategy_name}'. Annotate its __init__(config: YourConfig) parameter."
+        )
     return strategy_name, config_name
 
 
