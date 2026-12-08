@@ -1,8 +1,10 @@
 """Trading Node runtime — bootstrap-driven worker."""
+
 from __future__ import annotations
 
 import asyncio
 import importlib
+import json
 import logging
 import os
 import socket
@@ -63,7 +65,9 @@ class WorkerState:
 class _StreamTee:
     """Mirror stdout/stderr lines to the observe log publisher."""
 
-    def __init__(self, original: TextIO, publisher: LogPublisher, *, level: str) -> None:
+    def __init__(
+        self, original: TextIO, publisher: LogPublisher, *, level: str
+    ) -> None:
         self._original = original
         self._publisher = publisher
         self._level = level
@@ -114,37 +118,20 @@ def _install_observe_logging(bootstrap: TradingNodeBootstrap) -> LogPublisher | 
     return publisher
 
 
-def _coerce_strategy_config_value(key: str, value: Any) -> Any:
-    if not isinstance(value, str):
-        return value
-    if key == "instrument_id":
-        from nautilus_trader.model.identifiers import InstrumentId
-
-        return InstrumentId.from_str(value)
-    if key == "bar_type":
-        from nautilus_trader.model.data import BarType
-
-        return BarType.from_str(value)
-    if key == "trade_size":
-        from decimal import Decimal
-
-        return Decimal(value)
-    return value
-
-
 def _build_strategy_config(config_cls: type, raw: dict[str, Any]) -> Any:
-    if not raw:
-        return config_cls()
-    kwargs = {key: _coerce_strategy_config_value(key, value) for key, value in raw.items()}
-    return config_cls(**kwargs)
+    """Let the actual Nautilus config class decode and validate every field type.
+
+    Name-based casts lose custom Decimal/identifier fields and nested values.
+    NautilusConfig.parse uses the config class annotations and its decoding hook.
+    """
+    return config_cls.parse(json.dumps(raw, allow_nan=False))
 
 
 def _load_strategy(bootstrap: TradingNodeBootstrap) -> Strategy:
     spec = bootstrap.strategy
     if not spec.module.startswith("strategies."):
         raise ValueError(
-            f"unsupported strategy module '{spec.module}' "
-            "(must be under strategies.*)",
+            f"unsupported strategy module '{spec.module}' (must be under strategies.*)",
         )
 
     if spec.artifact_dir:
