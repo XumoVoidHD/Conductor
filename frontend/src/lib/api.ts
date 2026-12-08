@@ -570,3 +570,117 @@ export async function api<T>(
 }
 
 export interface StrategyPreset { id: string; strategy_id: string; name: string; config: Record<string, unknown>; created_at: string; }
+
+export interface NodeResultsMetrics {
+  currency: string;
+  total_trades: number;
+  open_trades: number;
+  closed_trades: number;
+  placed_orders: number;
+  open_orders: number;
+  filled_orders: number;
+  canceled_orders: number;
+  rejected_orders: number;
+  buy_orders: number;
+  sell_orders: number;
+  total_fills: number;
+  winning_trades: number;
+  losing_trades: number;
+  breakeven_trades: number;
+  win_rate_pct: number | null;
+  loss_rate_pct: number | null;
+  realized_pnl: number;
+  unrealized_pnl: number;
+  total_pnl: number;
+  gross_profit: number;
+  gross_loss: number;
+  profit_factor: number | null;
+  avg_trade_pnl: number | null;
+  avg_win: number | null;
+  avg_loss: number | null;
+  largest_win: number | null;
+  largest_loss: number | null;
+  payoff_ratio: number | null;
+  max_win_streak: number;
+  max_loss_streak: number;
+  total_commissions: number;
+  avg_duration_seconds: number | null;
+}
+
+export interface NodeResultPosition {
+  id: string | null;
+  instrument_id: string | null;
+  side: string;
+  entry: string | null;
+  status: string;
+  outcome: string | null;
+  quantity: string | null;
+  avg_px_open: number | null;
+  avg_px_close: number | null;
+  realized_pnl: string | null;
+  realized_pnl_num: number | null;
+  unrealized_pnl: string | null;
+  unrealized_pnl_num: number | null;
+  realized_return: number | null;
+  commissions: number;
+  duration_seconds: number | null;
+  opened_at: string | null;
+  closed_at: string | null;
+}
+
+export interface NodeResultOrder {
+  client_order_id: string | null;
+  venue_order_id: string | null;
+  position_id: string | null;
+  instrument_id: string | null;
+  side: string | null;
+  order_type: string | null;
+  status: string | null;
+  bucket: string;
+  quantity: string | null;
+  filled_qty: string | null;
+  leaves_qty: string | null;
+  price: string | null;
+  avg_px: number | null;
+  commissions: number;
+  timestamp: string | null;
+}
+
+export interface NodeResultFill {
+  client_order_id: string | null;
+  instrument_id: string | null;
+  side: string | null;
+  filled_qty: string | null;
+  avg_px: number | null;
+  status: string | null;
+  timestamp: string | null;
+}
+
+export interface NodeResultBalance {
+  account_id: string | null;
+  account_type: string | null;
+  currency: string | null;
+  total: string | null;
+  free: string | null;
+  locked: string | null;
+  total_num: number | null;
+}
+
+export interface NodeResultsResponse {
+  node_id: string;
+  strategy_slug: string;
+  strategy_name: string;
+  broker_adapter: string;
+  trading_mode: string;
+  status: string;
+  reachable: boolean;
+  snapshot_source: "live" | "cached" | "offline";
+  captured_at: string;
+  offline_reason: string | null;
+  metrics: NodeResultsMetrics;
+  open_positions: NodeResultPosition[];
+  closed_positions: NodeResultPosition[];
+  placed_orders: NodeResultOrder[];
+  fills: NodeResultFill[];
+  balances: NodeResultBalance[];
+}

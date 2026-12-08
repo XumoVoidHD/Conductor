@@ -7,6 +7,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { DeploymentConfig } from "@/components/DeploymentConfig";
+import { WorkerActionsMenu } from "@/components/WorkerActionsMenu";
 import { fetchAllStrategies, fetchAllBrokers } from "@/lib/settings-data";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -21,14 +22,12 @@ import {
   Pause,
   Play,
   RefreshCw,
-  RotateCw,
-  Square,
-  Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { SectionAnchor } from "@/components/layout/metrics";
 import { LogDialog } from "@/components/LogDialog";
+import { NodeResultsDialog } from "@/components/NodeResultsDialog";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -307,6 +306,7 @@ export function DashboardPage() {
   useEffect(() => setActiveDeployment(null), [activeSection]);
   const [tradesOffset, setTradesOffset] = useState(0);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
+  const [resultsNodeId, setResultsNodeId] = useState<string | null>(null);
   const [selectedProfileByStrategy, setSelectedProfileByStrategy] = useState<
     Record<string, string>
   >({});
@@ -1007,57 +1007,25 @@ export function DashboardPage() {
                                 <Button
                                   size="sm"
                                   variant="outline"
+                                  onClick={() => setResultsNodeId(n.node_id)}
+                                >
+                                  <BarChart3 className="h-3 w-3" />
+                                  Results
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
                                   onClick={() => setLogNodeId(n.node_id)}
                                 >
                                   <FileText className="h-3 w-3" />
                                   Logs
                                 </Button>
-                                <details className="rounded-lg border border-white/10 px-3 py-1 text-sm">
-                                  <summary className="cursor-pointer">
-                                    More
-                                  </summary>
-                                  <div className="mt-2 flex flex-wrap gap-1">
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() =>
-                                        void handleNodeAction("stop", n.node_id)
-                                      }
-                                      disabled={nodeAction.isPending}
-                                    >
-                                      <Square className="h-3 w-3" />
-                                      Stop
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      onClick={() =>
-                                        void handleNodeAction(
-                                          "restart",
-                                          n.node_id,
-                                        )
-                                      }
-                                      disabled={nodeAction.isPending}
-                                    >
-                                      <RotateCw className="h-3 w-3" />
-                                      Restart
-                                    </Button>
-                                    <Button
-                                      size="sm"
-                                      variant="destructive"
-                                      onClick={() =>
-                                        void handleNodeAction(
-                                          "delete",
-                                          n.node_id,
-                                        )
-                                      }
-                                      disabled={nodeAction.isPending}
-                                    >
-                                      <Trash2 className="h-3 w-3" />
-                                      Delete
-                                    </Button>
-                                  </div>
-                                </details>
+                                <WorkerActionsMenu
+                                  disabled={nodeAction.isPending}
+                                  onAction={(action) =>
+                                    void handleNodeAction(action, n.node_id)
+                                  }
+                                />
                               </div>
                             </TableCell>
                           </TableRow>
@@ -1694,6 +1662,11 @@ export function DashboardPage() {
         nodeId={logNodeId}
         open={!!logNodeId}
         onOpenChange={(o) => !o && setLogNodeId(null)}
+      />
+      <NodeResultsDialog
+        nodeId={resultsNodeId}
+        open={!!resultsNodeId}
+        onOpenChange={(o) => !o && setResultsNodeId(null)}
       />
     </AppShell>
   );
