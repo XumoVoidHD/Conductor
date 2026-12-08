@@ -725,8 +725,9 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                           : selectedProfile?.adapter === "bybit"
                             ? "BYBIT"
                             : null;
+                      const schemaProblem = configError(s, deploymentConfig);
                       const configProblem =
-                        configError(s, deploymentConfig) ||
+                        schemaProblem ||
                         (venue &&
                         instruments.some(
                           (instrument) => !instrument.endsWith(`.${venue}`),
@@ -861,7 +862,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                     ) : null}
                                   </div>
 
-                                  {configProblem && (
+                                  {configProblem && !schemaProblem && (
                                     <p
                                       role="alert"
                                       className="mt-3 text-xs text-amber-300"
