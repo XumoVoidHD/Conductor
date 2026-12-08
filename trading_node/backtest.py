@@ -188,6 +188,7 @@ class EquityRecorder(Actor):
         self._instrument_id = instrument_id
         self._currency = currency
         self.points: dict[int, tuple[float, float, float]] = {}
+        self.bar_timestamps: list[int] = []
 
     def on_start(self) -> None:
         self.subscribe_bars(self._bar_type)
@@ -202,6 +203,7 @@ class EquityRecorder(Actor):
         self.points[ts_ns] = (bal, upnl, bal + upnl)
 
     def on_bar(self, bar: Bar) -> None:
+        self.bar_timestamps.append(bar.ts_event)
         self.snapshot(bar.ts_event)
 
     def _on_account_state(self, event: Any) -> None:
@@ -376,27 +378,59 @@ def run_backtest_with_report(
     step, unit = int(match[1]), match[2]
     aggregation, seconds = {"m": ("MINUTE", 60), "h": ("HOUR", 3600), "d": ("DAY", 86400)}[unit]
     interval = step * seconds * 1_000_000_000
-    bar_type = BarType.from_str(f"{instrument.id}-{step}-{aggregation}-LAST-EXTERNAL")
-    available = catalog.bars(bar_types=[str(bar_type)])
-    if not available:
-        raise ValueError(f"No historical {timeframe} bars for {instrument.id} in data/catalog.")
+    direct_bar_type = BarType.from_str(f"{instrument.id}-{step}-{aggregation}-LAST-EXTERNAL")
     start, end = _timestamp_ns(payload["start_date"]), _timestamp_ns(payload["end_date"])
     # Catalog bars are timestamped at close. Replay only complete candles whose
     # open is at/after the requested start and whose close is at/before its end.
     first_close = ((start + interval - 1) // interval + 1) * interval
     last_close = end // interval * interval
     expected_count = max(0, (last_close - first_close) // interval + 1)
-    bars = [b for b in available if first_close <= b.ts_event <= last_close]
     if expected_count == 0:
         raise ValueError("The selected date range contains no complete candles.")
-    if len(bars) != expected_count or any(b.ts_event != first_close + idx * interval for idx, b in enumerate(bars)):
-        def iso(ts: int) -> str:
-            return datetime.fromtimestamp(ts / 1_000_000_000, timezone.utc).isoformat()
-        raise ValueError(
-            f"Historical data does not cover the selected range without gaps. "
-            f"Available {timeframe} coverage: {iso(available[0].ts_event - interval)} to {iso(available[-1].ts_event)}. "
-            "Choose a covered range or import the missing candles."
+
+    def iso(ts: int) -> str:
+        return datetime.fromtimestamp(ts / 1_000_000_000, timezone.utc).isoformat()
+
+    available = catalog.bars(bar_types=[str(direct_bar_type)])
+    if available:
+        bar_type = direct_bar_type
+        bars = [b for b in available if first_close <= b.ts_event <= last_close]
+        if len(bars) != expected_count or any(b.ts_event != first_close + idx * interval for idx, b in enumerate(bars)):
+            raise ValueError(
+                f"Historical data does not cover the selected range without gaps. "
+                f"Available {timeframe} coverage: {iso(available[0].ts_event - interval)} to {iso(available[-1].ts_event)}. "
+                "Choose a covered range or import the missing candles."
+            )
+    elif interval > 60_000_000_000:
+        minute_ns = 60_000_000_000
+        source_bar_type = BarType.from_str(f"{instrument.id}-1-MINUTE-LAST-EXTERNAL")
+        first_source_close = first_close - interval + minute_ns
+        available_1m = catalog.bars(
+            bar_types=[str(source_bar_type)],
+            start=first_source_close,
+            end=last_close,
         )
+        if not available_1m:
+            all_1m = catalog.bars(bar_types=[str(source_bar_type)])
+            if not all_1m:
+                raise ValueError(f"No historical {timeframe} bars for {instrument.id} in data/catalog.")
+            raise ValueError(
+                f"Historical data does not cover the selected range without gaps. "
+                f"Available 1m coverage: {iso(all_1m[0].ts_event - minute_ns)} to {iso(all_1m[-1].ts_event)}. "
+                "Choose a covered range or import the missing candles."
+            )
+        bars = [b for b in available_1m if first_source_close <= b.ts_event <= last_close]
+        expected_1m = (last_close - first_source_close) // minute_ns + 1
+        if len(bars) != expected_1m or any(b.ts_event != first_source_close + idx * minute_ns for idx, b in enumerate(bars)):
+            all_1m = catalog.bars(bar_types=[str(source_bar_type)])
+            raise ValueError(
+                f"Historical data does not cover the selected range without gaps. "
+                f"Available 1m coverage: {iso(all_1m[0].ts_event - minute_ns)} to {iso(all_1m[-1].ts_event)}. "
+                "Choose a covered range or import the missing candles."
+            )
+        bar_type = BarType.from_str(f"{instrument.id}-{step}-{aggregation}-LAST-INTERNAL@1-MINUTE-EXTERNAL")
+    else:
+        raise ValueError(f"No historical {timeframe} bars for {instrument.id} in data/catalog.")
     spec = payload["strategy"]
     if not spec["module"].startswith("strategies."):
         raise ValueError("Backtests require a strategy module under strategies.*.")
@@ -431,16 +465,17 @@ def run_backtest_with_report(
         engine.run()
 
         # Refresh final bar tick so any fill triggered on the closing bar is included.
-        recorder.snapshot(bars[-1].ts_event)
+        recorder.snapshot(last_close)
         result = engine.get_result()
         ending_balance = engine.portfolio.account(instrument.id.venue).balance_total(currency).as_double()
 
         # Build bar-by-bar equity ticks starting with initial balance at the first bar open.
-        equity_ts_ns: list[int] = [bars[0].ts_event - interval]
+        target_closes = recorder.bar_timestamps if recorder.bar_timestamps else list(range(first_close, last_close + 1, interval))
+        equity_ts_ns: list[int] = [first_close - interval]
         equity_values: list[float] = [initial_balance_f]
         equity_curve_full: list[dict[str, Any]] = [
             {
-                "timestamp": _iso_timestamp(bars[0].ts_event - interval),
+                "timestamp": _iso_timestamp(first_close - interval),
                 "balance": initial_balance_f,
                 "unrealized_pnl": 0.0,
                 "equity": initial_balance_f,
@@ -450,18 +485,18 @@ def run_backtest_with_report(
         ]
         prev_bal, prev_upnl, prev_eq = initial_balance_f, 0.0, initial_balance_f
         peak_equity = initial_balance_f
-        for bar in bars:
-            bal, upnl, eq = recorder.points.get(bar.ts_event, (prev_bal, prev_upnl, prev_eq))
+        for ts_ns in target_closes:
+            bal, upnl, eq = recorder.points.get(ts_ns, (prev_bal, prev_upnl, prev_eq))
             prev_bal, prev_upnl, prev_eq = bal, upnl, eq
             if eq > peak_equity:
                 peak_equity = eq
             ret_pct = ((eq - initial_balance_f) / initial_balance_f * 100.0) if initial_balance_f else 0.0
             dd_pct = ((eq - peak_equity) / peak_equity * 100.0) if peak_equity > 0 else 0.0
-            equity_ts_ns.append(bar.ts_event)
+            equity_ts_ns.append(ts_ns)
             equity_values.append(eq)
             equity_curve_full.append(
                 {
-                    "timestamp": _iso_timestamp(bar.ts_event),
+                    "timestamp": _iso_timestamp(ts_ns),
                     "balance": bal,
                     "unrealized_pnl": upnl,
                     "equity": eq,

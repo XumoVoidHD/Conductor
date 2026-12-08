@@ -170,6 +170,48 @@ class BacktestTests(unittest.TestCase):
         self.assertIn("quantstats_html", written["report"])
         self.assertEqual(len(written["report"]["equity_curve"]), 4)
 
+    def test_aggregates_1m_catalog_bars_to_5m_on_the_fly(self):
+        catalog = ParquetDataCatalog(self.catalog_path)
+        catalog.write_data([self.instrument])
+        bt_1m = BarType.from_str("BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL")
+        start = _timestamp_ns("2026-12-01T00:00:00Z")
+        bars_1m = []
+        # 150 minutes = 30 five-minute bars; rising then falling price triggers EmaCross.
+        for idx in range(1, 151):
+            ts = start + idx * 60_000_000_000
+            px = 100.0 + (idx * 0.5 if idx <= 80 else (160 - idx) * 0.5)
+            bars_1m.append(
+                Bar(
+                    bt_1m,
+                    Price.from_str(f"{px:.2f}"),
+                    Price.from_str(f"{px + 0.5:.2f}"),
+                    Price.from_str(f"{px - 0.5:.2f}"),
+                    Price.from_str(f"{px:.2f}"),
+                    Quantity.from_str("1.000"),
+                    ts,
+                    ts,
+                )
+            )
+        catalog.write_data(bars_1m)
+        payload = {
+            "symbol": "BTCUSDT",
+            "timeframe": "5m",
+            "start_date": "2026-12-01T00:00:00Z",
+            "end_date": "2026-12-01T02:30:00Z",
+            "initial_balance": 10000,
+            "config": {"trade_size": "0.100", "fast_ema_period": 3, "slow_ema_period": 6},
+            "strategy": {"module": "strategies.ema_cross", "class_name": "EmaCross", "config_class": "EmaCrossConfig"},
+        }
+        summary, report = run_backtest_with_report(payload, self.catalog_path)
+        self.assertEqual(
+            summary["bar_type"],
+            "BTCUSDT-LINEAR.BYBIT-5-MINUTE-LAST-INTERNAL@1-MINUTE-EXTERNAL",
+        )
+        self.assertEqual(summary["bars_processed"], 150)
+        self.assertEqual(len(report["equity_curve"]), 31)  # 1 initial + 30 five-minute bars
+        self.assertGreaterEqual(summary["total_orders"], 2)
+        self.assertGreaterEqual(len(report["trades"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
