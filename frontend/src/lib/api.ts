@@ -261,6 +261,64 @@ export interface BacktestJob {
   error_message: string | null;
   created_at: string;
   completed_at: string | null;
+  has_report?: boolean;
+}
+
+export interface BacktestEquityPoint {
+  timestamp: string | null;
+  balance: number;
+  unrealized_pnl: number;
+  equity: number;
+  return_pct: number;
+  drawdown_pct: number;
+}
+
+export interface BacktestTrade {
+  position_id: string | null;
+  instrument_id: string | null;
+  side: string;
+  status: string;
+  entry: string | null;
+  quantity: number | null;
+  avg_px_open: number | null;
+  avg_px_close: number | null;
+  opened_at: string | null;
+  closed_at: string | null;
+  duration_seconds: number | null;
+  commissions: number;
+  realized_pnl: number | null;
+  realized_return: number | null;
+  opening_order_id: string | null;
+  closing_order_id: string | null;
+}
+
+export interface BacktestFill {
+  client_order_id: string | null;
+  venue_order_id: string | null;
+  position_id: string | null;
+  instrument_id: string | null;
+  side: string | null;
+  order_type: string | null;
+  quantity: number | null;
+  filled_qty: number | null;
+  avg_px: number | null;
+  slippage: number | null;
+  commissions: number;
+  liquidity_side: string | null;
+  status: string | null;
+  timestamp: string | null;
+}
+
+export interface BacktestReportResponse {
+  job: BacktestJob;
+  has_report: boolean;
+  quantstats_html: string | null;
+  metrics: Record<string, unknown>;
+  equity_curve: BacktestEquityPoint[];
+  trades: BacktestTrade[];
+  fills: BacktestFill[];
+  report_error: string | null;
+  created_at: string | null;
 }
 
 export interface BacktestCreateRequest {

@@ -35,6 +35,8 @@ export function AppShell({
   onLogout,
 }: AppShellProps) {
   const isSettings = window.location.hash.startsWith("#/settings/");
+  const isBacktestDetail = window.location.hash.startsWith("#/backtests/");
+  const isSubpage = isSettings || isBacktestDetail;
   const requestedSection = window.location.hash.replace(
     /^#\/?(?:\?section=)?/,
     "",
@@ -44,7 +46,7 @@ export function AppShell({
   )
     ? requestedSection
     : "strategies";
-  const showMode = !isSettings && activeSection === "strategies";
+  const showMode = !isSubpage && activeSection === "strategies";
   return (
     <div className="relative min-h-screen">
       <AmbientBackground />
@@ -129,7 +131,7 @@ export function AppShell({
             {showMode && <TradingModeSwitcher />}
           </div>
 
-          {!isSettings && (
+          {!isSubpage && (
             <nav
               className="grid grid-cols-4 items-center gap-1 border-t border-white/[0.06] py-1.5 sm:flex sm:gap-2"
               aria-label="Sections"

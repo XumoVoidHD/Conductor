@@ -11,8 +11,10 @@ import { fetchAllStrategies, fetchAllBrokers } from "@/lib/settings-data";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  BarChart3,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   FileText,
   FlaskConical,
   Loader2,
@@ -28,7 +30,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { SectionAnchor } from "@/components/layout/metrics";
 import { LogDialog } from "@/components/LogDialog";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -1085,7 +1087,7 @@ export function DashboardPage() {
                   </div>
                   <CardDescription>
                     Queue historical strategy runs. Execution and performance
-                    results require a backtest worker.
+                    results use the historical data saved in your catalog.
                   </CardDescription>
                 </div>
               </CardHeader>
@@ -1221,21 +1223,66 @@ export function DashboardPage() {
                       <TableHead>Market</TableHead>
                       <TableHead>Date range</TableHead>
                       <TableHead>Status</TableHead>
-                      <TableHead>Results</TableHead>
+                      <TableHead>Summary</TableHead>
+                      <TableHead className="text-right">Results</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {backtestsQuery.isLoading ? (
-                      <LoadingRows cols={5} />
+                      <LoadingRows cols={6} />
                     ) : backtestJobs.length === 0 ? (
-                      <TableEmpty colSpan={5}>
+                      <TableEmpty colSpan={6}>
                         No backtests yet. Configure your first run above.
                       </TableEmpty>
                     ) : (
                       backtestJobs.map((job) => {
-                        const summaryEntries = job.result_summary
-                          ? Object.entries(job.result_summary)
-                          : [];
+                        const summary = job.result_summary ?? {};
+                        const summaryEntries = Object.entries(summary);
+                        const currency = String(summary.currency ?? "USDT");
+                        const balanceChange =
+                          typeof summary.balance_change === "number" &&
+                          Number.isFinite(summary.balance_change)
+                            ? summary.balance_change
+                            : null;
+                        const returnPct =
+                          typeof summary.return_pct === "number" &&
+                          Number.isFinite(summary.return_pct)
+                            ? summary.return_pct
+                            : null;
+                        const endingVal =
+                          typeof summary.ending_equity === "number" &&
+                          Number.isFinite(summary.ending_equity)
+                            ? summary.ending_equity
+                            : typeof summary.ending_balance === "number" &&
+                                Number.isFinite(summary.ending_balance)
+                              ? summary.ending_balance
+                              : null;
+                        const tradesCount =
+                          typeof summary.total_trades === "number"
+                            ? summary.total_trades
+                            : typeof summary.total_positions === "number"
+                              ? summary.total_positions
+                              : null;
+                        const sharpe =
+                          typeof summary.sharpe === "number" &&
+                          Number.isFinite(summary.sharpe)
+                            ? summary.sharpe
+                            : null;
+                        const maxDd =
+                          typeof summary.max_drawdown === "number" &&
+                          Number.isFinite(summary.max_drawdown)
+                            ? summary.max_drawdown
+                            : null;
+                        const barsProcessed =
+                          typeof summary.bars_processed === "number"
+                            ? summary.bars_processed
+                            : null;
+                        const hasStandardSummary =
+                          balanceChange != null ||
+                          endingVal != null ||
+                          tradesCount != null ||
+                          barsProcessed != null;
+
                         return (
                           <TableRow key={job.id}>
                             <TableCell>
@@ -1268,11 +1315,95 @@ export function DashboardPage() {
                             <TableCell>
                               {job.error_message ? (
                                 <p
-                                  className="max-w-md truncate text-xs text-destructive"
+                                  className="max-w-md whitespace-normal text-xs text-destructive"
                                   title={job.error_message}
                                 >
                                   {job.error_message}
                                 </p>
+                              ) : hasStandardSummary ? (
+                                <div className="flex flex-wrap gap-1.5">
+                                  {(balanceChange != null || returnPct != null) && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                                      <span className="text-muted-foreground">
+                                        PnL:
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "font-medium",
+                                          (balanceChange ?? returnPct ?? 0) > 0
+                                            ? "text-success"
+                                            : (balanceChange ?? returnPct ?? 0) < 0
+                                              ? "text-destructive"
+                                              : "text-foreground",
+                                        )}
+                                      >
+                                        {balanceChange != null
+                                          ? `${balanceChange > 0 ? "+" : ""}${balanceChange.toFixed(2)} ${currency}`
+                                          : ""}
+                                        {returnPct != null
+                                          ? ` (${returnPct > 0 ? "+" : ""}${returnPct.toFixed(2)}%)`
+                                          : ""}
+                                      </span>
+                                    </span>
+                                  )}
+                                  {endingVal != null && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                                      <span className="text-muted-foreground">
+                                        Ending:
+                                      </span>
+                                      <span className="font-medium text-foreground">
+                                        {endingVal.toFixed(2)} {currency}
+                                      </span>
+                                    </span>
+                                  )}
+                                  {tradesCount != null && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                                      <span className="text-muted-foreground">
+                                        Trades:
+                                      </span>
+                                      <span className="font-medium text-foreground">
+                                        {tradesCount}
+                                      </span>
+                                    </span>
+                                  )}
+                                  {sharpe != null && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                                      <span className="text-muted-foreground">
+                                        Sharpe:
+                                      </span>
+                                      <span className="font-medium text-foreground">
+                                        {sharpe.toFixed(2)}
+                                      </span>
+                                    </span>
+                                  )}
+                                  {maxDd != null && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                                      <span className="text-muted-foreground">
+                                        Max DD:
+                                      </span>
+                                      <span
+                                        className={cn(
+                                          "font-medium",
+                                          maxDd < 0
+                                            ? "text-destructive"
+                                            : "text-foreground",
+                                        )}
+                                      >
+                                        {(maxDd * 100).toFixed(2)}%
+                                      </span>
+                                    </span>
+                                  )}
+                                  {barsProcessed != null && (
+                                    <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                                      <span className="text-muted-foreground">
+                                        Bars:
+                                      </span>
+                                      <span className="font-medium text-foreground">
+                                        {barsProcessed}
+                                      </span>
+                                    </span>
+                                  )}
+                                </div>
                               ) : summaryEntries.length > 0 ? (
                                 <div className="flex flex-wrap gap-1.5">
                                   {summaryEntries.map(([key, val]) => (
@@ -1291,11 +1422,40 @@ export function DashboardPage() {
                                 </div>
                               ) : job.status.toLowerCase() === "queued" ? (
                                 <span className="text-xs text-muted-foreground">
-                                  Queued — backtest execution is not yet
-                                  available
+                                  Queued — waiting for the backtest worker
                                 </span>
                               ) : (
                                 <span className="text-muted-foreground">—</span>
+                              )}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {job.status.toLowerCase() === "completed" ? (
+                                <a
+                                  href={`#/backtests/${job.id}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className={cn(
+                                    buttonVariants({
+                                      variant: "secondary",
+                                      size: "sm",
+                                    }),
+                                    "border-accent/25 hover:border-accent/50 hover:bg-accent/10",
+                                  )}
+                                >
+                                  <BarChart3
+                                    className="h-3.5 w-3.5 text-accent"
+                                    aria-hidden="true"
+                                  />
+                                  Results
+                                  <ExternalLink
+                                    className="h-3 w-3 opacity-70"
+                                    aria-hidden="true"
+                                  />
+                                </a>
+                              ) : (
+                                <span className="text-xs text-muted-foreground">
+                                  —
+                                </span>
                               )}
                             </TableCell>
                           </TableRow>

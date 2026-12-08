@@ -5,6 +5,7 @@ import { AmbientBackground } from "@/components/layout/ambient-background";
 import { useAuth } from "@/lib/auth-context";
 import { TradingModeProvider } from "@/lib/trading-mode-context";
 import { AuthPage } from "@/pages/AuthPage";
+import { BacktestResultsPage } from "@/pages/BacktestResultsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 
 export function AppShell() {
@@ -39,6 +40,13 @@ export function AppShell() {
     <TradingModeProvider>
       {hash.startsWith("#/settings/") ? (
         <SettingsPage key={user.id + hash} section={hash.split("/")[2]} />
+      ) : hash.startsWith("#/backtests/") ? (
+        <BacktestResultsPage
+          key={user.id + hash}
+          jobId={decodeURIComponent(
+            hash.slice("#/backtests/".length).split(/[?#]/)[0],
+          )}
+        />
       ) : (
         <DashboardPage key={user.id} />
       )}
