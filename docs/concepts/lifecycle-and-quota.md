@@ -1,6 +1,6 @@
 # Node lifecycle & quota
 
-How deploy / run / stop / restart / delete relate — and why quota works the way it does.
+How deploy / run / halt / stop / restart / reset / delete relate — and why quota works the way it does.
 
 ---
 
@@ -8,15 +8,18 @@ How deploy / run / stop / restart / delete relate — and why quota works the wa
 
 | Action | API | What happens | Quota slot |
 |--------|-----|--------------|------------|
-| **Deploy** | `POST /dashboard/deploy` | Bootstrap + spawn node; strategy starts **STOPPED** | Consumes a slot (blocked if at limit) |
-| **Run** | `POST /dashboard/nodes/run` | Start container if needed, then TCP `run` | Unchanged |
-| **Halt** | `POST /dashboard/nodes/halt` | Strategy stop only; worker stays up | Unchanged |
-| **Status** | `POST /dashboard/nodes/status` | Probe Ready / Running / … | Unchanged |
-| **Stop** | `POST /dashboard/nodes/stop` | Stop process/container; keep registry/DB row | **Kept** |
-| **Restart** | `POST /dashboard/nodes/restart` | Restart worker; strategy Ready (stopped) | **Kept** |
-| **Delete** | `POST /dashboard/nodes/delete` | Destroy worker + soft-delete DB + drop registry | **Freed** |
+| **Deploy** | `POST /api/v1/nodes` | Bootstrap + spawn node; strategy starts **STOPPED** (`Initializing` → `Ready`) | Consumes a slot (blocked if at limit) |
+| **Run** | `POST /api/v1/nodes/{id}/run` | Start container if stopped, then TCP `run` | Unchanged |
+| **Halt** | `POST /api/v1/nodes/{id}/halt` | Strategy stop only (TCP `halt`); worker stays up | Unchanged |
+| **Reset** | `POST /api/v1/nodes/{id}/reset` | Reset halted strategy on running worker (TCP `reset`) | Unchanged |
+| **Status** | `GET /api/v1/nodes/{id}` | Probe live state (`Stopped` / `Initializing` / `Ready` / `Running`) | Unchanged |
+| **Stop** | `POST /api/v1/nodes/{id}/stop` | Capture `last_snapshot` (best-effort), then stop process/container; keep registry/DB row | **Kept** |
+| **Restart** | `POST /api/v1/nodes/{id}/restart` | Capture `last_snapshot` (best-effort), then restart worker; strategy comes back `Ready` (stopped) | **Kept** |
+| **Delete** | `DELETE /api/v1/nodes/{id}` | Destroy worker + soft-delete DB row + drop registry & free port | **Freed** |
 
-Frontend today exposes Deploy / Run / Stop / Restart / Delete. Halt exists on the API.
+In the **Workers** table (`DashboardPage.tsx`), **Run** (when not Running) or **Halt** (when Running), **Results** (`NodeResultsDialog`), and **Logs** (`LogDialog`) appear directly as row buttons, while **Stop**, **Restart**, and **Delete** are grouped in the **More** dropdown (`WorkerActionsMenu`). `reset` is exposed via the API and CLI (`send_conductor_command.py`).
+
+Because `stop` and `restart` perform a best-effort TCP `snapshot` and persist `trading_nodes.last_snapshot` before shutting down the container, `GET /api/v1/nodes/{id}/results` continues to serve your positions, orders, fills, balances, and PnL metrics (`snapshot_source: "cached"`) while the worker is stopped.
 
 ---
 
@@ -51,7 +54,7 @@ Heartbeats (auto-detect without a command) are Phase 2 — see [Status & roadmap
 Deploy → Initializing → Ready
 Run    → Running
 Halt   → Ready (worker still up)
-Stop   → Stopped (slot kept)
+Stop   → Stopped (slot kept; last_snapshot cached)
 Delete → gone (slot freed)
 ```
 

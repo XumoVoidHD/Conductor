@@ -37,36 +37,12 @@ operation and its audit hook, preventing duplicate successes. Login failures
 for known accounts use that account UUID; unknown accounts use null. Payloads,
 passwords and exception messages are never stored in audit records.
 
-Migration 007 follows 006. PostgreSQL rejects UPDATE, DELETE and TRUNCATE using a
-statement trigger. Actor/resource identifiers have no foreign keys, preserving
-history after resource or account deletion. This is application/database guardrail
-immutability, not cryptographic or external tamper evidence: a table owner or
-privileged operator can disable the trigger, alter/drop the table, or downgrade
-the migration. Use restricted runtime database roles and external archival for
-stronger retention. Existing repositories commit mutations separately from audit
-inserts: process/DB failure between commits can leave a mutation without an event;
-an audit write failure surfaces as an error and is not silently discarded.
+Migration `007_audit_events` follows `006_broker_profiles_and_modes` (and sits alongside later migrations `008_strategy_presets` through `011_trading_node_last_snapshot` at `head`). PostgreSQL rejects `UPDATE`, `DELETE`, and `TRUNCATE` on `audit_events` using a statement trigger (`audit_events_append_only`). Actor/resource identifiers have no foreign keys, preserving history after resource or account deletion. This is application/database guardrail immutability, not cryptographic or external tamper evidence: a table owner or privileged operator can disable the trigger, alter/drop the table, or downgrade the migration. Use restricted runtime database roles and external archival for stronger retention. Existing repositories commit mutations separately from audit inserts: process/DB failure between commits can leave a mutation without an event; an audit write failure surfaces as an error and is not silently discarded.
 
-Verification uses `backend/tests/test_phase10.py` with disposable PostgreSQL and
-Redis. `PHASE10_TEST_DATABASE=1` explicitly opts into migrations/downgrades in the
-configured disposable database. Never use this flag against production.
+Verification uses `backend/tests/test_phase10.py` with disposable PostgreSQL and Redis. `PHASE10_TEST_DATABASE=1` explicitly opts into `alembic upgrade head` and a `006_broker_profiles_and_modes` → `head` migration round-trip in the configured disposable database. Never use this flag against production.
 
+## Scope & design notes
 
-## Verification recorded for this change
-
-The focused Phase 10 suite plus existing Phase 9 regressions passed together:
-19 tests with both PostgreSQL opt-in flags enabled. PostgreSQL 16 and Redis 7
-ran in disposable containers on a separate Docker network. Migration upgrade to
-007, downgrade to 006 and re-upgrade passed. The HTTP → Redis → conductor test
-uses real queue/reply operations and the real API/service code with a stub node
-handler, and verifies deploy replay and run/halt/stop/delete audit history.
-Real-handler failure logging and command-loop reconciliation recovery have
-separate focused regressions. No production nodes or broker orders were used.
-
-An independent read-only Codex 6.1 Sol high review identified cancellation audit
-omission, missing handler exception diagnostics, reconciliation retry state, and
-partial cookie redaction. All were addressed with regressions. Tracking:
-GitHub issues #11 (secret-safe logging), #12 (cancellation audit), #13 (handler
-diagnostics), and #14 (reconciliation recovery). Issue #15 covers ambiguous enqueue delivery.
-The existing IBKR safety test also passed in its trading test image; actual app
-401/404/500 request-header smoke checks passed with JSON logging.
+- Real-queue HTTP → Redis → conductor tests in `backend/tests/test_phase10.py` use a stub node handler to verify `X-Request-ID` propagation, deploy idempotency replay, and `node.run`/`node.halt`/`node.stop`/`node.delete` audit history without spawning live containers or broker orders.
+- Dedicated regressions cover ambiguous enqueue (`dispatched`) recording, cancellation audit preservation, real-handler failure stack-frame logging, command-loop reconciliation recovery, `Cookie` / `Set-Cookie` / `uvicorn.access` redaction, and `audit_events` trigger enforcement.
+- See [Tests & CI](phase-11-testing.md) for the full test runner commands and CI setup.

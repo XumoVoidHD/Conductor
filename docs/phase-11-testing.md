@@ -1,33 +1,40 @@
-# Phase 11 tests and CI
+# Tests, contracts, and CI
 
-The Phase 9 and 10 regression suites are retained. Phase 11 adds HTTP tests through
-the complete API with real JWT authentication and isolated PostgreSQL schemas;
-only external node/broker and cloud SDK boundaries are mocked. Coverage includes
-register/duplicate username and email/login/me/ws tickets, single-use ticket
-consumption, tenant denial before command dispatch, strategy grants, pagination,
-stopped-node quota, delete/node-gone quota recovery, discovery/registration from
-local/S3/GCS artifacts, and idempotency replay/conflict/user scoping. The latter
-uses real Redis. Existing Phase 10 covers successful deploy/action persistence
-and audit history through real Redis queues with a stub conductor handler.
+Conductor’s automated test suite validates the FastAPI HTTP surface, database models and migrations (`001`–`011`), Conductor orchestration, Nautilus trading/backtest execution, frontend builds, and OpenAPI/Bruno contract coverage using isolated fixtures — without connecting to live brokers or submitting real orders.
 
-Orchestrator tests cover concurrent port allocation, stopped reservations,
-release/exhaustion, stopped-container reconciliation and command validation and
-ownership. Trading tests import the real Nautilus runtime, use a fake node and
-loop, and test bootstrap file/environment loading, command state guards,
-scheduling, JSON framing and an ephemeral loopback TCP server. They never build
-a live trading node, connect to a broker, submit orders, or access the Docker
-socket. Snapshot/summary serialization uses stub payload builders; these are
-protocol tests, not a full Nautilus portfolio simulation.
+---
+
+## Test suites
+
+### Backend & orchestrator (`backend/tests/`, `tests/`)
+
+- `backend/tests/test_api_contracts.py` — full ASGI HTTP tests through real routers and JWT auth: registration/duplicate username & email, login, `/me`, login → refresh rotation → logout → revoked-token replay, single-use `ws-ticket` consumption, tenant denial before command dispatch, strategy grants, pagination, stopped-node quota, delete/`node_gone` quota recovery, and Redis-backed `Idempotency-Key` replay/conflict/user-scoping.
+- `backend/tests/test_strategy_artifacts.py` — strategy discovery and registration from `local://`, `s3://`, and `gs://` artifacts (mocked cloud SDKs) plus path-traversal rejection.
+- `backend/tests/test_settings.py` — private `strategy_presets` CRUD, tenant isolation, launch snapshot independence, structured config type validation, and `broker_profiles` replacement/encryption/safety guards.
+- `backend/tests/test_ping_bars.py` — discovery, validation, preset creation, and deploy dispatch for the log-only `PingBars` strategy (ensuring no order-sizing parameters leak).
+- `backend/tests/test_backtest_worker.py` — `backtest_worker` job claiming/completion/re-queue report replacement, isolated container output-volume execution, missing data/timeout/missing image handling, and `GET /api/v1/backtests/{job_id}/report` ownership.
+- `backend/tests/test_node_results.py` — `compute_node_results` metrics (commissions, mark-price `unrealized_pnl`, timestamps, win/loss streaks, profit factor) and `GET /api/v1/nodes/{node_id}/results` live/cached/offline behavior including `last_snapshot` persistence on live capture and stop.
+- `backend/tests/test_phase9.py` — Fernet vault masking, fail-closed `BROKER_VAULT_KEY`, IBKR/Binance/Bybit validation and deploy guards, plus opt-in PostgreSQL vault ownership & queued backtest checks (`PHASE9_TEST_DATABASE=1`).
+- `backend/tests/test_phase10.py` — `X-Request-ID` middleware, Redis correlation/context propagation, audited outcomes/cancellations, secret-safe exception/cookie/access-log formatting, `audit_events` append-only trigger, and `alembic` `006` ↔ `head` migration round-trip (`PHASE10_TEST_DATABASE=1`).
+- `tests/test_orchestrator.py` — concurrent port allocation, stopped reservations, release/exhaustion, stopped-container reconciliation recovery, and handler command validation/ownership (Docker socket mocked).
+
+### Trading runtime & backtester (`trading_node/tests/`)
+
+Trading tests import the real `nautilus_trader` runtime using fake nodes/loops or local temporary `ParquetDataCatalog`s without connecting to live brokers or accessing Docker:
+
+- `trading_node/tests/test_protocol.py` — bootstrap file/environment loading, TCP command state guards, scheduling, JSON framing, and ephemeral loopback TCP server tests (with stubbed snapshot/summary builders).
+- `trading_node/tests/test_binance.py` — Binance spot/futures environment, account type, and instrument provider validation.
+- `trading_node/tests/test_interactive_brokers.py` — IBKR paper/live account prefix (`DU`/`DF`) and port (`4001`/`7496` vs `4002`/`7497`) safety guards.
+- `trading_node/tests/test_ping_bars.py` — `PingBars` subscription and full bar logging without order capabilities.
+- `trading_node/tests/test_backtest.py` — native `ParquetDataCatalog` replay, coverage/gap validation, QuantStats HTML report & equity curve generation, `EmaCross` trade/fill extraction, `BACKTEST_OUTPUT_PATH` file output, and on-the-fly `1m` → `5m` bar aggregation.
+
+---
 
 ## Local execution
 
-Use Python 3.13 for backend/conductor and Python 3.12 for trading, matching their
-Dockerfiles. Install backend and conductor requirements plus
-`backend/requirements-dev.txt` in one isolated environment. Install
-`requirements-trading.txt` and pytest in a separate trading environment.
+Use **Python 3.13** for backend/conductor (matching `backend/Dockerfile`), **Python 3.12** for trading (matching `docker/Dockerfile.trading-node`), and **Node 22** for frontend (matching `frontend/Dockerfile`). Install `backend/requirements.txt`, `backend/requirements-dev.txt`, and `requirements-conductor.txt` in the backend environment, and `requirements-trading.txt` plus `pytest` in a separate trading environment.
 
-Start disposable services (unique names/network, no published ports required for
-container test runners). Never point migration opt-ins at the application DB:
+Start disposable PostgreSQL and Redis containers on a dedicated Docker network (never point `PHASE9_TEST_DATABASE` or `PHASE10_TEST_DATABASE` at an application database):
 
 ```sh
 docker network create conductor-test-net
@@ -37,8 +44,7 @@ docker run -d --name conductor-test-postgres --network conductor-test-net \
 docker run -d --name conductor-test-redis --network conductor-test-net redis:7-alpine
 ```
 
-Wait for `docker exec conductor-test-postgres pg_isready -U postgres` to succeed.
-In a test runner connected to that network, mount the repo and set:
+Wait for `docker exec conductor-test-postgres pg_isready -U postgres` to succeed. From a test runner on `conductor-test-net` with the repo mounted:
 
 ```sh
 export PYTHONPATH=backend:.
@@ -46,31 +52,33 @@ export DATABASE_URL=postgresql+psycopg://postgres:testing@conductor-test-postgre
 export TEST_DATABASE_URL="$DATABASE_URL"
 export REDIS_URL=redis://conductor-test-redis:6379/0
 export PHASE9_TEST_DATABASE=1 PHASE10_TEST_DATABASE=1
+export SECRET_KEY=ci-only-disposable-test-key
 python -m pytest backend/tests tests -q
 python scripts/check_api_contract.py /tmp/openapi.json
 ```
 
-`TEST_DATABASE_URL` is mandatory for the new database fixtures: absent configuration
-fails tests instead of silently skipping. Each fixture creates/drops a random
-schema, with a private search path. Phase 9 likewise uses a private schema.
-Phase 10 intentionally migrates and downgrades the **whole configured disposable
-DB**; its opt-in is required in CI. Do not run multiple full suites concurrently
-against the same database, and do not use pytest-xdist for migration tests.
-API clients override both database dependencies (`get_session_factory` and
-`get_db`) plus Redis dependencies and do not run application
-startup. API tests use fake Redis except idempotency; existing Phase 10 tests
-exercise real Redis. Test service containers must be discarded after the run.
+**Fixture isolation notes (`backend/tests/conftest.py`):**
 
-Trading (in its separate environment), from the repository root:
+- `TEST_DATABASE_URL` is mandatory for the `db_factory` fixture; omitting it fails tests immediately rather than silently skipping.
+- `db_factory` creates and drops a random PostgreSQL schema with a private `search_path`. Phase 9 likewise uses a private schema.
+- Phase 10 (`test_phase10.py`) runs `alembic upgrade head` and a `downgrade 006_broker_profiles_and_modes` → `upgrade head` round-trip against the whole configured disposable DB; do not run multiple full suites concurrently against the same database or use `pytest-xdist` for migration tests.
+- The `api` fixture overrides both `get_db` (used by `/auth/refresh` and `/auth/logout`) and `get_session_factory` plus `get_async_redis` (defaulting to `fakeredis`, while idempotency and Phase 10 tests exercise real Redis) and runs without FastAPI lifespan startup.
+
+**Trading suite** (in the separate Python 3.12 trading environment, from repo root):
 
 ```sh
 PYTHONPATH=. python -m pytest -c /dev/null trading_node/tests -q
 ```
 
-This avoids loading the backend pytest plugin configuration in the trading job.
-The real Nautilus/IB dependencies must be installed; missing imports fail.
-Frontend: `cd frontend && npm ci && npm run build` (TypeScript check + Vite).
-Build checks, from repo root:
+Passing `-c /dev/null` avoids loading backend `pytest` configuration when running in the trading-only environment.
+
+**Frontend build check:**
+
+```sh
+cd frontend && npm ci && npm run build
+```
+
+**Docker image build checks** (from repo root):
 
 ```sh
 docker build -f backend/Dockerfile -t conductor-test-backend .
@@ -79,54 +87,22 @@ docker build -f docker/Dockerfile.trading-node -t conductor-test-trading .
 docker build -f frontend/Dockerfile -t conductor-test-frontend frontend
 ```
 
-Cleanup after stopping the test runner:
+**Cleanup:**
 
 ```sh
 docker rm -f conductor-test-postgres conductor-test-redis
 docker network rm conductor-test-net
 ```
 
+---
+
 ## Contracts and CI
 
-`scripts/check_api_contract.py` imports the actual FastAPI application without
-startup, builds OpenAPI, asserts selected REST route/tag/status/response models,
-validates every Bruno request method/path, and requires Bruno coverage of the
-listed auth/node/strategy contracts. This is deliberately a reviewed set of
-contracts, not a full schema snapshot comparison. The CI artifact exports the
-complete OpenAPI document. Bruno adds reset, strategy access and audit requests;
-deploy uses explicit paper mode and an environment idempotency key. Set a new
-`idempotencyKey` before each new deploy; reuse it only for the same request.
+`scripts/check_api_contract.py` imports the FastAPI application without startup, exports the OpenAPI schema, asserts response models and tags for core auth, node lifecycle/snapshot, and strategy contracts, and verifies that every `.bru` request under `backend/bruno/` resolves to a valid FastAPI route and covers the asserted contracts. When running Bruno deploys manually, set a fresh `idempotencyKey` environment variable before each new deploy and reuse it only when retrying the same request.
 
-`.github/workflows/ci.yml` runs on PRs and pushes to main with separate backend,
-trading, frontend and four Docker build matrix jobs. Backend uses health-checked
-PostgreSQL16/Redis7 services with both existing migration test opt-ins enabled.
-No deployment or registry push occurs. Runtime requirements remain unpinned as
-in the existing project; fresh CI installation checks current resolution.
+`.github/workflows/ci.yml` runs on pushes to `main` and pull requests with four jobs:
 
-## Verification record
-
-Final local runs: 35 backend/orchestrator tests plus 10 unittest subtests; 5 trading
-tests plus 9 subtests; OpenAPI/Bruno check passed with 45 paths; clean temporary
-`npm ci` and frontend TypeScript/Vite build passed. Docker build results and
-independent review outcomes are recorded below after completion. Issue #16 fixes
-the existing Phase 10 migration test's hardcoded `/workspace/backend` directory.
-GitHub Actions awaits its first remote run: no push or deployment was authorized.
-
-All four local Docker builds passed using the repository Dockerfiles (backend,
-conductor, trading node, frontend). The backend image resolved current runtime
-dependencies afresh; a second test run installs the declared development
-requirements on that new image, matching CI's dependency resolution.
-
-
-Independent read-only Codex 6.1 Sol/high review traced the Phase 11 diff and ran
-the suites and contract check. It found one P2 fixture isolation bug: refresh and
-logout use `get_db`, which the initial fixture did not override (issue #17).
-The fixture now supplies a yielding session from the isolated schema for that
-dependency too. A login → refresh rotation → logout → revoked-token replay test
-asserts the lifecycle and makes global `SessionLocal` access fail immediately.
-The full backend/orchestrator suite and OpenAPI/Bruno check were rerun after the
-fix. No further review delegate was needed for this focused fixture correction.
-
-Disposable Phase 11 PostgreSQL/Redis containers and their network were removed
-after validation. No production services, nodes, database rows, broker orders,
-pushes or deployments were used.
+1. **`backend`** (Python 3.13 + health-checked `postgres:16-alpine` and `redis:7-alpine` services) — installs `backend/requirements.txt`, `backend/requirements-dev.txt`, and `requirements-conductor.txt`; runs `python -m pytest backend/tests tests -q` with `PHASE9_TEST_DATABASE=1` and `PHASE10_TEST_DATABASE=1`; runs `python scripts/check_api_contract.py openapi.json`; uploads `openapi.json` as an artifact.
+2. **`trading`** (Python 3.12) — installs `requirements-trading.txt` and `pytest`; runs `PYTHONPATH=. python -m pytest -c /dev/null trading_node/tests -q`.
+3. **`frontend`** (Node 22 in `frontend/`) — runs `npm ci` and `npm run build`.
+4. **`docker`** — builds all four repository Dockerfiles (`backend/Dockerfile`, `docker/Dockerfile.conductor`, `docker/Dockerfile.trading-node`, and `frontend/Dockerfile` with context `frontend`) without pushing to a registry.
