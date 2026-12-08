@@ -67,6 +67,9 @@ def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStr
     default_config = schema_defaults(config_schema)
     requires_market_data = any(
         name in config_schema["properties"] for name in ("instrument_id", "bar_type")
+    ) or any(
+        field.get("format") in {"instrument-id", "bar-type"}
+        for field in config_schema["properties"].values()
     )
     module_name = f"strategies.{slug}"
 

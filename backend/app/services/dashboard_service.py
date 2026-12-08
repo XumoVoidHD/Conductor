@@ -1,4 +1,5 @@
 """Dashboard / Conductor control business logic."""
+
 from __future__ import annotations
 
 import asyncio
@@ -37,7 +38,7 @@ from app.repositories.strategy_repository import StrategyRepository
 from app.repositories.trading_node_repository import TradingNodeRepository
 from app.repositories.user_repository import UserRepository
 from app.schemas.node import NodeDeployResponse
-from app.services.strategy_config import validate_strategy_config
+from app.services.strategy_config import resolve_strategy_config
 from app.services.conductor_client import ConductorClient
 from app.services.idempotency import IdempotencyService
 
@@ -48,7 +49,14 @@ logger = get_logger(__name__)
 
 def _timestamp_sort_key(row: dict[str, Any]) -> tuple[int, float, str]:
     """Return a comparable sort key across nanosecond, epoch, or ISO timestamps."""
-    for field in ("ts_last", "ts_event", "ts_init", "timestamp", "ts_closed", "ts_opened"):
+    for field in (
+        "ts_last",
+        "ts_event",
+        "ts_init",
+        "timestamp",
+        "ts_closed",
+        "ts_opened",
+    ):
         raw = row.get(field)
         if raw is None or raw == "":
             continue
@@ -101,8 +109,7 @@ def _filter_node_items(
         for item in items
         if (node_id_norm is None or item.node_id == node_id_norm)
         and (
-            broker_norm is None
-            or str(item.broker_adapter or "").lower() == broker_norm
+            broker_norm is None or str(item.broker_adapter or "").lower() == broker_norm
         )
     ]
 
@@ -202,7 +209,9 @@ class DashboardService:
             )
 
         try:
-            discovered = await asyncio.to_thread(discover_strategy_from_location, location)
+            discovered = await asyncio.to_thread(
+                discover_strategy_from_location, location
+            )
         except FileNotFoundError as exc:
             raise NotFoundError(str(exc)) from exc
         except ValueError as exc:
@@ -253,7 +262,9 @@ class DashboardService:
             if strategy is None:
                 raise NotFoundError(f"Unknown strategy '{slug}'.")
             if strategy.is_global:
-                raise BadRequestError("Global strategies are already available to all users.")
+                raise BadRequestError(
+                    "Global strategies are already available to all users."
+                )
             if strategy.created_by_user_id != self._user_pk:
                 raise ForbiddenError("Only the strategy owner can grant access.")
 
@@ -263,7 +274,9 @@ class DashboardService:
             if target.id == self._user_pk:
                 raise BadRequestError("Owner already has access.")
 
-            already_granted = strategies.get_accessible_by_slug(target.id, slug) is not None
+            already_granted = (
+                strategies.get_accessible_by_slug(target.id, slug) is not None
+            )
             strategies.grant_access(
                 strategy=strategy,
                 user_id=target.id,
@@ -325,6 +338,7 @@ class DashboardService:
         ]
         updated_by_id: dict[str, dict[str, Any]] = {}
         if pending_updates:
+
             def _apply_updates(db: Session) -> dict[str, dict[str, Any]]:
                 repo = TradingNodeRepository(db)
                 updated_map: dict[str, dict[str, Any]] = {}
@@ -463,7 +477,9 @@ class DashboardService:
                 else:
                     binance_env = "mainnet" if profile_env == "live" else profile_env
 
-                account_type = str(meta.get("account_type") or "usdt_futures").strip().lower()
+                account_type = (
+                    str(meta.get("account_type") or "usdt_futures").strip().lower()
+                )
                 default_instrument = (
                     "BTCUSDT.BINANCE"
                     if account_type in {"spot", "margin", "isolated_margin"}
@@ -542,7 +558,9 @@ class DashboardService:
                     raise BadRequestError(
                         "Interactive Brokers profile has an invalid ibg_port.",
                     ) from exc
-                account_upper = str(broker_config.get("account_id") or "").strip().upper()
+                account_upper = (
+                    str(broker_config.get("account_id") or "").strip().upper()
+                )
                 if ib_env == "paper":
                     if port_int in {4001, 7496}:
                         raise BadRequestError(
@@ -624,7 +642,9 @@ class DashboardService:
         on_dispatch: Callable[[], Awaitable[None]] | None = None,
     ) -> dict[str, Any]:
         if mode == "backtest":
-            raise BadRequestError("Backtests must be launched via POST /api/v1/backtests.")
+            raise BadRequestError(
+                "Backtests must be launched via POST /api/v1/backtests."
+            )
 
         parsed_profile_id: uuid.UUID | None = None
         if broker_profile_id is not None:
@@ -673,6 +693,7 @@ class DashboardService:
                 class_name=strategy.class_name,
                 config_class=strategy.config_class,
                 default_config=dict(strategy.default_config or {}),
+                config_schema=strategy.config_schema,
                 requires_market_data=bool(strategy.requires_market_data),
                 source_url=strategy.source_url,
                 source_path=strategy.source_path,
@@ -683,31 +704,57 @@ class DashboardService:
 
         spec = await run_db(self._session_factory, _load_deploy_spec)
 
-        strategy_config = dict(spec.default_config)
-        if config_overrides:
-            strategy_config.update(config_overrides)
+        strategy_config = resolve_strategy_config(spec, config_overrides)
 
         broker_block, effective_mode = self._resolve_deploy_broker_and_mode(
             profile=spec.profile,
             mode=mode,
             strategy_config=strategy_config,
-            requires_market_data=spec.requires_market_data,
+            # Required fields were resolved from the schema; never inject fields
+            # that the config class does not declare.
+            requires_market_data=False,
         )
 
-        validate_strategy_config(
-            spec.slug, strategy_config,
-            requires_market_data=spec.requires_market_data,
-            defaults=spec.default_config,
-        )
-        if spec.requires_market_data and broker_block["adapter"] in {"binance", "bybit"}:
+        if spec.requires_market_data and broker_block["adapter"] in {
+            "binance",
+            "bybit",
+        }:
             venue = {"binance": "BINANCE", "bybit": "BYBIT"}[broker_block["adapter"]]
-            instrument = strategy_config.get("instrument_id")
+            fields = spec.config_schema["properties"]
+            instrument_key = next(
+                (
+                    key
+                    for key, field in fields.items()
+                    if field.get("format") == "instrument-id"
+                ),
+                "instrument_id",
+            )
+            instrument = strategy_config.get(instrument_key)
+            if instrument is None:
+                bar_key = next(
+                    (
+                        key
+                        for key, field in fields.items()
+                        if field.get("format") == "bar-type"
+                    ),
+                    "bar_type",
+                )
+                bar = strategy_config.get(bar_key)
+                instrument = bar.rsplit("-", 4)[0] if isinstance(bar, str) else None
             if not str(instrument or "").endswith("." + venue):
-                raise BadRequestError(f"instrument_id must use the selected broker venue .{venue}.")
+                raise BadRequestError(
+                    f"instrument_id must use the selected broker venue .{venue}."
+                )
             metadata = spec.profile.metadata if spec.profile else {}
             instruments = metadata.get("instrument_ids")
-            if instruments and not metadata.get("load_all_instruments") and instrument not in instruments:
-                raise BadRequestError("instrument_id must be included in the broker profile instrument_ids.")
+            if (
+                instruments
+                and not metadata.get("load_all_instruments")
+                and instrument not in instruments
+            ):
+                raise BadRequestError(
+                    "instrument_id must be included in the broker profile instrument_ids."
+                )
             if not instruments:
                 broker_block["config"]["instrument_ids"] = [instrument]
 
@@ -761,7 +808,9 @@ class DashboardService:
                     strategy_module=spec.module,
                     strategy_class_name=spec.class_name,
                     strategy_config=strategy_config,
-                    broker_adapter=str(data.get("broker_adapter") or broker_block["adapter"]),
+                    broker_adapter=str(
+                        data.get("broker_adapter") or broker_block["adapter"]
+                    ),
                     trading_mode=effective_mode,
                     broker_profile_id=parsed_profile_id,
                     runtime=str(data.get("runtime") or "docker"),
@@ -936,6 +985,7 @@ class DashboardService:
         if event.get("status") == "error":
             message = str(event.get("message") or "Conductor returned an error")
             if self._is_node_gone_message(message, node_id):
+
                 def _mark_gone(db: Session) -> int:
                     nodes = TradingNodeRepository(db)
                     nodes.soft_delete(node_id)
@@ -968,6 +1018,7 @@ class DashboardService:
         event = await self._dispatch_node_command("status", node_id)
         live_data = event.get("data") or {}
         if self._live_differs_from_row(snap, live_data):
+
             def _persist_live(db: Session) -> dict[str, Any] | None:
                 updated = TradingNodeRepository(db).update_status(
                     snap.node_id,
@@ -1024,6 +1075,7 @@ class DashboardService:
             if not status_value and action == "restart":
                 status_value = "Initializing"
             if status_value:
+
                 def _update_node_status(db: Session) -> None:
                     TradingNodeRepository(db).update_status(
                         node_id,
@@ -1188,7 +1240,9 @@ class DashboardService:
             reachable=False,
             snapshot_source="offline",
             captured_at=now_iso,
-            offline_reason=str(offline_snapshot.get("offline_reason") or "Worker is offline."),
+            offline_reason=str(
+                offline_snapshot.get("offline_reason") or "Worker is offline."
+            ),
         )
 
     async def list_traders(
@@ -1411,8 +1465,12 @@ class DashboardService:
         side_norm = _norm_lower(side)
         status_norm = _norm_lower(status_filter)
         if side_norm is not None or status_norm is not None:
+
             def _matches_row(row: dict[str, Any]) -> bool:
-                if side_norm is not None and str(row.get("side") or "").lower() != side_norm:
+                if (
+                    side_norm is not None
+                    and str(row.get("side") or "").lower() != side_norm
+                ):
                     return False
                 if status_norm is not None:
                     row_status = row.get("status") or row.get("order_bucket")
@@ -1483,14 +1541,18 @@ class DashboardService:
             last_snapshot_at=getattr(row, "last_snapshot_at", None),
         )
 
-    async def _persist_last_snapshot(self, node_id: str, snapshot: dict[str, Any]) -> None:
+    async def _persist_last_snapshot(
+        self, node_id: str, snapshot: dict[str, Any]
+    ) -> None:
         raw_ts = snapshot.get("captured_at")
         captured_at: datetime | None = None
         if isinstance(raw_ts, str) and raw_ts.strip():
             try:
                 iso = f"{raw_ts[:-1]}+00:00" if raw_ts.endswith("Z") else raw_ts
                 parsed = datetime.fromisoformat(iso)
-                captured_at = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+                captured_at = (
+                    parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+                )
             except ValueError:
                 captured_at = None
         try:
@@ -1503,7 +1565,9 @@ class DashboardService:
                 ),
             )
         except Exception:  # noqa: BLE001
-            logger.warning("Failed to persist last_snapshot for node=%s", node_id, exc_info=True)
+            logger.warning(
+                "Failed to persist last_snapshot for node=%s", node_id, exc_info=True
+            )
 
     @staticmethod
     def _node_control_endpoint(snap: Any) -> tuple[str, int]:
@@ -1518,11 +1582,20 @@ class DashboardService:
         live_status = live.get("status")
         if live_status and str(live_status) != snap.status:
             return True
-        if live.get("control_host") is not None and live.get("control_host") != snap.control_host:
+        if (
+            live.get("control_host") is not None
+            and live.get("control_host") != snap.control_host
+        ):
             return True
-        if live.get("control_port") is not None and live.get("control_port") != snap.control_port:
+        if (
+            live.get("control_port") is not None
+            and live.get("control_port") != snap.control_port
+        ):
             return True
-        if live.get("container_id") is not None and live.get("container_id") != snap.container_id:
+        if (
+            live.get("container_id") is not None
+            and live.get("container_id") != snap.container_id
+        ):
             return True
         return False
 

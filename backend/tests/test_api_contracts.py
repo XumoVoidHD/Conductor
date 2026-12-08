@@ -25,7 +25,7 @@ async def account(client, name):
 
 def seed(factory, user_id, count=1):
     with factory() as db:
-        strategy = Strategy(slug='private', name='Private', module='fixture', class_name='Fixture', config_class='FixtureConfig', source_path='fixture.py', default_config={}, created_by_user_id=uuid.UUID(user_id), is_global=False)
+        strategy = Strategy(slug='private', name='Private', module='fixture', class_name='Fixture', config_class='FixtureConfig', source_path='fixture.py', default_config={}, config_schema={"version": 1, "type": "object", "properties": {}, "required": [], "additionalProperties": False}, created_by_user_id=uuid.UUID(user_id), is_global=False)
         db.add(strategy)
         db.flush()
         for i in range(count):

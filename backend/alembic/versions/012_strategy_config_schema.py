@@ -96,6 +96,7 @@ def upgrade():
         sa.column("config_schema", JSONB()),
     )
     for entry in BACKFILL:
+        entry["schema"]["additionalProperties"] = False
         op.execute(
             table.update()
             .where(

@@ -148,9 +148,9 @@ class PostgresIntegrationTests(unittest.TestCase):
                 b = User(username="user_b", email="b@example.com", password_hash="unused")
                 db.add_all([a, b])
                 db.flush()
-                strategy = Strategy(slug="private", name="Private", module="test", class_name="Test", config_class="Config", source_path="test.py", default_config={"period": 10}, created_by_user_id=a.id, is_global=False)
+                strategy = Strategy(slug="private", name="Private", module="test", class_name="Test", config_class="Config", source_path="test.py", default_config={"period": 10}, config_schema={"version": 1, "type": "object", "properties": {"period": {"type": "integer"}}, "required": []}, created_by_user_id=a.id, is_global=False)
                 db.add(strategy)
-                db.add(Strategy(slug="global", name="Global", module="test", class_name="Test", config_class="Config", source_path="test.py", default_config={}, is_global=True))
+                db.add(Strategy(slug="global", name="Global", module="test", class_name="Test", config_class="Config", source_path="test.py", default_config={}, config_schema={"version": 1, "type": "object", "properties": {}, "required": []}, is_global=True))
                 db.commit()
             async def scenario():
                 vault_a, vault_b = BrokerService(a, session_factory=factory), BrokerService(b, session_factory=factory)

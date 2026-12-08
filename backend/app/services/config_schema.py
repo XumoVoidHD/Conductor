@@ -97,7 +97,13 @@ def _annotation(node: ast.AST, aliases: dict[str, ast.AST]) -> dict[str, Any]:
                         raise SchemaDiscoveryError(
                             f"Unsupported constraint {keyword.arg}."
                         )
-                    schema[names[keyword.arg]] = ast.literal_eval(keyword.value)
+                    key = names[keyword.arg]
+                    if keyword.arg in {"min_length", "max_length"}:
+                        suffix = {"array": "Items", "object": "Properties"}.get(
+                            schema.get("type"), "Length"
+                        )
+                        key = ("min" if keyword.arg == "min_length" else "max") + suffix
+                    schema[key] = ast.literal_eval(keyword.value)
             return schema
     kind = _name(node)
     types = {
@@ -152,7 +158,9 @@ def discover_config_schema(source: str, config_class: str) -> dict[str, Any]:
     if "CONDUCTOR_CONFIG_SCHEMA" in constants:
         descriptor = _literal(constants["CONDUCTOR_CONFIG_SCHEMA"], constants)
         check_schema_descriptor(descriptor)
-        return copy.deepcopy(descriptor)
+        descriptor = copy.deepcopy(descriptor)
+        descriptor.setdefault("additionalProperties", False)
+        return descriptor
     properties: dict[str, Any] = {}
     required: set[str] = set()
     visited: set[str] = set()
@@ -168,6 +176,8 @@ def discover_config_schema(source: str, config_class: str) -> dict[str, Any]:
         cls = classes[name]
         for base in cls.bases:
             base_name = _name(base)
+            if base_name in aliases and isinstance(aliases[base_name], ast.Name):
+                base_name = aliases[base_name].id
             if base_name != "StrategyConfig":
                 visit(base_name)
         for field in cls.body:
@@ -199,19 +209,27 @@ def discover_config_schema(source: str, config_class: str) -> dict[str, Any]:
         raise SchemaDiscoveryError(
             f"{exc} Supply a literal CONDUCTOR_CONFIG_SCHEMA for this config."
         ) from exc
-    return {
+    result = {
         "version": SCHEMA_VERSION,
         "type": "object",
         "properties": properties,
         "required": sorted(required),
+        "additionalProperties": False,
     }
+    check_schema_descriptor(result)
+    return result
 
 
 def check_schema_descriptor(schema: Any) -> None:
-    """Reject incomplete or unsupported explicit descriptors instead of guessing."""
+    """Validate our supported subset, including defaults, before persisting metadata."""
+    import math
+    import re
+    from app.services.schema_validation import ConfigValidationError, validate_value
+
     if (
         not isinstance(schema, dict)
-        or schema.get("version") != SCHEMA_VERSION
+        or type(schema.get("version")) is not int
+        or schema["version"] != SCHEMA_VERSION
         or schema.get("type") != "object"
         or not isinstance(schema.get("properties"), dict)
         or not isinstance(schema.get("required"), list)
@@ -219,36 +237,34 @@ def check_schema_descriptor(schema: Any) -> None:
         raise SchemaDiscoveryError(
             "CONDUCTOR_CONFIG_SCHEMA needs version=1, type=object, properties and required."
         )
-    if not all(isinstance(key, str) for key in schema["required"]) or not set(
-        schema["required"]
-    ) <= set(schema["properties"]):
-        raise SchemaDiscoveryError("Required fields must exist in schema properties.")
+    allowed = {
+        "type",
+        "format",
+        "default",
+        "runtimeDefault",
+        "description",
+        "enum",
+        "anyOf",
+        "items",
+        "additionalProperties",
+        "minimum",
+        "exclusiveMinimum",
+        "maximum",
+        "exclusiveMaximum",
+        "minLength",
+        "maxLength",
+        "minItems",
+        "maxItems",
+        "minProperties",
+        "maxProperties",
+        "pattern",
+        "properties",
+        "required",
+    }
 
-    def check(field):
-        if not isinstance(field, dict):
-            raise SchemaDiscoveryError("Each field descriptor must be an object.")
-        allowed = {
-            "type",
-            "format",
-            "default",
-            "runtimeDefault",
-            "description",
-            "enum",
-            "anyOf",
-            "items",
-            "additionalProperties",
-            "minimum",
-            "exclusiveMinimum",
-            "maximum",
-            "exclusiveMaximum",
-            "minLength",
-            "maxLength",
-            "pattern",
-            "properties",
-            "required",
-        }
-        if set(field) - allowed:
-            raise SchemaDiscoveryError("Unsupported config schema keywords.")
+    def check(field, depth=0):
+        if depth > 20 or not isinstance(field, dict) or set(field) - allowed:
+            raise SchemaDiscoveryError("Unsupported config schema descriptor.")
         if "type" in field and field["type"] not in {
             "string",
             "integer",
@@ -261,17 +277,69 @@ def check_schema_descriptor(schema: Any) -> None:
             raise SchemaDiscoveryError("Unsupported config field type.")
         if field.get("format") not in {None, "decimal", "instrument-id", "bar-type"}:
             raise SchemaDiscoveryError("Unsupported config field format.")
-        for child in field.get("anyOf", []):
-            check(child)
+        for key in ("minimum", "exclusiveMinimum", "maximum", "exclusiveMaximum"):
+            if key in field and (
+                type(field[key]) not in {int, float}
+                or (type(field[key]) is float and not math.isfinite(field[key]))
+            ):
+                raise SchemaDiscoveryError(f"{key} must be a finite number.")
+        for key in (
+            "minLength",
+            "maxLength",
+            "minItems",
+            "maxItems",
+            "minProperties",
+            "maxProperties",
+        ):
+            if key in field and (type(field[key]) is not int or field[key] < 0):
+                raise SchemaDiscoveryError(f"{key} must be a non-negative integer.")
+        if "pattern" in field:
+            try:
+                re.compile(field["pattern"])
+            except (TypeError, re.error) as exc:
+                raise SchemaDiscoveryError("Invalid config field pattern.") from exc
+        if "enum" in field and (
+            not isinstance(field["enum"], list) or not field["enum"]
+        ):
+            raise SchemaDiscoveryError("enum must contain at least one choice.")
+        if "enum" in field and any(item is not None and type(item) not in {str, int, float, bool} for item in field["enum"]):
+            raise SchemaDiscoveryError("enum choices must be strings, numbers, booleans or null.")
+        if "anyOf" in field:
+            if not isinstance(field["anyOf"], list) or not field["anyOf"]:
+                raise SchemaDiscoveryError("anyOf must contain field descriptors.")
+            for child in field["anyOf"]:
+                check(child, depth + 1)
         if "items" in field:
-            check(field["items"])
-        if isinstance(field.get("additionalProperties"), dict):
-            check(field["additionalProperties"])
-        for child in field.get("properties", {}).values():
-            check(child)
+            check(field["items"], depth + 1)
+        if "properties" in field:
+            if not isinstance(field["properties"], dict):
+                raise SchemaDiscoveryError("properties must be an object.")
+            for name, child in field["properties"].items():
+                if not isinstance(name, str):
+                    raise SchemaDiscoveryError("Field names must be strings.")
+                check(child, depth + 1)
+        if "required" in field and (
+            not isinstance(field["required"], list)
+            or not all(isinstance(key, str) for key in field["required"])
+            or not set(field["required"]) <= set(field.get("properties", {}))
+        ):
+            raise SchemaDiscoveryError(
+                "Required fields must exist in schema properties."
+            )
+        extra = field.get("additionalProperties", True)
+        if isinstance(extra, dict):
+            check(extra, depth + 1)
+        elif type(extra) is not bool:
+            raise SchemaDiscoveryError(
+                "additionalProperties must be a boolean or field descriptor."
+            )
+        if "default" in field:
+            try:
+                validate_value(field["default"], field, "default")
+            except ConfigValidationError as exc:
+                raise SchemaDiscoveryError(str(exc)) from exc
 
-    for field in schema["properties"].values():
-        check(field)
+    check({key: value for key, value in schema.items() if key != "version"})
 
 
 def schema_defaults(schema: dict[str, Any]) -> dict[str, Any]:
