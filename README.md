@@ -2,7 +2,7 @@
 
 # Conductor
 
-**Multi-tenant control plane for running and backtesting [Nautilus Trader](https://nautilustrader.io/) strategies.**
+**Multi-tenant control plane for deploying, monitoring, and backtesting algorithmic trading strategies.**
 
 [![CI](https://github.com/XumoVoidHD/Conductor/actions/workflows/ci.yml/badge.svg)](https://github.com/XumoVoidHD/Conductor/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/Python-3.12%20%7C%203.13-3776AB?logo=python&logoColor=white)
@@ -16,7 +16,7 @@
 
 ---
 
-**Conductor** turns single-node [Nautilus Trader](https://nautilustrader.io/) deployments into a multi-tenant platform with user isolation, encrypted broker credential management, reusable strategy presets, Docker worker orchestration, deterministic catalog backtesting with QuantStats reports, and a modern React workspace — **without replacing Nautilus or inventing a custom order engine**.
+**Conductor** turns single-node [Nautilus Trader](https://nautilustrader.io/) deployments into a multi-tenant platform with user isolation, encrypted broker credential management, reusable strategy presets, Docker worker orchestration, deterministic catalog backtesting with QuantStats reports, and a modern React workspace.
 
 You write standard Nautilus `Strategy` classes; Conductor owns tenancy, secrets, lifecycle, quotas, and observability.
 
