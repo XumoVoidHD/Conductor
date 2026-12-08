@@ -1,4 +1,9 @@
-import { requiresTradeSize } from "@/lib/strategy-config";
+import { deleteWorker } from "@/lib/node-actions";
+import {
+  configError,
+  effectiveConfig,
+  configInstruments,
+} from "@/lib/strategy-config";
 import {
   Dialog,
   DialogContent,
@@ -399,9 +404,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     }) => {
       const encodedId = encodeURIComponent(node_id);
       if (action === "delete") {
-        return api(`/api/v1/nodes/${encodedId}`, {
-          method: "DELETE",
-        });
+        return deleteWorker(node_id);
       }
       return api(`/api/v1/nodes/${encodedId}/${action}`, {
         method: "POST",
@@ -409,6 +412,8 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     },
     onSuccess: (_, { action }) => {
       toast.success(action.charAt(0).toUpperCase() + action.slice(1));
+    },
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["nodes"] });
       void qc.invalidateQueries({ queryKey: ["trades"] });
       void qc.invalidateQueries({ queryKey: ["strategies"] });
@@ -572,16 +577,28 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
       return;
     }
 
+    const selectedStrategy = strategies.find(
+      (strategy) => strategy.id === strategyId,
+    );
+    if (!selectedStrategy) return;
+    const problem = configError(
+      selectedStrategy,
+      deploymentConfigs[strategyId] ?? {},
+    );
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     runBacktest.mutate({
       strategy_id: strategyId,
       symbol: btSymbol.trim().toUpperCase() || "BTCUSDT",
       timeframe: btTimeframe || "1h",
       start_date: isoRange.startIso,
       end_date: isoRange.endIso,
-      config:
-        deploymentConfigs[strategyId] ??
-        strategies.find((s) => s.id === strategyId)?.default_config ??
-        {},
+      config: effectiveConfig(
+        selectedStrategy,
+        deploymentConfigs[strategyId] ?? {},
+      ),
       initial_balance:
         Number.isFinite(parsedBalance) && parsedBalance > 0
           ? parsedBalance
@@ -591,6 +608,18 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
 
   function handleRunBacktestForm(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!e.currentTarget.checkValidity()) {
+      const invalid = e.currentTarget.querySelector<
+        HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+      >(":invalid");
+      const details = invalid?.closest("details");
+      if (details) details.open = true;
+      invalid?.reportValidity();
+      toast.error(
+        "Complete the required parameters and fix invalid values before running.",
+      );
+      return;
+    }
     launchBacktestForStrategy(effectiveBtStrategyId, true);
   }
 
@@ -682,10 +711,13 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                         (selectedProfile.environment === "testnet" ||
                           selectedProfile.environment === "paper" ||
                           selectedProfile.environment === "demo");
-                      const deploymentConfig =
-                        deploymentConfigs[s.id] ?? s.default_config ?? {};
-                      const instrument = String(
-                        deploymentConfig.instrument_id ?? "",
+                      const deploymentConfig = effectiveConfig(
+                        s,
+                        deploymentConfigs[s.id] ?? {},
+                      );
+                      const instruments = configInstruments(
+                        s,
+                        deploymentConfig,
                       );
                       const venue =
                         selectedProfile?.adapter === "binance"
@@ -693,15 +725,15 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                           : selectedProfile?.adapter === "bybit"
                             ? "BYBIT"
                             : null;
-                      const configProblem = s.requires_market_data
-                        ? !instrument ||
-                          !deploymentConfig.bar_type ||
-                          (requiresTradeSize(s) && !deploymentConfig.trade_size)
-                          ? "Complete the required strategy parameters below."
-                          : venue && !instrument.endsWith(`.${venue}`)
-                            ? `This broker requires a .${venue} instrument ID and matching bar type. Edit the configuration below.`
-                            : null
-                        : null;
+                      const schemaProblem = configError(s, deploymentConfig);
+                      const configProblem =
+                        schemaProblem ||
+                        (venue &&
+                        instruments.some(
+                          (instrument) => !instrument.endsWith(`.${venue}`),
+                        )
+                          ? `This connection requires a .${venue} instrument ID and matching bar type.`
+                          : null);
                       const isDeployingThis =
                         deploy.isPending &&
                         deploy.variables?.strategy_id === s.id;
@@ -830,7 +862,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                     ) : null}
                                   </div>
 
-                                  {configProblem && (
+                                  {configProblem && !schemaProblem && (
                                     <p
                                       role="alert"
                                       className="mt-3 text-xs text-amber-300"
@@ -863,13 +895,30 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                       !!isLiveSandboxHint ||
                                       !!configProblem
                                     }
-                                    onClick={() => {
+                                    onClick={(event) => {
+                                      const controls = event.currentTarget
+                                        .closest("[role=dialog]")
+                                        ?.querySelectorAll<
+                                          | HTMLInputElement
+                                          | HTMLTextAreaElement
+                                          | HTMLSelectElement
+                                        >("input, textarea, select");
+                                      const invalid = controls && Array.from(controls).find(
+                                        (control) => !control.checkValidity(),
+                                      );
+                                      if (invalid) {
+                                        const details = invalid.closest("details");
+                                        if (details) details.open = true;
+                                        invalid.reportValidity();
+                                        toast.error("Fix invalid configuration values before deploying.");
+                                        return;
+                                      }
                                       const profileId =
                                         selectedProfileId || null;
-                                      const config =
-                                        deploymentConfigs[s.id] ??
-                                        s.default_config ??
-                                        {};
+                                      const config = effectiveConfig(
+                                        s,
+                                        deploymentConfigs[s.id] ?? {},
+                                      );
                                       const intentKey =
                                         deployIntentKey(s.id, mode, profileId) +
                                         JSON.stringify(config);
@@ -1059,6 +1108,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
               </CardHeader>
               <CardContent className="space-y-6">
                 <form
+                  noValidate
                   onSubmit={handleRunBacktestForm}
                   className="grid items-end gap-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5 sm:grid-cols-2 lg:grid-cols-6"
                 >
@@ -1288,7 +1338,8 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                 </p>
                               ) : hasStandardSummary ? (
                                 <div className="flex flex-wrap gap-1.5">
-                                  {(balanceChange != null || returnPct != null) && (
+                                  {(balanceChange != null ||
+                                    returnPct != null) && (
                                     <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
                                       <span className="text-muted-foreground">
                                         PnL:
@@ -1298,7 +1349,9 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                           "font-medium",
                                           (balanceChange ?? returnPct ?? 0) > 0
                                             ? "text-success"
-                                            : (balanceChange ?? returnPct ?? 0) < 0
+                                            : (balanceChange ??
+                                                  returnPct ??
+                                                  0) < 0
                                               ? "text-destructive"
                                               : "text-foreground",
                                         )}

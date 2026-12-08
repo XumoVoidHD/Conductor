@@ -13,8 +13,19 @@ def validate_strategy_config(
     *,
     requires_market_data: bool,
     defaults: dict[str, Any] | None = None,
+    schema: dict[str, Any] | None = None,
 ) -> None:
-    for key, default in (defaults or {}).items():
+    if schema is not None:
+        from app.services.schema_validation import (
+            ConfigValidationError,
+            validate_config,
+        )
+
+        try:
+            validate_config(config, schema)
+        except ConfigValidationError as exc:
+            raise BadRequestError(str(exc)) from exc
+    for key, default in (defaults or {}).items() if schema is None else []:
         if isinstance(default, (dict, list)) and not isinstance(
             config.get(key), type(default)
         ):
@@ -45,7 +56,7 @@ def validate_strategy_config(
             )
     if slug in {"hello_bars", "ema_cross", "rsi_cross"} and "trade_size" not in config:
         raise BadRequestError("trade_size is required.")
-    if "trade_size" in config:
+    if slug in {"hello_bars", "ema_cross", "rsi_cross"} and "trade_size" in config:
         try:
             size = Decimal(str(config["trade_size"]))
             if not size.is_finite() or size <= 0:
@@ -67,6 +78,35 @@ def validate_strategy_config(
                 raise BadRequestError(f"{field} must be a positive integer.")
         if config[first] >= config[second]:
             raise BadRequestError(f"{first} must be less than {second}.")
-    for field in ("request_historical_bars", "close_positions_on_stop"):
+    for field in (
+        ("request_historical_bars", "close_positions_on_stop") if schema is None else []
+    ):
         if field in config and type(config[field]) is not bool:
             raise BadRequestError(f"{field} must be a boolean.")
+
+
+def resolve_strategy_config(
+    strategy, overrides: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """One merge/validation path for presets, deployment and historical runs."""
+    from app.services.config_schema import schema_defaults
+
+    schema = strategy.config_schema
+    if schema is None:
+        raise BadRequestError(
+            "Strategy configuration schema is unavailable. Ask an administrator to refresh this registration from its artifact.",
+            code="config_schema_unavailable",
+        )
+    config = {
+        **schema_defaults(schema),
+        **(strategy.default_config or {}),
+        **(overrides or {}),
+    }
+    validate_strategy_config(
+        strategy.slug,
+        config,
+        requires_market_data=strategy.requires_market_data,
+        defaults=strategy.default_config,
+        schema=schema,
+    )
+    return config

@@ -205,6 +205,7 @@ async def test_structured_presets_validate_types_through_api(api, db_factory):
                 class_name="Fixture",
                 config_class="FixtureConfig",
                 default_config={"rules": {"limit": 2}, "symbols": ["BTC"]},
+                config_schema={"version": 1, "type": "object", "properties": {"rules": {"type": "object"}, "symbols": {"type": "array", "items": {"type": "string"}}}, "required": []},
                 requires_market_data=False,
                 source_path="fixture.py",
                 created_by_user_id=uuid.UUID(owner["id"]),

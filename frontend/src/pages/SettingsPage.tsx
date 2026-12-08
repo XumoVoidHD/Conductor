@@ -1,3 +1,8 @@
+import {
+  configError,
+  effectiveConfig,
+  presetSummary,
+} from "@/lib/strategy-config";
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "react-router-dom";
@@ -42,7 +47,7 @@ function StrategySettings() {
           body: JSON.stringify({
             strategy_id: strategy?.id,
             name,
-            config: config ?? strategy?.default_config ?? {},
+            config: strategy ? effectiveConfig(strategy, config ?? {}) : {},
           }),
         },
       ),
@@ -77,6 +82,12 @@ function StrategySettings() {
   }
   function submit(e: FormEvent) {
     e.preventDefault();
+    if (!strategy) return;
+    const problem = configError(strategy, config ?? {});
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
     save.mutate();
   }
   return (
@@ -133,7 +144,12 @@ function StrategySettings() {
                 />
               )}
               <div className="flex gap-2">
-                <Button disabled={!strategy || save.isPending} type="submit">
+                <Button
+                  disabled={
+                    !strategy || !strategy.config_schema || save.isPending
+                  }
+                  type="submit"
+                >
                   Save preset
                 </Button>
                 {showForm && (
@@ -194,9 +210,12 @@ function StrategySettings() {
                 </span>
               </div>
               <p className="break-all text-xs text-muted-foreground">
-                {p.config.instrument_id
-                  ? `${String(p.config.instrument_id)}${p.config.trade_size ? ` · Size ${String(p.config.trade_size)}` : ""}`
-                  : "No market data required"}
+                {presetSummary(
+                  strategies.data?.strategies.find(
+                    (strategy) => strategy.id === p.strategy_id,
+                  ),
+                  p.config,
+                )}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button size="sm" variant="outline" onClick={() => edit(p)}>

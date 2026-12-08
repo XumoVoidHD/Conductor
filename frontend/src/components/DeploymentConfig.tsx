@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+import { configError } from "@/lib/strategy-config";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { StrategyConfigEditor } from "./StrategyConfigEditor";
@@ -16,6 +18,11 @@ export function DeploymentConfig({
   onChange: (value: Record<string, unknown>) => void;
 }) {
   const { user } = useAuth();
+  const problem = configError(strategy, value);
+  const [expanded, setExpanded] = useState(Boolean(problem));
+  useEffect(() => {
+    if (problem) setExpanded(true);
+  }, [problem]);
   const presets = useQuery({
     queryKey: ["strategy-presets", user?.id],
     queryFn: fetchAllPresets,
@@ -48,7 +55,15 @@ export function DeploymentConfig({
           Could not load presets: {presets.error.message}
         </p>
       )}
-      <details>
+      {problem && (
+        <p role="alert" className="text-sm text-destructive">
+          {problem}
+        </p>
+      )}
+      <details
+        open={expanded}
+        onToggle={(event) => setExpanded(event.currentTarget.open)}
+      >
         <summary className="cursor-pointer text-sm text-accent">
           Adjust parameters
         </summary>

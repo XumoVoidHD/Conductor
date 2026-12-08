@@ -1,4 +1,5 @@
 """Business logic for per-user historical backtest jobs."""
+
 from __future__ import annotations
 
 import uuid
@@ -22,7 +23,10 @@ from app.schemas.backtest import BacktestCreateRequest
 from app.schemas.backtest import BacktestJobResponse
 from app.schemas.backtest import BacktestReportResponse
 
+from app.services.strategy_config import resolve_strategy_config
+
 logger = get_logger(__name__)
+
 
 def _find_accessible_strategy(
     db: Session,
@@ -104,9 +108,7 @@ class BacktestService:
                     f"Unknown or inaccessible strategy '{payload.strategy_id}'.",
                 )
 
-            merged_config = dict(strategy.default_config or {})
-            if payload.config:
-                merged_config.update(payload.config)
+            merged_config = resolve_strategy_config(strategy, payload.config)
 
             row = BacktestRepository(db).create(
                 user_id=self._user_pk,
@@ -155,7 +157,9 @@ class BacktestService:
             if row is None:
                 raise NotFoundError(f"Backtest job '{job_id}' not found.")
             report = repo.get_report(row.id)
-            job_resp = BacktestJobResponse.from_model(row, has_report=report is not None)
+            job_resp = BacktestJobResponse.from_model(
+                row, has_report=report is not None
+            )
             if report is None:
                 return BacktestReportResponse(job=job_resp, has_report=False)
             return BacktestReportResponse(

@@ -80,6 +80,7 @@ class StrategyRepository:
         source_url: str,
         source_path: str,
         is_global: bool = False,
+        config_schema: dict[str, Any] | None = None,
     ) -> Strategy:
         if is_global and created_by_user_id is not None:
             raise ValueError("Global (SYSTEM) strategies must have created_by_user_id=None.")
@@ -94,6 +95,7 @@ class StrategyRepository:
             class_name=class_name,
             config_class=config_class,
             default_config=default_config,
+            config_schema=config_schema,
             requires_market_data=requires_market_data,
             is_global=is_global,
             created_by_user_id=created_by_user_id,
@@ -143,6 +145,7 @@ class StrategyRepository:
             "config_class": strategy.config_class,
             "default_config": strategy.default_config or {},
             "requires_market_data": strategy.requires_market_data,
+            "config_schema": strategy.config_schema,
             "is_global": strategy.is_global,
             "created_by": strategy.creator_label,
             "source_url": strategy.source_url,

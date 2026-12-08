@@ -1,48 +1,77 @@
-import { requiresTradeSize } from "@/lib/strategy-config";
-import { useState } from "react";
-import { Input, Label } from "@/components/ui/input";
-import type { Strategy } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Input, Label, Select } from "@/components/ui/input";
+import {
+  effectiveConfig,
+  valueError,
+  fieldVariants,
+} from "@/lib/strategy-config";
+import type { ConfigFieldSchema, Strategy } from "@/lib/api";
 
-function StructuredInput({
+function JsonInput({
   id,
   value,
-  array,
+  field,
+  required,
   onChange,
 }: {
   id: string;
   value: unknown;
-  array: boolean;
+  field: ConfigFieldSchema;
+  required: boolean;
   onChange: (value: unknown) => void;
 }) {
   const [error, setError] = useState("");
+  const [text, setText] = useState(() =>
+    value === undefined ? "" : JSON.stringify(value, null, 2),
+  );
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lastSent = useRef<unknown>(value);
+  useEffect(() => {
+    if (!Object.is(value, lastSent.current)) {
+      setText(value === undefined ? "" : JSON.stringify(value, null, 2));
+      setError("");
+      inputRef.current?.setCustomValidity("");
+      lastSent.current = value;
+    }
+  }, [value]);
   return (
     <>
       <textarea
         id={id}
         rows={4}
+        required={required}
         className="w-full rounded-lg border border-white/10 bg-background p-3 font-mono text-xs"
-        value={
-          typeof value === "string" ? value : JSON.stringify(value, null, 2)
-        }
+        ref={inputRef}
+        value={text}
         aria-invalid={!!error}
         aria-describedby={error ? `${id}-error` : undefined}
-        onChange={(e) => {
-          try {
-            const parsed: unknown = JSON.parse(e.target.value);
-            if (
-              !parsed ||
-              typeof parsed !== "object" ||
-              Array.isArray(parsed) !== array
-            )
-              throw new Error();
+        onChange={(event) => {
+          setText(event.target.value);
+          if (!event.target.value.trim() && !required) {
             setError("");
-            e.target.setCustomValidity("");
+            event.target.setCustomValidity("");
+            lastSent.current = undefined;
+            onChange(undefined);
+            return;
+          }
+          try {
+            const parsed: unknown = JSON.parse(event.target.value);
+            const problem = valueError(parsed, field, "Value");
+            if (problem) throw new Error(problem);
+            setError("");
+            event.target.setCustomValidity("");
+            lastSent.current = parsed;
             onChange(parsed);
-          } catch {
-            const message = `Enter a valid JSON ${array ? "array" : "object"}.`;
-            setError(message);
-            e.target.setCustomValidity(message);
-            onChange(e.target.value);
+          } catch (cause) {
+            const problem =
+              cause instanceof SyntaxError
+                ? "Enter valid JSON."
+                : (cause as Error).message;
+            setError(problem);
+            event.target.setCustomValidity(problem);
+            // Preserve the last valid value. Native validity blocks submission
+            // while this draft is invalid, including Any/string-union fields.
           }
         }}
       />
@@ -55,6 +84,21 @@ function StructuredInput({
   );
 }
 
+function initialValue(field: ConfigFieldSchema): unknown {
+  if (Object.hasOwn(field, "default") && field.default !== null)
+    return structuredClone(field.default);
+  if (field.enum) return field.enum.find((choice) => choice !== null) ?? null;
+  return {
+    boolean: false,
+    integer: 0,
+    number: 0,
+    string: "",
+    object: {},
+    array: [],
+    null: null,
+  }[field.type ?? "string"];
+}
+
 export function StrategyConfigEditor({
   strategy,
   value,
@@ -64,84 +108,224 @@ export function StrategyConfigEditor({
   value: Record<string, unknown>;
   onChange: (value: Record<string, unknown>) => void;
 }) {
-  const defaults = strategy.default_config ?? {};
-  const fields = Array.from(
-    new Set([
-      ...Object.keys(defaults),
-      ...Object.keys(value),
-      ...(requiresTradeSize(strategy) ? ["trade_size"] : []),
-      ...(strategy.requires_market_data ? ["instrument_id", "bar_type"] : []),
-    ]),
+  const schema = strategy.config_schema;
+  if (!schema || schema.version !== 1)
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        Configuration schema unavailable. Ask an administrator to refresh this
+        strategy from its artifact.
+      </p>
+    );
+  const current = effectiveConfig(strategy, value);
+  const obsolete = Object.keys(current).filter(
+    (key) => !Object.hasOwn(schema.properties, key),
   );
+  const update = (key: string, next: unknown) => {
+    const changed = { ...current };
+    if (next === undefined) delete changed[key];
+    else changed[key] = next;
+    onChange(changed);
+  };
+  const omit = (key: string) => {
+    const next = { ...current };
+    delete next[key];
+    onChange(next);
+  };
   return (
     <div className="space-y-3">
-      {fields.length === 0 && (
+      {Object.keys(schema.properties).length === 0 && (
         <p className="text-sm text-muted-foreground">
-          This strategy requires no market data or configuration.
+          This strategy has no strategy-specific configuration fields.
         </p>
       )}
-      {fields.map((key) => {
-        const current = value[key] ?? defaults[key] ?? "";
-        const kind = typeof (defaults[key] ?? current);
+      {obsolete.length > 0 && (
+        <div
+          role="alert"
+          className="rounded-lg border border-amber-400/30 p-3 text-sm"
+        >
+          <p>
+            These saved fields are no longer declared by the strategy:{" "}
+            {obsolete.join(", ")}.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              onChange(
+                Object.fromEntries(
+                  Object.entries(current).filter(([key]) =>
+                    Object.hasOwn(schema.properties, key),
+                  ),
+                ),
+              )
+            }
+          >
+            Remove obsolete fields
+          </Button>
+        </div>
+      )}
+      {Object.entries(schema.properties).map(([key, declared]) => {
+        const variants = fieldVariants(declared);
+        const nonNull = variants.filter((variant) => variant.type !== "null");
+        const field = nonNull.length === 1 ? nonNull[0] : declared;
+        const nullable = variants.some((variant) => variant.type === "null");
+        const item = current[key];
+        const required = schema.required.includes(key);
         const id = `${strategy.id}-${key}`;
+        const problem =
+          item === undefined
+            ? required
+              ? `${key.replaceAll("_", " ")} is required.`
+              : null
+            : valueError(item, declared, key.replaceAll("_", " "));
+        const options = field.enum;
         return (
           <div key={key}>
-            <Label htmlFor={id}>{key.replace(/_/g, " ")}</Label>
-            {kind === "boolean" ? (
-              <input
+            <Label htmlFor={id}>
+              {key.replaceAll("_", " ")}
+              {required ? " *" : ""}
+            </Label>
+            {nullable && item === null ? (
+              <div className="flex items-center gap-3">
+                <span className="text-sm text-muted-foreground">Null</span>
+                {declared.type !== "null" && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => update(key, initialValue(field))}
+                  >
+                    Set a value
+                  </Button>
+                )}
+              </div>
+            ) : options ? (
+              <Select
                 id={id}
-                type="checkbox"
-                checked={Boolean(current)}
-                onChange={(e) =>
-                  onChange({ ...value, [key]: e.target.checked })
+                required={required}
+                value={
+                  item === undefined
+                    ? ""
+                    : String(
+                        options.findIndex((option) => Object.is(option, item)),
+                      )
                 }
-                className="h-4 w-4 accent-emerald-500"
-              />
-            ) : kind === "object" ? (
-              <StructuredInput
-                key={id}
+                onChange={(event) =>
+                  event.target.value === ""
+                    ? omit(key)
+                    : update(key, options[Number(event.target.value)])
+                }
+              >
+                <option value="">
+                  {required ? "Select a value" : "Use strategy default"}
+                </option>
+                {options.map((option, index) => (
+                  <option key={index} value={index}>
+                    {String(option)}
+                  </option>
+                ))}
+              </Select>
+            ) : field.type === "boolean" ? (
+              <Select
                 id={id}
-                value={current}
-                array={Array.isArray(defaults[key] ?? current)}
-                onChange={(next) => onChange({ ...value, [key]: next })}
-              />
-            ) : (
+                required={required}
+                value={item === undefined ? "" : String(item)}
+                onChange={(event) =>
+                  event.target.value === ""
+                    ? omit(key)
+                    : update(key, event.target.value === "true")
+                }
+              >
+                <option value="">
+                  {required ? "Select a value" : "Use strategy default"}
+                </option>
+                <option value="true">True</option>
+                <option value="false">False</option>
+              </Select>
+            ) : field.type === "string" ||
+              field.type === "integer" ||
+              field.type === "number" ? (
               <Input
                 id={id}
-                required
-                type={kind === "number" ? "number" : "text"}
-                min={
-                  kind === "number" &&
-                  ["hello_bars", "ema_cross", "rsi_cross"].includes(strategy.id)
-                    ? 1
+                required={required}
+                type={
+                  field.type === "integer" || field.type === "number"
+                    ? "number"
+                    : "text"
+                }
+                step={field.type === "integer" ? 1 : "any"}
+                min={field.minimum}
+                max={field.maximum}
+                minLength={field.minLength}
+                maxLength={field.maxLength}
+                value={item === undefined ? "" : String(item)}
+                placeholder={
+                  field.runtimeDefault
+                    ? "Provided by strategy at runtime"
                     : undefined
                 }
-                step={kind === "number" ? "any" : undefined}
-                value={
-                  typeof current === "object"
-                    ? JSON.stringify(current)
-                    : String(current)
-                }
-                onChange={(e) =>
-                  onChange({
-                    ...value,
-                    [key]:
-                      kind === "number" && e.target.value !== ""
-                        ? Number(e.target.value)
-                        : e.target.value,
-                  })
+                aria-invalid={!!problem}
+                onChange={(event) =>
+                  update(
+                    key,
+                    field.type === "integer" || field.type === "number"
+                      ? event.target.value === ""
+                        ? ""
+                        : Number(event.target.value)
+                      : event.target.value,
+                  )
                 }
               />
+            ) : (
+              <JsonInput
+                id={id}
+                value={item}
+                field={declared}
+                required={required}
+                onChange={(next) => update(key, next)}
+              />
+            )}
+            {field.description && (
+              <p className="mt-1 text-xs text-muted-foreground">
+                {field.description}
+              </p>
+            )}
+            <div className="mt-1 flex gap-3">
+              {nullable && item !== null && (
+                <button
+                  type="button"
+                  className="text-xs text-accent"
+                  onClick={() => update(key, null)}
+                >
+                  Use null
+                </button>
+              )}
+              {!required &&
+                !Object.hasOwn(declared, "default") &&
+                !Object.hasOwn(strategy.default_config ?? {}, key) &&
+                item !== undefined && (
+                  <button
+                    type="button"
+                    className="text-xs text-accent"
+                    onClick={() => omit(key)}
+                  >
+                    Use strategy default
+                  </button>
+                )}
+            </div>
+            {problem && (
+              <p role="alert" className="mt-1 text-xs text-destructive">
+                {problem}
+              </p>
             )}
           </div>
         );
       })}
       {strategy.requires_market_data && (
         <p className="text-xs text-muted-foreground">
-          Use full Nautilus IDs. The bar type must begin with the instrument ID,
-          e.g. BTCUSDT-PERP.BINANCE-1-MINUTE-LAST-EXTERNAL. Venue: .BYBIT,
-          .BINANCE or the IB contract exchange (e.g. .NASDAQ). Match the broker
-          profile’s instruments and contracts.
+          Use full Nautilus instrument and bar IDs matching the selected
+          connection.
         </p>
       )}
     </div>

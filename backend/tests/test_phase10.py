@@ -306,7 +306,7 @@ class DatabaseTests(unittest.TestCase):
         slug, nid = 'test'+suffix, 'node-'+suffix
         with self.factory() as db:
             db.add(actor); db.flush()
-            db.add(Strategy(slug=slug, name='fixture', module='fixture', class_name='Test', config_class='TestConfig', source_path='fixture.py', default_config={}, created_by_user_id=actor.id, is_global=False))
+            db.add(Strategy(slug=slug, name='fixture', module='fixture', class_name='Test', config_class='TestConfig', source_path='fixture.py', default_config={}, config_schema={"version": 1, "type": "object", "properties": {}, "required": [], "additionalProperties": False}, created_by_user_id=actor.id, is_global=False))
             db.commit()
         api = FastAPI(); register_exception_handlers(api); api.include_router(router, prefix='/api/v1')
         api.dependency_overrides[get_current_user] = lambda: actor
@@ -370,7 +370,7 @@ class DatabaseTests(unittest.TestCase):
         b = User(username='guest'+suffix[:8], email=f'guest{suffix}@example.com', password_hash='unused')
         with self.factory() as db:
             db.add_all([a,b]); db.commit()
-        discovered = SimpleNamespace(slug='fixture'+suffix, name='Fixture', description='fixture', module='fixture', class_name='Fixture', config_class='Config', default_config={}, requires_market_data=False, source_url='local://strategies', source_path='fixture.py', source_uri='local://strategies/fixture.py')
+        discovered = SimpleNamespace(slug='fixture'+suffix, name='Fixture', description='fixture', module='fixture', class_name='Fixture', config_class='Config', default_config={}, config_schema={"version": 1, "type": "object", "properties": {}, "required": [], "additionalProperties": False}, requires_market_data=False, source_url='local://strategies', source_path='fixture.py', source_uri='local://strategies/fixture.py')
         async def scenario():
             owner = DashboardService(a, session_factory=self.factory)
             guest = DashboardService(b, session_factory=self.factory)

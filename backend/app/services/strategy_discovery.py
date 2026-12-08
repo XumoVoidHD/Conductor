@@ -1,18 +1,16 @@
 """Discover strategy metadata from a local or cloud artifact."""
+
 from __future__ import annotations
 
 import ast
-import importlib
-import inspect
-import sys
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
-from app.core.config import REPO_ROOT
 from shared.artifacts import ArtifactLocation
 from shared.artifacts import ArtifactStoreError
 from shared.artifacts import materialize
+from app.services.config_schema import discover_config_schema, schema_defaults
+from app.services.schema_validation import has_format
 
 
 @dataclass(frozen=True)
@@ -25,6 +23,7 @@ class DiscoveredStrategy:
     config_class: str
     default_config: dict[str, Any]
     requires_market_data: bool
+    config_schema: dict[str, Any]
     source_url: str
     source_path: str
 
@@ -64,28 +63,15 @@ def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStr
     class_name, config_class = _find_classes_via_ast(source, slug)
     description = _module_docstring(source)
 
-    default_config: dict[str, Any] = _defaults_from_ast(source, config_class)
-    requires_market_data = _ast_requires_market_data(source, config_class)
-
-    # Live import only works for in-repo strategies.* today
+    config_schema = discover_config_schema(source, config_class)
+    default_config = schema_defaults(config_schema)
+    requires_market_data = any(
+        name in config_schema["properties"] for name in ("instrument_id", "bar_type")
+    ) or any(
+        has_format(field, "instrument-id") or has_format(field, "bar-type")
+        for field in config_schema["properties"].values()
+    )
     module_name = f"strategies.{slug}"
-    if location.scheme == "local" and location.local_root_key == "strategies":
-        try:
-            if str(REPO_ROOT) not in sys.path:
-                sys.path.insert(0, str(REPO_ROOT))
-            mod = importlib.import_module(module_name)
-            strategy_cls = getattr(mod, class_name)
-            config_cls = getattr(mod, config_class)
-            defaults, needs_md = _defaults_from_config(config_cls)
-            if defaults:
-                default_config = defaults
-            requires_market_data = requires_market_data or needs_md
-            class_name = strategy_cls.__name__
-            config_class = config_cls.__name__
-            if strategy_cls.__doc__ and not description:
-                description = inspect.cleandoc(strategy_cls.__doc__).split("\n\n")[0]
-        except Exception:
-            pass
 
     return DiscoveredStrategy(
         slug=slug,
@@ -95,6 +81,7 @@ def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStr
         class_name=class_name,
         config_class=config_class,
         default_config=default_config,
+        config_schema=config_schema,
         requires_market_data=requires_market_data,
         source_url=location.source_url,
         source_path=location.source_path,
@@ -118,26 +105,71 @@ def _find_classes_via_ast(source: str, slug: str) -> tuple[str, str]:
     except SyntaxError as exc:
         raise ValueError(f"Cannot parse strategy source for '{slug}': {exc}") from exc
 
+    classes = {node.name: node for node in tree.body if isinstance(node, ast.ClassDef)}
+    aliases = {
+        alias.asname: alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+        if alias.asname
+    }
+
+    def base_names(node):
+        return {aliases.get(_base_name(base), _base_name(base)) for base in node.bases}
+
     strategy_classes: list[str] = []
     config_classes: list[str] = []
+    for name, node in classes.items():
+        bases = base_names(node)
+        if "Strategy" in bases or any(base in strategy_classes for base in bases):
+            strategy_classes.append(name)
+        if "StrategyConfig" in bases or any(base in config_classes for base in bases):
+            config_classes.append(name)
+    parents = {base for name in strategy_classes for base in base_names(classes[name])}
+    leaves = [name for name in strategy_classes if name not in parents]
+    if len(leaves) != 1:
+        raise ValueError(
+            f"Artifact '{slug}' must declare exactly one runnable Strategy subclass."
+        )
+    strategy_name = leaves[0]
+    strategy_node = classes[strategy_name]
 
-    for node in tree.body:
-        if not isinstance(node, ast.ClassDef):
-            continue
-        base_names = {_base_name(b) for b in node.bases}
-        if "Strategy" in base_names:
-            strategy_classes.append(node.name)
-        if "StrategyConfig" in base_names:
-            config_classes.append(node.name)
+    def constructor_config(node):
+        for method in node.body:
+            if (
+                isinstance(method, (ast.FunctionDef, ast.AsyncFunctionDef))
+                and method.name == "__init__"
+            ):
+                for arg in [
+                    *method.args.posonlyargs,
+                    *method.args.args,
+                    *method.args.kwonlyargs,
+                ]:
+                    if arg.arg == "config" and arg.annotation is not None:
+                        annotation = arg.annotation
+                        if isinstance(annotation, ast.Constant) and isinstance(
+                            annotation.value, str
+                        ):
+                            annotation = ast.parse(annotation.value, mode="eval").body
+                        return _base_name(annotation) or None
+        return None
 
-    if not strategy_classes:
-        raise ValueError(f"No Strategy subclass found in '{slug}'")
-    if not config_classes:
-        config_classes = [f"{strategy_classes[0]}Config"]
-
-    strategy_name = strategy_classes[0]
+    config_name = constructor_config(strategy_node)
     preferred = f"{strategy_name}Config"
-    config_name = preferred if preferred in config_classes else config_classes[0]
+    if config_name is None and preferred in classes:
+        config_name = preferred
+    if config_name is None:
+        for base in strategy_node.bases:
+            if _base_name(base) in classes:
+                config_name = constructor_config(classes[_base_name(base)])
+                if config_name:
+                    break
+    if config_name is None and len(config_classes) == 1:
+        config_name = config_classes[0]
+    if config_name is None:
+        raise ValueError(
+            f"Cannot determine the config class for '{strategy_name}'. Annotate its __init__(config: YourConfig) parameter."
+        )
     return strategy_name, config_name
 
 
@@ -147,108 +179,3 @@ def _base_name(base: ast.expr) -> str:
     if isinstance(base, ast.Attribute):
         return base.attr
     return ""
-
-
-def _ast_requires_market_data(source: str, config_class: str) -> bool:
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return False
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == config_class:
-            for item in node.body:
-                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
-                    if item.target.id in {"instrument_id", "bar_type"}:
-                        return True
-    return False
-
-
-def _defaults_from_config(config_cls: type) -> tuple[dict[str, Any], bool]:
-    defaults: dict[str, Any] = {}
-    annotations = getattr(config_cls, "__annotations__", {}) or {}
-    requires_market_data = any(
-        name in {"instrument_id", "bar_type"} for name in annotations
-    )
-
-    fields = getattr(config_cls, "model_fields", None)
-    if fields:
-        for name, field in fields.items():
-            if name in {"instrument_id", "bar_type"}:
-                requires_market_data = True
-                continue
-            if field.is_required():
-                continue
-            value = field.default
-            if value is None and field.default_factory is not None:
-                try:
-                    value = field.default_factory()
-                except Exception:
-                    continue
-            serialized = _jsonable(value)
-            if serialized is not None:
-                defaults[name] = serialized
-        return defaults, requires_market_data
-
-    for name in annotations:
-        if name in {"instrument_id", "bar_type"}:
-            continue
-        if not hasattr(config_cls, name):
-            continue
-        value = getattr(config_cls, name)
-        if type(value).__name__ in {"Member", "FieldInfo"} or "member" in repr(type(value)).lower():
-            continue
-        if inspect.isdatadescriptor(value) or inspect.ismemberdescriptor(value):
-            continue
-        serialized = _jsonable(value)
-        if serialized is not None and not str(serialized).startswith("<member"):
-            defaults[name] = serialized
-
-    return defaults, requires_market_data
-
-
-def _defaults_from_ast(source: str, config_class: str) -> dict[str, Any]:
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return {}
-    defaults: dict[str, Any] = {}
-    for node in tree.body:
-        if not isinstance(node, ast.ClassDef) or node.name != config_class:
-            continue
-        for item in node.body:
-            if not isinstance(item, ast.AnnAssign) or not isinstance(item.target, ast.Name):
-                continue
-            name = item.target.id
-            if name in {"instrument_id", "bar_type"} or item.value is None:
-                continue
-            try:
-                defaults[name] = ast.literal_eval(item.value)
-            except Exception:
-                if isinstance(item.value, ast.Call) and isinstance(item.value.func, ast.Name):
-                    if item.value.func.id == "Decimal" and item.value.args:
-                        try:
-                            defaults[name] = str(ast.literal_eval(item.value.args[0]))
-                        except Exception:
-                            pass
-    return defaults
-
-
-def _jsonable(value: Any) -> Any | None:
-    if value is None:
-        return None
-    if isinstance(value, (bool, int, float, str)):
-        return value
-    if isinstance(value, (list, tuple)):
-        out = [_jsonable(v) for v in value]
-        return out
-    try:
-        from decimal import Decimal
-
-        if isinstance(value, Decimal):
-            return str(value)
-    except Exception:
-        pass
-    try:
-        return str(value)
-    except Exception:
-        return None

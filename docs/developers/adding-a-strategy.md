@@ -25,7 +25,7 @@ Five global strategies are seeded in `backend/app/catalog/strategies.py` (migrat
 3. **Access** — `SYSTEM`/global (`ADMIN` registration) or user-owned + optional shared grants
 4. **Runtime assumptions** — Nautilus Trader `Strategy` compatible with `trading_node/runtime.py` bootstrap and (if backtested) `trading_node/backtest.py`
 
-On registration, `backend/app/services/strategy_discovery.py` inspects the artifact via AST/import to extract `class_name`, `config_class`, `default_config`, and `requires_market_data`.
+On registration, `backend/app/services/strategy_discovery.py` reads the artifact using AST only to extract `class_name`, `config_class`, `default_config`, `config_schema`, and `requires_market_data`. Discovery never imports or executes the strategy module.
 
 ---
 
@@ -78,8 +78,11 @@ POST /api/v1/nodes
 
 ## Config, UI editor, and composite bars
 
-- `config` is strategy-specific JSON validated in `backend/app/services/strategy_config.py` and coerced in `trading_node/runtime.py` (`instrument_id` → `InstrumentId`, `bar_type` → `BarType`, `trade_size` → `Decimal`). Keep secrets out of `config` — use the Broker Vault (`/api/v1/brokers`).
-- On the frontend, `StrategyConfigEditor` (`frontend/src/components/StrategyConfigEditor.tsx`) builds inputs from `strategy.default_config` and `requires_market_data`, using `requiresTradeSize()` in `frontend/src/lib/strategy-config.ts` to require `trade_size` for trading strategies while exempting `ping_bars`.
+- `config` is strategy-specific JSON validated in `backend/app/services/strategy_config.py` and decoded in `trading_node/runtime.py` by the actual config class (`NautilusConfig.parse`). Custom field names and typed nested values use the same decoder as built-ins; there are no name-based casts. Keep secrets out of `config` — use the Broker Vault (`/api/v1/brokers`).
+- `StrategyConfigEditor` builds fields from the persisted `config_schema` returned by the strategy API. Field names, types, required status, choices, constraints, and defaults come from the strategy config class. There is no strategy-name exception or inference from `requires_market_data`.
+- Schema defaults are merged first, registered application defaults second, and preset/run overrides last. `false`, `0`, `""`, and explicit nullable `null` values are preserved. Preset saves, live/paper deployments, and backtest submissions use the same backend merge and validation path. Existing period-order rules and broker compatibility checks remain enforced.
+- Supported source declarations include strings, booleans, integers, floats, `Decimal`, `InstrumentId`, `BarType`, common positive numeric aliases, optional/union types, scalar `Literal` choices, typed lists/mappings, and `Annotated[..., Meta(...)]` numeric/length/pattern constraints. Same-file config inheritance follows Python C3 order. Config-class selection follows the strategy constructor annotation when supplied, then the matching class convention. Common import aliases and local type aliases are resolved statically. Framework-managed `StrategyConfig` options are not automatically exposed; explicitly describe additional user-configurable inherited options if needed.
+- Required fields without defaults are retained in the schema. Optional fields whose default expression cannot safely be evaluated are marked `runtimeDefault`; omit them to let the trading runtime supply their default.
 - **Composite bar types:** For on-the-fly timeframe aggregation from 1-minute data, Nautilus supports composite `BarType` strings such as `BTCUSDT-LINEAR.BYBIT-5-MINUTE-LAST-INTERNAL@1-MINUTE-EXTERNAL`. In `trading_node/backtest.py`, requesting a timeframe > `1m` when only `1-MINUTE-LAST-EXTERNAL` bars exist in `data/catalog` automatically injects this composite `...-INTERNAL@1-MINUTE-EXTERNAL` `bar_type` so Nautilus aggregates higher-timeframe bars internally.
 
 ---
@@ -96,3 +99,46 @@ POST /api/v1/nodes
 ## Log-only bar example (`ping_bars`)
 
 `ping_bars` (`PingBars`) subscribes to the configured `bar_type` and logs each complete bar received by `on_bar`. It never submits orders or closes positions. Its only strategy-specific settings are `instrument_id` and `bar_type`; there are no `trade_size`, `buy_after_bars`, or `sell_after_bars` settings. Unlike `running_ping`, it requires a working market-data connection. It is seeded in the global catalog via migration `009_ping_bars` and requires a compatible broker profile (or `.env` Bybit fallback) when deployed.
+
+
+## Configuration schemas and existing registrations
+
+For example, any custom read-only subscriber can declare:
+
+```python
+class ObserverConfig(StrategyConfig, frozen=True):
+    instrument_id: InstrumentId
+    bar_type: BarType
+    label: str = ""
+```
+
+Its form has exactly those fields, with the first two required. A trader declaring `quantity: Decimal` gets a required `quantity` field; Conductor never invents `trade_size`.
+
+Migration `012_strategy_config_schema` backfills source-derived schemas for the built-in local artifacts. Refresh other registrations explicitly after migration, or whenever their config class changes:
+
+```sh
+# Inside the backend container/environment:
+python -m app.services.refresh_strategy_schemas
+python -m app.services.refresh_strategy_schemas --slug my_strategy
+```
+
+The first command refreshes registrations lacking schemas. The second refreshes one selected strategy. This reads local/S3/GCS artifacts without executing them. It preserves declared application defaults, removes registration defaults for fields no longer declared, and never rewrites saved presets or deployed configuration snapshots. Legacy presets containing removed fields must be edited explicitly; the UI offers removal of obsolete fields. A missing schema blocks new saves/runs with `config_schema_unavailable` until refresh succeeds. Existing running workers continue unchanged.
+
+If a base config or field type cannot be resolved statically, discovery fails with an actionable message. Supply a literal descriptor in the artifact rather than relying on guessed fields:
+
+```python
+CONDUCTOR_CONFIG_SCHEMA = {
+    "version": 1,
+    "type": "object",
+    "properties": {
+        "quantity": {"type": "string", "format": "decimal"},
+        "enabled": {"type": "boolean", "default": False},
+    },
+    "required": ["quantity"],
+    "additionalProperties": False,
+}
+```
+
+The descriptor must cover the actual user-configurable fields, including inherited fields. It is checked for supported types, constraints, and valid defaults before registration. Arbitrary runtime constructor invariants still belong in the strategy itself; Conductor does not execute a strategy constructor during metadata discovery.
+
+Regression commands: `python -m pytest backend/tests` against a disposable test database, and `cd frontend && npm run test:config && npm run build`.

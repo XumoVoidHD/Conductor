@@ -15,7 +15,7 @@ from app.core.errors import ConflictError, NotFoundError
 from app.db.models.strategy_preset import StrategyPreset
 from app.db.models.user import User
 from app.repositories.strategy_repository import StrategyRepository
-from app.services.strategy_config import validate_strategy_config
+from app.services.strategy_config import resolve_strategy_config
 
 router = APIRouter(prefix="/strategy-presets", tags=["strategy presets"])
 
@@ -92,13 +92,7 @@ async def save(payload, preset_id, user, factory):
         )
         if strategy is None:
             raise NotFoundError("Strategy not found.")
-        config = {**(strategy.default_config or {}), **payload.config}
-        validate_strategy_config(
-            strategy.slug,
-            config,
-            requires_market_data=strategy.requires_market_data,
-            defaults=strategy.default_config,
-        )
+        config = resolve_strategy_config(strategy, payload.config)
         if row is None:
             row = StrategyPreset(user_id=user.id)
         row.strategy_id, row.name, row.config = strategy.id, payload.name, config
