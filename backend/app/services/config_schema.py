@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import ast
 import copy
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Any
 
 SCHEMA_VERSION = 1
@@ -28,9 +28,22 @@ def _literal(
         return _literal(constants[node.id], constants, seen | {node.id})
     if isinstance(node, ast.Call) and len(node.args) == 1 and not node.keywords:
         constructor = _name(node.func)
+        resolved = set()
+        while (
+            constructor in constants
+            and isinstance(constants[constructor], ast.Name)
+            and constructor not in resolved
+        ):
+            resolved.add(constructor)
+            constructor = constants[constructor].id
         value = _literal(node.args[0], constants, seen)
         if constructor == "Decimal":
-            return str(Decimal(str(value)))
+            try:
+                return str(Decimal(str(value)))
+            except InvalidOperation as exc:
+                raise SchemaDiscoveryError(
+                    "Invalid Decimal default in the config class."
+                ) from exc
         if constructor in {"InstrumentId", "BarType"} or (
             isinstance(node.func, ast.Attribute) and node.func.attr == "from_str"
         ):
@@ -49,11 +62,20 @@ def _annotation(node: ast.AST, aliases: dict[str, ast.AST]) -> dict[str, Any]:
     if isinstance(node, ast.Constant) and node.value is None:
         return {"type": "null"}
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.BitOr):
+        variants = [_annotation(node.left, aliases), _annotation(node.right, aliases)]
         return {
-            "anyOf": [_annotation(node.left, aliases), _annotation(node.right, aliases)]
+            "anyOf": [
+                leaf
+                for variant in variants
+                for leaf in (
+                    variant["anyOf"] if set(variant) == {"anyOf"} else [variant]
+                )
+            ]
         }
     if isinstance(node, ast.Subscript):
         kind = _name(node.value)
+        if kind in aliases and isinstance(aliases[kind], ast.Name):
+            kind = aliases[kind].id
         args = (
             list(node.slice.elts) if isinstance(node.slice, ast.Tuple) else [node.slice]
         )
@@ -61,7 +83,15 @@ def _annotation(node: ast.AST, aliases: dict[str, ast.AST]) -> dict[str, Any]:
             variants = [_annotation(arg, aliases) for arg in args]
             if kind == "Optional":
                 variants.append({"type": "null"})
-            return {"anyOf": variants}
+            return {
+                "anyOf": [
+                    leaf
+                    for variant in variants
+                    for leaf in (
+                        variant["anyOf"] if set(variant) == {"anyOf"} else [variant]
+                    )
+                ]
+            }
         if kind == "Literal":
             values = [ast.literal_eval(arg) for arg in args]
             return {"enum": values}
@@ -149,6 +179,14 @@ def discover_config_schema(source: str, config_class: str) -> dict[str, Any]:
         for node in tree.body
         if isinstance(node, ast.TypeAlias)
     }
+    # Classic type aliases are resolved only when referenced in an annotation.
+    aliases.update(
+        {
+            name: value
+            for name, value in constants.items()
+            if isinstance(value, (ast.Name, ast.Subscript, ast.BinOp))
+        }
+    )
     # Common import aliases (e.g. InstrumentId as Id) do not require live imports.
     for node in tree.body:
         if isinstance(node, ast.ImportFrom):
@@ -163,23 +201,45 @@ def discover_config_schema(source: str, config_class: str) -> dict[str, Any]:
         return descriptor
     properties: dict[str, Any] = {}
     required: set[str] = set()
-    visited: set[str] = set()
 
-    def visit(name: str) -> None:
-        if name in visited:
+    def mro(name: str, stack=()) -> list[str]:
+        if name in stack:
             raise SchemaDiscoveryError("Cyclic config inheritance.")
+        if name == "StrategyConfig":
+            return []
         if name not in classes:
             raise SchemaDiscoveryError(
                 f"Cannot resolve config base {name!r} from this artifact."
             )
-        visited.add(name)
-        cls = classes[name]
-        for base in cls.bases:
+        bases = []
+        for base in classes[name].bases:
             base_name = _name(base)
             if base_name in aliases and isinstance(aliases[base_name], ast.Name):
                 base_name = aliases[base_name].id
             if base_name != "StrategyConfig":
-                visit(base_name)
+                bases.append(base_name)
+        sequences = [mro(base, (*stack, name)) for base in bases] + [list(bases)]
+        result = [name]
+        while any(sequences):
+            sequences = [items for items in sequences if items]
+            candidate = next(
+                (
+                    items[0]
+                    for items in sequences
+                    if all(items[0] not in other[1:] for other in sequences)
+                ),
+                None,
+            )
+            if candidate is None:
+                raise SchemaDiscoveryError("Inconsistent config inheritance order.")
+            result.append(candidate)
+            for items in sequences:
+                if items[0] == candidate:
+                    items.pop(0)
+        return result
+
+    def visit(name: str) -> None:
+        cls = classes[name]
         for field in cls.body:
             if not isinstance(field, ast.AnnAssign) or not isinstance(
                 field.target, ast.Name
@@ -197,14 +257,16 @@ def discover_config_schema(source: str, config_class: str) -> dict[str, Any]:
             else:
                 required.discard(name)
                 try:
-                    schema["default"] = _literal(field.value, constants)
+                    schema["default"] = _literal(field.value, {**constants, **aliases})
+                except SchemaDiscoveryError:
+                    raise
                 except (ValueError, TypeError, SyntaxError):
                     schema["runtimeDefault"] = True
             properties[name] = schema
-        visited.remove(cls.name)
 
     try:
-        visit(config_class)
+        for name in reversed(mro(config_class)):
+            visit(name)
     except (ValueError, TypeError, SyntaxError) as exc:
         raise SchemaDiscoveryError(
             f"{exc} Supply a literal CONDUCTOR_CONFIG_SCHEMA for this config."
@@ -224,6 +286,7 @@ def check_schema_descriptor(schema: Any) -> None:
     """Validate our supported subset, including defaults, before persisting metadata."""
     import math
     import re
+    import json
     from app.services.schema_validation import ConfigValidationError, validate_value
 
     if (
@@ -237,6 +300,12 @@ def check_schema_descriptor(schema: Any) -> None:
         raise SchemaDiscoveryError(
             "CONDUCTOR_CONFIG_SCHEMA needs version=1, type=object, properties and required."
         )
+    try:
+        json.dumps(schema, allow_nan=False)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise SchemaDiscoveryError(
+            "Config schema/defaults must contain JSON-compatible values. Supply an explicit descriptor for runtime-only defaults."
+        ) from exc
     allowed = {
         "type",
         "format",
@@ -302,8 +371,13 @@ def check_schema_descriptor(schema: Any) -> None:
             not isinstance(field["enum"], list) or not field["enum"]
         ):
             raise SchemaDiscoveryError("enum must contain at least one choice.")
-        if "enum" in field and any(item is not None and type(item) not in {str, int, float, bool} for item in field["enum"]):
-            raise SchemaDiscoveryError("enum choices must be strings, numbers, booleans or null.")
+        if "enum" in field and any(
+            item is not None and type(item) not in {str, int, float, bool}
+            for item in field["enum"]
+        ):
+            raise SchemaDiscoveryError(
+                "enum choices must be strings, numbers, booleans or null."
+            )
         if "anyOf" in field:
             if not isinstance(field["anyOf"], list) or not field["anyOf"]:
                 raise SchemaDiscoveryError("anyOf must contain field descriptors.")

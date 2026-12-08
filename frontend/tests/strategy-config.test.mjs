@@ -12,6 +12,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 // Execute the actual TS/TSX modules without introducing another build/test stack.
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../src");
 const require = createRequire(import.meta.url);
+const {QueryClient, QueryClientProvider} = require("@tanstack/react-query");
+const {MemoryRouter} = require("react-router-dom");
 const cache = new Map();
 function load(file) {
   if (cache.has(file)) return cache.get(file).exports;
@@ -19,6 +21,8 @@ function load(file) {
   cache.set(file, module);
   const js = ts.transpileModule(fs.readFileSync(file, "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true, target: ts.ScriptTarget.ES2022 } }).outputText;
   const localRequire = (specifier) => {
+    if (specifier === "@/lib/auth-context") return { useAuth: () => ({ user: { id: "ui-test" } }) };
+    if (specifier === "@/lib/settings-data") return { fetchAllPresets: async () => [] };
     if (!specifier.startsWith("@/") && !specifier.startsWith(".")) return require(specifier);
     const base = specifier.startsWith("@/") ? path.join(root, specifier.slice(2)) : path.resolve(path.dirname(file), specifier);
     const target = [base, base + ".ts", base + ".tsx"].find((candidate) => fs.existsSync(candidate) && fs.statSync(candidate).isFile());
@@ -85,4 +89,43 @@ test("typed nested JSON values and numeric bounds are validated", () => {
 test("an empty config class renders no invented inputs", () => {
   const html = render(strategy({}));
   assert.doesNotMatch(html, /<input|<select|<textarea/);
+});
+
+test("nullable sibling constraints, decimal bounds and mapping sizes match backend rules", () => {
+  const nullable = strategy({limit: {anyOf: [{type: 'integer'}, {type: 'null'}], minimum: 1}});
+  assert.match(configError(nullable, {limit: 0}), /at least 1/);
+  assert.equal(configError(nullable, {limit: null}), null);
+  const decimal = strategy({quantity: {type: 'string', format: 'decimal', exclusiveMinimum: 0}});
+  assert.match(configError(decimal, {quantity: '0'}), /greater than 0/);
+  assert.match(configError(decimal, {quantity: '-5'}), /greater than 0/);
+  assert.equal(configError(decimal, {quantity: '1e-9999'}), null);
+  const exact = strategy({amount: {type:'string', format:'decimal', maximum: 0.1}});
+  assert.match(configError(exact, {amount:'0.100000000000000000001'}), /at most/);
+  const mapping = strategy({values: {type: 'object', minProperties: 1}});
+  assert.match(configError(mapping, {values: {}}), /properties/);
+});
+
+test("nullable multi-instrument configs and source-derived summaries remain valid", () => {
+  const { configInstruments, presetSummary, fieldVariants } = load(path.join(root, 'lib/strategy-config.ts'));
+  const definition = strategy({leg1: {anyOf:[{type:'string', format:'instrument-id'}, {type:'null'}]}, leg2:{type:'string',format:'instrument-id'}, leg2_bar:{type:'string',format:'bar-type'}, quantity:{type:'string',format:'decimal'}});
+  const values = {leg1:'BTCUSDT-LINEAR.BYBIT', leg2:instrument, leg2_bar:bar, quantity:'1.25'};
+  assert.equal(configError(definition, values), null);
+  assert.equal(JSON.stringify(configInstruments(definition, values)), JSON.stringify(['BTCUSDT-LINEAR.BYBIT', instrument]));
+  assert.match(presetSummary(definition, values), /leg1/);
+  assert.doesNotMatch(presetSummary(definition, values), /No market data/);
+  const union = {anyOf: [{anyOf:[{type:'string'},{type:'null'}]}, {type:'integer'}],default:null};
+  assert.equal(fieldVariants(union).length, 3);
+  assert.match(render(strategy({value:union})), /Set a value/);
+});
+
+
+test("required custom parameters are disclosed and the validation summary is outside details", () => {
+  const {DeploymentConfig} = load(path.join(root, "components/DeploymentConfig.tsx"));
+  const query = new QueryClient();
+  query.setQueryData(["strategy-presets", "ui-test"], []);
+  const html = renderToStaticMarkup(React.createElement(QueryClientProvider, {client: query}, React.createElement(MemoryRouter, null, React.createElement(DeploymentConfig, {strategy: subscriber, value:{}, onChange:() => {}}))));
+  assert.match(html, /<details open=""/);
+  assert.ok(html.indexOf('role="alert"') < html.indexOf('<details'));
+  assert.match(html, /instrument_id.*required/);
+  query.clear();
 });

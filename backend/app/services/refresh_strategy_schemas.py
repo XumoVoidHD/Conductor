@@ -11,6 +11,7 @@ from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.db.models.strategy import Strategy
 from app.services.config_schema import discover_config_schema
+from app.services.schema_validation import has_format
 from shared.artifacts import ArtifactLocation, ArtifactStoreError, materialize
 
 
@@ -41,7 +42,7 @@ def refresh_schemas(factory=SessionLocal, *, slug=None) -> list[dict[str, str]]:
                 strategy.requires_market_data = any(
                     key in schema["properties"] for key in ("instrument_id", "bar_type")
                 ) or any(
-                    field.get("format") in {"instrument-id", "bar-type"}
+                    has_format(field, "instrument-id") or has_format(field, "bar-type")
                     for field in schema["properties"].values()
                 )
                 db.commit()

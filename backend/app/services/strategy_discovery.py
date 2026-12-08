@@ -10,6 +10,7 @@ from shared.artifacts import ArtifactLocation
 from shared.artifacts import ArtifactStoreError
 from shared.artifacts import materialize
 from app.services.config_schema import discover_config_schema, schema_defaults
+from app.services.schema_validation import has_format
 
 
 @dataclass(frozen=True)
@@ -67,7 +68,7 @@ def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStr
     requires_market_data = any(
         name in config_schema["properties"] for name in ("instrument_id", "bar_type")
     ) or any(
-        field.get("format") in {"instrument-id", "bar-type"}
+        has_format(field, "instrument-id") or has_format(field, "bar-type")
         for field in config_schema["properties"].values()
     )
     module_name = f"strategies.{slug}"

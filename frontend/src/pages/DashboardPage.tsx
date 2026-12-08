@@ -1,4 +1,8 @@
-import { configError, effectiveConfig } from "@/lib/strategy-config";
+import {
+  configError,
+  effectiveConfig,
+  configInstruments,
+} from "@/lib/strategy-config";
 import {
   Dialog,
   DialogContent,
@@ -603,6 +607,18 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
 
   function handleRunBacktestForm(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (!e.currentTarget.checkValidity()) {
+      const invalid = e.currentTarget.querySelector<
+        HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement
+      >(":invalid");
+      const details = invalid?.closest("details");
+      if (details) details.open = true;
+      invalid?.reportValidity();
+      toast.error(
+        "Complete the required parameters and fix invalid values before running.",
+      );
+      return;
+    }
     launchBacktestForStrategy(effectiveBtStrategyId, true);
   }
 
@@ -698,8 +714,9 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                         s,
                         deploymentConfigs[s.id] ?? {},
                       );
-                      const instrument = String(
-                        deploymentConfig.instrument_id ?? "",
+                      const instruments = configInstruments(
+                        s,
+                        deploymentConfig,
                       );
                       const venue =
                         selectedProfile?.adapter === "binance"
@@ -710,8 +727,9 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                       const configProblem =
                         configError(s, deploymentConfig) ||
                         (venue &&
-                        instrument &&
-                        !instrument.endsWith(`.${venue}`)
+                        instruments.some(
+                          (instrument) => !instrument.endsWith(`.${venue}`),
+                        )
                           ? `This connection requires a .${venue} instrument ID and matching bar type.`
                           : null);
                       const isDeployingThis =
@@ -1085,6 +1103,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
               </CardHeader>
               <CardContent className="space-y-6">
                 <form
+                  noValidate
                   onSubmit={handleRunBacktestForm}
                   className="grid items-end gap-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5 sm:grid-cols-2 lg:grid-cols-6"
                 >

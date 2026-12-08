@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Select } from "@/components/ui/input";
-import { effectiveConfig, valueError } from "@/lib/strategy-config";
+import {
+  effectiveConfig,
+  valueError,
+  fieldVariants,
+} from "@/lib/strategy-config";
 import type { ConfigFieldSchema, Strategy } from "@/lib/api";
 
 function JsonInput({
@@ -44,6 +48,13 @@ function JsonInput({
         aria-describedby={error ? `${id}-error` : undefined}
         onChange={(event) => {
           setText(event.target.value);
+          if (!event.target.value.trim() && !required) {
+            setError("");
+            event.target.setCustomValidity("");
+            lastSent.current = undefined;
+            onChange(undefined);
+            return;
+          }
           try {
             const parsed: unknown = JSON.parse(event.target.value);
             const problem = valueError(parsed, field, "Value");
@@ -59,8 +70,8 @@ function JsonInput({
                 : (cause as Error).message;
             setError(problem);
             event.target.setCustomValidity(problem);
-            lastSent.current = event.target.value;
-            onChange(event.target.value);
+            // Preserve the last valid value. Native validity blocks submission
+            // while this draft is invalid, including Any/string-union fields.
           }
         }}
       />
@@ -109,8 +120,12 @@ export function StrategyConfigEditor({
   const obsolete = Object.keys(current).filter(
     (key) => !Object.hasOwn(schema.properties, key),
   );
-  const update = (key: string, next: unknown) =>
-    onChange({ ...current, [key]: next });
+  const update = (key: string, next: unknown) => {
+    const changed = { ...current };
+    if (next === undefined) delete changed[key];
+    else changed[key] = next;
+    onChange(changed);
+  };
   const omit = (key: string) => {
     const next = { ...current };
     delete next[key];
@@ -151,16 +166,10 @@ export function StrategyConfigEditor({
         </div>
       )}
       {Object.entries(schema.properties).map(([key, declared]) => {
-        const variants = declared.anyOf?.filter(
-          (variant) => variant.type !== "null",
-        );
-        const field =
-          variants?.length === 1
-            ? { ...declared, ...variants[0], anyOf: undefined }
-            : declared;
-        const nullable =
-          declared.type === "null" ||
-          declared.anyOf?.some((variant) => variant.type === "null");
+        const variants = fieldVariants(declared);
+        const nonNull = variants.filter((variant) => variant.type !== "null");
+        const field = nonNull.length === 1 ? nonNull[0] : declared;
+        const nullable = variants.some((variant) => variant.type === "null");
         const item = current[key];
         const required = schema.required.includes(key);
         const id = `${strategy.id}-${key}`;

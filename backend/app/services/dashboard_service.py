@@ -715,48 +715,27 @@ class DashboardService:
             requires_market_data=False,
         )
 
-        if spec.requires_market_data and broker_block["adapter"] in {
-            "binance",
-            "bybit",
-        }:
+        from app.services.schema_validation import config_instruments
+
+        instruments = config_instruments(strategy_config, spec.config_schema)
+        if instruments and broker_block["adapter"] in {"binance", "bybit"}:
             venue = {"binance": "BINANCE", "bybit": "BYBIT"}[broker_block["adapter"]]
-            fields = spec.config_schema["properties"]
-            instrument_key = next(
-                (
-                    key
-                    for key, field in fields.items()
-                    if field.get("format") == "instrument-id"
-                ),
-                "instrument_id",
-            )
-            instrument = strategy_config.get(instrument_key)
-            if instrument is None:
-                bar_key = next(
-                    (
-                        key
-                        for key, field in fields.items()
-                        if field.get("format") == "bar-type"
-                    ),
-                    "bar_type",
-                )
-                bar = strategy_config.get(bar_key)
-                instrument = bar.rsplit("-", 4)[0] if isinstance(bar, str) else None
-            if not str(instrument or "").endswith("." + venue):
+            if any(not instrument.endswith("." + venue) for instrument in instruments):
                 raise BadRequestError(
-                    f"instrument_id must use the selected broker venue .{venue}."
+                    f"Every instrument/bar field must use the selected broker venue .{venue}."
                 )
             metadata = spec.profile.metadata if spec.profile else {}
-            instruments = metadata.get("instrument_ids")
+            restricted = metadata.get("instrument_ids")
             if (
-                instruments
+                restricted
                 and not metadata.get("load_all_instruments")
-                and instrument not in instruments
+                and any(instrument not in restricted for instrument in instruments)
             ):
                 raise BadRequestError(
-                    "instrument_id must be included in the broker profile instrument_ids."
+                    "Every instrument/bar field must be included in the broker profile instrument_ids."
                 )
-            if not instruments:
-                broker_block["config"]["instrument_ids"] = [instrument]
+            if not restricted:
+                broker_block["config"]["instrument_ids"] = instruments
 
         command = {
             "command": "deploy",

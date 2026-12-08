@@ -92,6 +92,8 @@ def upgrade():
     table = sa.table(
         "strategies",
         sa.column("module", sa.String()),
+        sa.column("source_url", sa.String()),
+        sa.column("source_path", sa.String()),
         sa.column("config_class", sa.String()),
         sa.column("config_schema", JSONB()),
     )
@@ -102,6 +104,8 @@ def upgrade():
             .where(
                 table.c.module == entry["module"],
                 table.c.config_class == entry["config_class"],
+                table.c.source_url == "local://strategies",
+                table.c.source_path == entry["module"].split(".")[-1] + ".py",
             )
             .values(config_schema=entry["schema"])
         )

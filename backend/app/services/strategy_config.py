@@ -25,7 +25,7 @@ def validate_strategy_config(
             validate_config(config, schema)
         except ConfigValidationError as exc:
             raise BadRequestError(str(exc)) from exc
-    for key, default in (defaults or {}).items():
+    for key, default in (defaults or {}).items() if schema is None else []:
         if isinstance(default, (dict, list)) and not isinstance(
             config.get(key), type(default)
         ):
@@ -78,7 +78,9 @@ def validate_strategy_config(
                 raise BadRequestError(f"{field} must be a positive integer.")
         if config[first] >= config[second]:
             raise BadRequestError(f"{first} must be less than {second}.")
-    for field in ("request_historical_bars", "close_positions_on_stop"):
+    for field in (
+        ("request_historical_bars", "close_positions_on_stop") if schema is None else []
+    ):
         if field in config and type(config[field]) is not bool:
             raise BadRequestError(f"{field} must be a boolean.")
 

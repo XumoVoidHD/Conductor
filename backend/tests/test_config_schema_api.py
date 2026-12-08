@@ -226,3 +226,97 @@ class Legacy(Strategy):
     assert response.json()["config"] == {"note": "application default"}
     with db_factory() as db:
         assert db.get(StrategyPreset, preset_id).config == {"note": "saved snapshot"}
+
+
+@pytest.mark.asyncio
+async def test_nullable_and_multiple_typed_instruments_preserve_venue_guards(
+    api, tmp_path
+):
+    client, _ = api
+    _, headers = await account(client, "bundle-user")
+    root = tmp_path / "strategies"
+    root.mkdir()
+    (root / "bundle.py").write_text("""
+class BundleConfig(StrategyConfig):
+    assets: list[InstrumentId] | None = None
+    bars: BarType | None = None
+class Bundle(Strategy):
+    pass
+""")
+    with patch("shared.artifacts.store.REPO_ROOT", tmp_path):
+        registered = await client.post(
+            "/api/v1/strategies", headers=headers, json={"filename": "bundle.py"}
+        )
+    assert registered.status_code == 201, registered.text
+    assert registered.json()["requires_market_data"] is True
+    broker_payload = {
+        "label": "All instruments",
+        "adapter": "bybit",
+        "environment": "testnet",
+        "credentials": {"api_key": "fake", "api_secret": "fake"},
+    }
+    broker = (
+        await client.post("/api/v1/brokers", headers=headers, json=broker_payload)
+    ).json()
+    restricted = (
+        await client.post(
+            "/api/v1/brokers",
+            headers=headers,
+            json={
+                **broker_payload,
+                "label": "Restricted",
+                "metadata": {"instrument_ids": [INSTRUMENT]},
+            },
+        )
+    ).json()
+    with patch.object(
+        ConductorClient, "enqueue_and_wait", new_callable=AsyncMock
+    ) as dispatch:
+        base = {
+            "strategy_id": "bundle",
+            "mode": "paper",
+            "broker_profile_id": broker["id"],
+        }
+        wrong = await client.post(
+            "/api/v1/nodes",
+            headers=headers,
+            json={**base, "config": {"assets": [INSTRUMENT, "BTCUSDT-PERP.BINANCE"]}},
+        )
+        assert wrong.status_code == 400, wrong.text
+        denied = await client.post(
+            "/api/v1/nodes",
+            headers=headers,
+            json={
+                **base,
+                "broker_profile_id": restricted["id"],
+                "config": {"assets": [INSTRUMENT, "BTCUSDT-LINEAR.BYBIT"]},
+            },
+        )
+        assert denied.status_code == 400, denied.text
+        dispatch.assert_not_awaited()
+        dispatch.return_value = {
+            "status": "ok",
+            "node_id": "nullable-worker",
+            "data": {"status": "Running"},
+        }
+        nullable = await client.post(
+            "/api/v1/nodes", headers=headers, json={**base, "config": {}}
+        )
+        assert nullable.status_code == 201, nullable.text
+        assert dispatch.call_args.args[0]["payload"]["strategy"]["config"] == {
+            "assets": None,
+            "bars": None,
+        }
+        dispatch.return_value = {
+            "status": "ok",
+            "node_id": "bundle-worker",
+            "data": {"status": "Running"},
+        }
+        actual = {"assets": [INSTRUMENT, "BTCUSDT-LINEAR.BYBIT"], "bars": BAR}
+        loaded = await client.post(
+            "/api/v1/nodes", headers=headers, json={**base, "config": actual}
+        )
+        assert loaded.status_code == 201, loaded.text
+        payload = dispatch.call_args.args[0]["payload"]
+        assert payload["broker"]["config"]["instrument_ids"] == actual["assets"]
+        assert payload["strategy"]["config"] == actual

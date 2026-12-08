@@ -135,3 +135,116 @@ class Observer(StrategyBase):
     assert actual.config_class == "ActualParams"
     assert actual.config_schema["required"] == ["quantity"]
     assert set(actual.config_schema["properties"]) == {"label", "quantity"}
+
+
+def test_nullable_union_constraints_and_custom_legacy_named_fields():
+    from types import SimpleNamespace
+    from app.core.errors import BadRequestError
+    from app.services.strategy_config import resolve_strategy_config
+
+    schema = discover_config_schema(
+        """
+class C(StrategyConfig):
+    tags: list[str] | None = []
+    request_historical_bars: int = 100
+    limit: Annotated[int | None, Meta(ge=1)] = None
+""",
+        "C",
+    )
+    strategy = SimpleNamespace(
+        slug="arbitrary",
+        config_schema=schema,
+        default_config={"tags": [], "request_historical_bars": 100},
+        requires_market_data=False,
+    )
+    assert resolve_strategy_config(strategy, {"tags": None})["tags"] is None
+    assert resolve_strategy_config(strategy)["request_historical_bars"] == 100
+    with pytest.raises(BadRequestError, match="minimum"):
+        resolve_strategy_config(strategy, {"limit": 0})
+    assert resolve_strategy_config(strategy, {"limit": 2})["limit"] == 2
+
+
+@pytest.mark.parametrize("expression", ['Decimal("bad")', "{1, 2}", 'b"x"', "1+2j"])
+def test_invalid_or_non_json_static_defaults_fail_cleanly(expression):
+    annotation = "Decimal" if expression.startswith("Decimal") else "Any"
+    with pytest.raises(SchemaDiscoveryError):
+        discover_config_schema(
+            f"class C(StrategyConfig):\n    value: {annotation} = {expression}", "C"
+        )
+
+
+def test_flat_unions_classic_aliases_and_python_mro():
+    schema = discover_config_schema(
+        """
+from typing import Optional as Opt
+from decimal import Decimal as D
+Size: TypeAlias = D
+class Root(StrategyConfig):
+    count: int = 1
+class A(Root):
+    pass
+class B(Root):
+    count: int = 2
+class C(A, B):
+    value: str | int | None = None
+    other: str | None | int = None
+    quantity: Size = D("0.25")
+    maybe: Opt[int] = None
+""",
+        "C",
+    )
+    assert schema["properties"]["count"]["default"] == 2
+    assert len(schema["properties"]["value"]["anyOf"]) == 3
+    assert len(schema["properties"]["other"]["anyOf"]) == 3
+    assert schema["properties"]["quantity"]["default"] == "0.25"
+    assert schema["properties"]["maybe"]["default"] is None
+
+
+def test_nullable_multi_instrument_extraction_and_cross_checks():
+    from app.services.schema_validation import config_instruments, validate_config
+
+    schema = discover_config_schema(
+        """
+class C(StrategyConfig):
+    first: InstrumentId | None = None
+    second: InstrumentId | None = None
+    barspec: BarType | None = None
+""",
+        "C",
+    )
+    config = {
+        "first": "ETHUSDT-LINEAR.BYBIT",
+        "second": "BTCUSDT-LINEAR.BYBIT",
+        "barspec": "BTCUSDT-LINEAR.BYBIT-1-MINUTE-LAST-EXTERNAL",
+    }
+    validate_config(config, schema)
+    assert config_instruments(config, schema) == [
+        "ETHUSDT-LINEAR.BYBIT",
+        "BTCUSDT-LINEAR.BYBIT",
+    ]
+    validate_config({"first": None, "second": None, "barspec": None}, schema)
+    assert config_instruments({"first": None}, schema) == []
+
+
+def test_typed_instrument_collections_are_loaded_without_inventing_fields():
+    from app.services.schema_validation import (
+        config_instruments,
+        has_format,
+        validate_config,
+    )
+
+    schema = discover_config_schema(
+        "class C(StrategyConfig):\n    assets: list[InstrumentId]\n    venues: dict[str, InstrumentId] = {}",
+        "C",
+    )
+    config = {
+        "assets": ["ETHUSDT-LINEAR.BYBIT", "BTCUSDT-LINEAR.BYBIT"],
+        "venues": {"extra": "SOLUSDT-LINEAR.BYBIT"},
+    }
+    validate_config(config, schema)
+    assert has_format(schema["properties"]["assets"], "instrument-id")
+    assert config_instruments(config, schema) == [
+        "ETHUSDT-LINEAR.BYBIT",
+        "BTCUSDT-LINEAR.BYBIT",
+        "SOLUSDT-LINEAR.BYBIT",
+    ]
