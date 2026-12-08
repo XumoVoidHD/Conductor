@@ -1,3 +1,4 @@
+import { deleteWorker } from "@/lib/node-actions";
 import {
   configError,
   effectiveConfig,
@@ -403,9 +404,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     }) => {
       const encodedId = encodeURIComponent(node_id);
       if (action === "delete") {
-        return api(`/api/v1/nodes/${encodedId}`, {
-          method: "DELETE",
-        });
+        return deleteWorker(node_id);
       }
       return api(`/api/v1/nodes/${encodedId}/${action}`, {
         method: "POST",
@@ -413,6 +412,8 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     },
     onSuccess: (_, { action }) => {
       toast.success(action.charAt(0).toUpperCase() + action.slice(1));
+    },
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["nodes"] });
       void qc.invalidateQueries({ queryKey: ["trades"] });
       void qc.invalidateQueries({ queryKey: ["strategies"] });
