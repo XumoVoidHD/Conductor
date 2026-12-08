@@ -35,7 +35,7 @@ Keep the three execution paths strictly separated:
 
 **Navigation notes for large / legacy-named files:**
 - `backend/app/services/dashboard_service.py` is a thin backwards-compatible composite facade over `StrategyService`, `NodeService`, and `ObserveService` (kept for deprecated `/api/v1/dashboard/*` aliases and legacy callers).
-- `frontend/src/pages/DashboardPage.tsx` (large page module) renders the main workspace sections (`strategies`, `nodes`, `backtests`, `trades`) routed from `frontend/src/App.tsx`.
+- `frontend/src/pages/DashboardPage.tsx` coordinates the main workspace shell and delegates domain views to `frontend/src/components/dashboard/` (`StrategiesSection.tsx`, `NodesSection.tsx`, `BacktestsSection.tsx`, `TradesSection.tsx`, `shared.tsx`).
 - `backend/tests/test_phase9.py` (Broker Vault / guards) and `backend/tests/test_phase10.py` (observability / audit / Alembic round-trip) use legacy phase names rather than domain names.
 
 ---

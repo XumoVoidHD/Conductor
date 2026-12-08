@@ -1,0 +1,149 @@
+import { BarChart3, FileText, Pause, Play } from "lucide-react";
+import { WorkerActionsMenu } from "@/components/WorkerActionsMenu";
+import {
+  LoadingRows,
+  StatusBadge,
+  TradingModeBadge,
+  type NodeAction,
+} from "@/components/dashboard/shared";
+import { SectionAnchor } from "@/components/layout/metrics";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+} from "@/components/ui/card";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableEmpty,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import type { TradingNode } from "@/lib/api";
+
+export interface NodesSectionProps {
+  nodes: TradingNode[];
+  isLoading: boolean;
+  filterNode: string;
+  isMutating: boolean;
+  onNodeAction: (action: NodeAction, nodeId: string) => void;
+  onOpenResults: (nodeId: string) => void;
+  onOpenLogs: (nodeId: string) => void;
+}
+
+export function NodesSection({
+  nodes,
+  isLoading,
+  filterNode,
+  isMutating,
+  onNodeAction,
+  onOpenResults,
+  onOpenLogs,
+}: NodesSectionProps) {
+  return (
+    <SectionAnchor id="nodes">
+      <Card>
+        <CardHeader>
+          <div>
+            <h1 className="font-heading text-xl font-semibold">Workers</h1>
+            <CardDescription>
+              Manage running and stopped strategies.
+            </CardDescription>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Worker</TableHead>
+                <TableHead>Strategy</TableHead>
+                <TableHead>Mode</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="text-right">Actions</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {isLoading ? (
+                <LoadingRows cols={5} />
+              ) : nodes.length === 0 ? (
+                <TableEmpty colSpan={5}>
+                  No nodes
+                  {filterNode ? " match filters" : ""}
+                </TableEmpty>
+              ) : (
+                nodes.map((n) => (
+                  <TableRow key={n.node_id}>
+                    <TableCell>
+                      <code className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-accent">
+                        {n.node_id}
+                      </code>
+                    </TableCell>
+                    <TableCell>{n.strategy_name || n.strategy_slug}</TableCell>
+                    <TableCell>
+                      <TradingModeBadge mode={n.trading_mode} />
+                    </TableCell>
+                    <TableCell>
+                      <StatusBadge
+                        status={n.status || (n.alive ? "Ready" : "Stopped")}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap justify-end gap-1">
+                        {String(n.status).toLowerCase() !== "running" && (
+                          <Button
+                            size="sm"
+                            variant="secondary"
+                            onClick={() => onNodeAction("run", n.node_id)}
+                            disabled={isMutating}
+                          >
+                            <Play className="h-3 w-3" />
+                            Run
+                          </Button>
+                        )}
+                        {String(n.status).toLowerCase() === "running" && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onNodeAction("halt", n.node_id)}
+                            disabled={isMutating}
+                          >
+                            <Pause className="h-3 w-3" />
+                            Halt
+                          </Button>
+                        )}
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onOpenResults(n.node_id)}
+                        >
+                          <BarChart3 className="h-3 w-3" />
+                          Results
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => onOpenLogs(n.node_id)}
+                        >
+                          <FileText className="h-3 w-3" />
+                          Logs
+                        </Button>
+                        <WorkerActionsMenu
+                          disabled={isMutating}
+                          onAction={(action) => onNodeAction(action, n.node_id)}
+                        />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
+    </SectionAnchor>
+  );
+}

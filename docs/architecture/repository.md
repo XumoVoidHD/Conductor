@@ -24,7 +24,7 @@ Conductor/
 ├── frontend/                       # Vite + React 19 + React Router v7 dashboard
 │   ├── src/
 │   │   ├── pages/                  # AuthPage.tsx, DashboardPage.tsx, SettingsPage.tsx, BacktestResultsPage.tsx, NotFoundPage.tsx
-│   │   ├── components/             # BrokerVault.tsx, DeploymentConfig.tsx, LogDialog.tsx, NodeResultsDialog.tsx, StrategyConfigEditor.tsx, WorkerActionsMenu.tsx, layout/, ui/
+│   │   ├── components/             # BrokerVault.tsx, DeploymentConfig.tsx, LogDialog.tsx, NodeResultsDialog.tsx, StrategyConfigEditor.tsx, WorkerActionsMenu.tsx, dashboard/ (StrategiesSection, NodesSection, BacktestsSection, TradesSection, shared), layout/, ui/
 │   │   └── lib/                    # api.ts, auth-context.tsx, settings-data.ts, strategy-config.ts, trading-mode-context.tsx, utils.ts
 │   ├── Dockerfile                  # npm build → nginx :5500
 │   ├── nginx.conf                  # Serves SPA + proxies ^~ /api/ (HTTP & WS) to backend:8000
