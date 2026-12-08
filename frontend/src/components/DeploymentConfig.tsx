@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { StrategyConfigEditor } from "./StrategyConfigEditor";
 import { Label, Select } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth-context";
@@ -59,12 +60,12 @@ export function DeploymentConfig({
           />
         </div>
       </details>
-      <a
+      <Link
         className="text-xs text-accent hover:underline"
-        href="#/settings/strategies"
+        to="/settings/strategies"
       >
         Manage reusable presets →
-      </a>
+      </Link>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { Link, Navigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowDownToLine,
@@ -174,11 +175,17 @@ function exportTradesCsv(trades: BacktestTrade[], filename: string) {
   downloadBlob([headers.join(","), ...rows].join("\n"), filename, "text/csv;charset=utf-8");
 }
 
-export function BacktestResultsPage({ jobId }: { jobId: string }) {
+export function BacktestResultsPage() {
+  const { id } = useParams<{ id: string }>();
+  const jobId = id?.trim() ?? "";
   const { user, logout } = useAuth();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const resizeObserverRef = useRef<ResizeObserver | null>(null);
   const [iframeHeight, setIframeHeight] = useState(1400);
+
+  useEffect(() => {
+    setIframeHeight(1400);
+  }, [jobId]);
 
   const reportQuery = useQuery({
     queryKey: ["backtest-report", user?.id, jobId],
@@ -291,18 +298,22 @@ export function BacktestResultsPage({ jobId }: { jobId: string }) {
     ? `${job.strategy_slug || "backtest"}_${job.symbol}_${job.timeframe}`
     : `backtest_${jobId}`;
 
+  if (!jobId) {
+    return <Navigate to="/backtests" replace />;
+  }
+
   return (
     <AppShell username={user?.username} redisOk={true} onLogout={logout}>
       <div className="space-y-6">
         <div className="glass flex flex-wrap items-center justify-between gap-4 px-6 py-5">
           <div className="space-y-2">
-            <a
-              href="#backtests"
+            <Link
+              to="/backtests"
               className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground"
             >
               <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               Back to Backtests
-            </a>
+            </Link>
             {job ? (
               <div className="flex flex-wrap items-center gap-3">
                 <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
@@ -388,10 +399,10 @@ export function BacktestResultsPage({ jobId }: { jobId: string }) {
                 <p className="text-base font-semibold text-foreground">Unable to load backtest report</p>
                 <p className="text-sm text-muted-foreground">{reportQuery.error.message}</p>
               </div>
-              <a href="#backtests" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+              <Link to="/backtests" className={buttonVariants({ variant: "secondary", size: "sm" })}>
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Return to Backtests
-              </a>
+              </Link>
             </CardContent>
           </Card>
         ) : job && (job.status.toLowerCase() === "queued" || job.status.toLowerCase() === "running") ? (
@@ -580,7 +591,7 @@ export function BacktestResultsPage({ jobId }: { jobId: string }) {
                 )}
               </CardHeader>
               <CardContent>
-                <Tabs defaultValue="trades">
+                <Tabs key={jobId} defaultValue="trades">
                   <TabsList>
                     <TabsTrigger value="trades">Trades ({trades.length})</TabsTrigger>
                     <TabsTrigger value="fills">Order Fills ({fills.length})</TabsTrigger>

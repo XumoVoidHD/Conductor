@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, Navigate, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { AppShell, PageIntro } from "@/components/layout/app-shell";
 import { BrokerVault } from "@/components/BrokerVault";
@@ -228,11 +229,15 @@ function StrategySettings() {
   );
 }
 
-export function SettingsPage({ section }: { section: string }) {
+export function SettingsPage() {
+  const { section } = useParams<{ section?: string }>();
+  const isValidSection =
+    section === "user" || section === "strategies" || section === "brokers";
   const { user, logout } = useAuth();
   const status = useQuery({
     queryKey: ["status", user?.id],
     queryFn: () => api<{ redis_ok: boolean }>("/api/v1/status"),
+    enabled: isValidSection,
   });
   const nodes = useQuery({
     queryKey: ["account-quota", user?.id],
@@ -240,7 +245,13 @@ export function SettingsPage({ section }: { section: string }) {
       api<{ node_count: number; max_trading_nodes: number }>(
         "/api/v1/nodes?limit=1",
       ),
+    enabled: isValidSection,
   });
+
+  if (!isValidSection) {
+    return <Navigate to="/settings/user" replace />;
+  }
+
   return (
     <AppShell
       username={user?.username}
@@ -257,18 +268,18 @@ export function SettingsPage({ section }: { section: string }) {
           ["strategies", "Strategies"],
           ["brokers", "Broker Vault"],
         ].map(([id, label]) => (
-          <a
+          <Link
             key={id}
-            href={`#/settings/${id}`}
+            to={`/settings/${id}`}
             aria-current={section === id ? "page" : undefined}
             className={`nav-pill px-4 py-2 ${section === id ? "border-accent text-accent" : ""}`}
           >
             {label}
-          </a>
+          </Link>
         ))}
-        <a href="#/" className="nav-pill px-4 py-2">
+        <Link to="/" className="nav-pill px-4 py-2">
           ← Dashboard
-        </a>
+        </Link>
       </nav>
       {section === "brokers" ? (
         <BrokerVault />

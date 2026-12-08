@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
   History,
@@ -14,11 +15,31 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
+export type DashboardSection = "strategies" | "nodes" | "backtests" | "trades";
+
+export function getDashboardSection(pathname: string): DashboardSection | null {
+  const normalized = pathname.replace(/\/+$/, "") || "/";
+  switch (normalized) {
+    case "/":
+    case "/strategies":
+    case "/overview":
+      return "strategies";
+    case "/nodes":
+      return "nodes";
+    case "/backtests":
+      return "backtests";
+    case "/trades":
+      return "trades";
+    default:
+      return null;
+  }
+}
+
 const NAV_ITEMS = [
-  { id: "strategies", label: "Deploy", icon: LayoutGrid },
-  { id: "nodes", label: "Workers", icon: Server },
-  { id: "backtests", label: "Backtests", icon: History },
-  { id: "trades", label: "Activity", icon: TrendingUp },
+  { id: "strategies", to: "/", label: "Deploy", icon: LayoutGrid },
+  { id: "nodes", to: "/nodes", label: "Workers", icon: Server },
+  { id: "backtests", to: "/backtests", label: "Backtests", icon: History },
+  { id: "trades", to: "/trades", label: "Activity", icon: TrendingUp },
 ] as const;
 
 interface AppShellProps {
@@ -34,19 +55,10 @@ export function AppShell({
   children,
   onLogout,
 }: AppShellProps) {
-  const isSettings = window.location.hash.startsWith("#/settings/");
-  const isBacktestDetail = window.location.hash.startsWith("#/backtests/");
-  const isSubpage = isSettings || isBacktestDetail;
-  const requestedSection = window.location.hash.replace(
-    /^#\/?(?:\?section=)?/,
-    "",
-  );
-  const activeSection = ["nodes", "backtests", "trades"].includes(
-    requestedSection,
-  )
-    ? requestedSection
-    : "strategies";
-  const showMode = !isSubpage && activeSection === "strategies";
+  const { pathname } = useLocation();
+  const normalizedPath = pathname.replace(/\/+$/, "") || "/";
+  const activeSection = getDashboardSection(normalizedPath);
+  const showMode = activeSection === "strategies";
   return (
     <div className="relative min-h-screen">
       <AmbientBackground />
@@ -55,9 +67,9 @@ export function AppShell({
         <div className="relative mx-auto max-w-[1400px] px-4 sm:px-6">
           <div className="flex h-14 items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr]">
             <div className="flex items-center justify-start">
-              <a href="#/" className="brand-mark shrink-0 text-xl sm:text-2xl">
+              <Link to="/" className="brand-mark shrink-0 text-xl sm:text-2xl">
                 Con<span>ductor</span>
-              </a>
+              </Link>
             </div>
 
             <div className="hidden justify-center md:flex">
@@ -100,10 +112,19 @@ export function AppShell({
                     ["strategies", "Strategies"],
                     ["brokers", "Broker Vault"],
                   ].map(([id, label]) => (
-                    <a
+                    <Link
                       key={id}
-                      href={`#/settings/${id}`}
-                      className="block rounded-lg px-3 py-2 text-sm hover:bg-white/10"
+                      to={`/settings/${id}`}
+                      aria-current={
+                        normalizedPath === `/settings/${id}`
+                          ? "page"
+                          : undefined
+                      }
+                      className={cn(
+                        "block rounded-lg px-3 py-2 text-sm hover:bg-white/10",
+                        normalizedPath === `/settings/${id}` &&
+                          "bg-white/10 text-accent",
+                      )}
                       onClick={(e) =>
                         e.currentTarget
                           .closest("details")
@@ -111,7 +132,7 @@ export function AppShell({
                       }
                     >
                       {label}
-                    </a>
+                    </Link>
                   ))}
                   <Button variant="ghost" size="sm" onClick={onLogout}>
                     <LogOut className="h-4 w-4" />
@@ -131,19 +152,15 @@ export function AppShell({
             {showMode && <TradingModeSwitcher />}
           </div>
 
-          {!isSubpage && (
+          {activeSection !== null && (
             <nav
               className="grid grid-cols-4 items-center gap-1 border-t border-white/[0.06] py-1.5 sm:flex sm:gap-2"
               aria-label="Sections"
             >
-              {NAV_ITEMS.map(({ id, label, icon: Icon }) => (
-                <a
+              {NAV_ITEMS.map(({ id, to, label, icon: Icon }) => (
+                <Link
                   key={id}
-                  href={
-                    window.location.hash.startsWith("#/settings/")
-                      ? `#/?section=${id}`
-                      : `#${id}`
-                  }
+                  to={to}
                   aria-current={activeSection === id ? "page" : undefined}
                   className={cn(
                     "nav-pill h-8 justify-center px-1 text-[11px] sm:shrink-0 sm:px-3.5 sm:text-xs",
@@ -156,7 +173,7 @@ export function AppShell({
                     aria-hidden="true"
                   />
                   {label}
-                </a>
+                </Link>
               ))}
             </nav>
           )}

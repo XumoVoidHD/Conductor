@@ -11,11 +11,11 @@ import { WorkerActionsMenu } from "@/components/WorkerActionsMenu";
 import { fetchAllStrategies, fetchAllBrokers } from "@/lib/settings-data";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link, useLocation } from "react-router-dom";
 import {
   BarChart3,
   ChevronLeft,
   ChevronRight,
-  ExternalLink,
   FileText,
   FlaskConical,
   Loader2,
@@ -24,7 +24,11 @@ import {
   RefreshCw,
 } from "lucide-react";
 import { toast } from "sonner";
-import { AppShell } from "@/components/layout/app-shell";
+import {
+  AppShell,
+  getDashboardSection,
+  type DashboardSection,
+} from "@/components/layout/app-shell";
 import { SectionAnchor } from "@/components/layout/metrics";
 import { LogDialog } from "@/components/LogDialog";
 import { NodeResultsDialog } from "@/components/NodeResultsDialog";
@@ -287,19 +291,13 @@ function newIdempotencyKey(): string {
   return `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}${Math.random().toString(16).slice(2)}`;
 }
 
-export function DashboardPage() {
+export function DashboardPage({ section }: { section?: DashboardSection }) {
   const { user, logout } = useAuth();
   const { mode: storedMode } = useTradingMode();
   const mode = storedMode === "live" ? "live" : "paper";
-  const requestedSection = window.location.hash.replace(
-    /^#\/?(?:\?section=)?/,
-    "",
-  );
-  const activeSection = ["nodes", "backtests", "trades"].includes(
-    requestedSection,
-  )
-    ? requestedSection
-    : "strategies";
+  const { pathname } = useLocation();
+  const activeSection: DashboardSection =
+    section ?? getDashboardSection(pathname) ?? "strategies";
   const qc = useQueryClient();
   const [filterNode, setFilterNode] = useState("");
   const [activeDeployment, setActiveDeployment] = useState<string | null>(null);
@@ -821,12 +819,12 @@ export function DashboardPage() {
                                     ) : brokerProfiles.length === 0 ? (
                                       <p className="text-[11px] text-muted-foreground">
                                         Add saved credentials in{" "}
-                                        <a
-                                          href="#/settings/brokers"
+                                        <Link
+                                          to="/settings/brokers"
                                           className="text-accent underline-offset-2 hover:underline"
                                         >
                                           Broker vault
-                                        </a>
+                                        </Link>
                                         .
                                       </p>
                                     ) : null}
@@ -1398,10 +1396,8 @@ export function DashboardPage() {
                             </TableCell>
                             <TableCell className="text-right">
                               {job.status.toLowerCase() === "completed" ? (
-                                <a
-                                  href={`#/backtests/${job.id}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
+                                <Link
+                                  to={`/backtests/${encodeURIComponent(job.id)}`}
                                   className={cn(
                                     buttonVariants({
                                       variant: "secondary",
@@ -1415,11 +1411,7 @@ export function DashboardPage() {
                                     aria-hidden="true"
                                   />
                                   Results
-                                  <ExternalLink
-                                    className="h-3 w-3 opacity-70"
-                                    aria-hidden="true"
-                                  />
-                                </a>
+                                </Link>
                               ) : (
                                 <span className="text-xs text-muted-foreground">
                                   —
