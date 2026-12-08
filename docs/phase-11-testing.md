@@ -136,3 +136,50 @@ HTTPS link returns 200. Existing trading workers were left running. The updated
 trading image is available for future workers. No manual production browser
 session or live broker execution was performed. Work is pushed on
 `fix/strategy-config-schema`; main has not been merged.
+
+## Browser deployment acceptance (2026-12-08)
+
+Used the shared T3 browser against the existing HTTPS application, with a new
+regular user account (`ui_verify_20261208`). These were actual UI submissions,
+not API-only simulations:
+
+| Strategy | Browser actions and runtime evidence |
+| --- | --- |
+| RunningPing | Created an empty named preset, saved a Binance Demo vault profile, selected both in Deploy, clicked Run; worker `tn-91e236cf` reached Running and repeatedly printed `running`. No market/sizing fields appeared. |
+| PingBars | Created BTC preset, verified mismatched instrument/bar rejection, edited it to ETH, selected it in Deploy, overrode the deployment back to BTC; `tn-5eb6e87d` reached Running and logged a real Binance Demo bar. Persisted preset remained ETH; deployment snapshot contained BTC and the selected broker profile ID, without a sizing field. |
+| EmaCross | Verified zero sizing is rejected, saved positive sizing, periods 200/201 and both boolean options false; `tn-2877a41f` reached Running, logged those periods and received bars. Stored snapshot preserved false values. |
+| HelloBars | Saved sizing and buy/sell thresholds 100000/100001; `tn-f20342e8` reached Running and logged received bars. Thresholds prevented orders during the check. |
+| RsiCross | Initially absent from the regular user's catalog because this existing strategy is private. Temporarily granted only the test account access as test setup. Verified required fields have no invented defaults, created a preset with periods 200/201 and booleans false; `tn-4b416afc` reached Running and received bars. |
+
+Also verified an incompatible Bybit configuration with the Binance profile is
+blocked visibly, presets survive navigation, preset editing does not mutate a
+deployed snapshot, and worker slot limits are enforced. Test workers were run
+only against Binance Demo in paper mode. Historical data was disabled for
+EMA/RSI and periods kept above the small number of received bars. No exchange
+orders were submitted. Existing user workers were not modified.
+
+Browser testing found two additional issues, fixed separately:
+
+- #29 / `00a5fcc`: Docker network changes could drop a successful delete response,
+  causing a false failure and stale worker quota. The UI now reconciles a lost
+  response through bounded read-only probes, never repeats DELETE, preserves
+  authorization/HTTP errors, and invalidates worker queries after either outcome.
+  Six regression tests cover successful, ambiguous, still-existing, and auth cases.
+  Codex review identified an account-switch edge case; `d535af3` binds all probes
+  and result checks to the initiating auth generation, including ownership 404s.
+- #30 / `32d3bef`: schema validation appeared twice in deployment dialogs. The
+  editor now owns the schema summary while the dashboard retains broker guards.
+
+All 17 frontend tests pass via `npm test`; frontend CI now runs them before build.
+Final browser recheck passed on the rebuilt frontend: deleting HelloBars
+naturally reproduced `ERR_NETWORK_CHANGED`. Browser request tracing observed
+exactly one failed DELETE followed by one GET returning 404, the worker vanished,
+and quota became 1/2 without a false error. Opening an incomplete RsiCross deploy
+then showed exactly one schema summary. Preset duplication and confirmed deletion
+also passed. RsiCross Results showed zero placed orders and zero trades.
+
+Codex `gpt-6.1-sol` at medium reviewed the browser fixes. Its sole finding was the
+session-switch race corrected in `d535af3` with two additional regression tests.
+All 17 frontend tests and the production build passed after that fix. No backend
+or worker source changed during browser acceptance. PR #28 contains the full
+change; merge remains conditional on passing CI.
