@@ -518,6 +518,43 @@ def _collect_strategy_state(strategy: Strategy | None, strategy_id: StrategyId) 
     }
 
 
+def _collect_closed_positions(cache: Any, portfolio: Any) -> list[dict[str, Any]]:
+    """Collect closed positions from both ``positions_closed`` and ``position_snapshots``.
+
+    In Nautilus NETTING mode (e.g. Binance Futures One-Way), reusing a ``PositionId``
+    moves prior closed cycles into ``cache.position_snapshots()`` while the active
+    ``Position`` in ``cache.positions()`` is reopened, leaving ``positions_closed()`` empty.
+    """
+    closed_raw = _call(cache, "positions_closed", default=[])
+    closed_objs = list(closed_raw) if isinstance(closed_raw, (list, tuple, set)) else []
+    snapshots_raw = _call(cache, "position_snapshots", default=[])
+    snapshots = list(snapshots_raw) if isinstance(snapshots_raw, (list, tuple, set)) else []
+    for snap in snapshots:
+        is_closed = getattr(snap, "is_closed", None)
+        ts_closed = getattr(snap, "ts_closed", None)
+        side_str = _safe_str(getattr(snap, "side", None)) or ""
+        if is_closed is True or ts_closed is not None or side_str.upper().endswith("FLAT"):
+            closed_objs.append(snap)
+
+    seen_keys: set[tuple[Any, ...]] = set()
+    result: list[dict[str, Any]] = []
+    for pos in closed_objs:
+        item = _serialize_position(pos, portfolio=portfolio, cache=cache)
+        opening_id = item.get("opening_order_id")
+        closing_id = item.get("closing_order_id")
+        ts_opened = item.get("ts_opened")
+        ts_closed = item.get("ts_closed")
+        if opening_id and closing_id and ts_opened is not None and ts_closed is not None:
+            dedup_key: tuple[Any, ...] = ("cycle", opening_id, closing_id, ts_opened, ts_closed)
+        else:
+            dedup_key = ("id", item.get("id"), ts_opened, ts_closed)
+        if dedup_key in seen_keys:
+            continue
+        seen_keys.add(dedup_key)
+        result.append(item)
+    return result
+
+
 def build_node_snapshot(
     node: TradingNode,
     *,
@@ -556,10 +593,7 @@ def build_node_snapshot(
     )
     positions_closed = section(
         "positions_closed",
-        lambda: [
-            _serialize_position(p, portfolio=portfolio, cache=cache)
-            for p in (_call(cache, "positions_closed", default=[]) or [])
-        ],
+        lambda: _collect_closed_positions(cache, portfolio),
     )
     orders_open = section(
         "orders_open",
@@ -619,7 +653,10 @@ def build_node_snapshot(
             "open": positions_open or [],
             "closed": positions_closed or [],
             "open_count": _call(cache, "positions_open_count", default=len(positions_open or [])),
-            "closed_count": _call(cache, "positions_closed_count", default=len(positions_closed or [])),
+            "closed_count": max(
+                len(positions_closed or []),
+                int(_call(cache, "positions_closed_count", default=0) or 0),
+            ),
         },
         "orders": {
             "open": orders_open or [],

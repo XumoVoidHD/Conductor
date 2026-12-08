@@ -194,6 +194,155 @@ def _infer_currency(
     return "USD"
 
 
+def _reconstruct_closed_positions_from_orders(
+    placed_orders: list[dict[str, Any]],
+    currency: str,
+) -> list[dict[str, Any]]:
+    """Reconstruct closed netting position cycles from filled orders when ``positions.closed`` is empty.
+
+    In Nautilus NETTING mode without ``position_snapshots`` in older node snapshots,
+    reusing a ``PositionId`` overwrites the closed position when the next trade opens.
+    """
+    filled = [
+        o
+        for o in placed_orders
+        if str(o.get("status") or "").upper() in {"FILLED", "PARTIALLY_FILLED"}
+        and (parse_float(o.get("filled_qty")) or 0.0) > 0.0
+        and o.get("avg_px") is not None
+    ]
+    if len(filled) < 2:
+        return []
+
+    filled_chrono = sorted(
+        filled,
+        key=lambda o: (int(o.get("_ts_ns") or 0), str(o.get("client_order_id") or "")),
+    )
+
+    state: dict[tuple[str, str], dict[str, Any]] = {}
+    reconstructed: list[tuple[int, dict[str, Any]]] = []
+    eps = 1e-12
+
+    for order in filled_chrono:
+        instr = str(order.get("instrument_id") or "")
+        pos_key = str(order.get("position_id") or instr)
+        group_key = (pos_key, instr)
+        side_str = str(order.get("side") or "").upper()
+        if side_str not in {"BUY", "SELL"}:
+            continue
+
+        qty = float(parse_float(order.get("filled_qty")) or 0.0)
+        px = float(order["avg_px"])
+        comm = float(order.get("commissions") or 0.0)
+        ts_ns = int(order.get("_ts_ns") or 0)
+        ts_iso = order.get("timestamp")
+        delta = qty if side_str == "BUY" else -qty
+
+        st = state.setdefault(
+            group_key,
+            {
+                "net_qty": 0.0,
+                "avg_entry": 0.0,
+                "entry_comm": 0.0,
+                "opened_ns": 0,
+                "opened_at": None,
+                "cycle": 0,
+            },
+        )
+        net_qty = st["net_qty"]
+
+        if abs(net_qty) <= eps:
+            st["net_qty"] = delta
+            st["avg_entry"] = px
+            st["entry_comm"] = comm
+            st["opened_ns"] = ts_ns
+            st["opened_at"] = ts_iso
+            continue
+
+        if (net_qty > 0 and delta > 0) or (net_qty < 0 and delta < 0):
+            new_abs = abs(net_qty) + abs(delta)
+            st["avg_entry"] = (abs(net_qty) * st["avg_entry"] + abs(delta) * px) / new_abs
+            st["net_qty"] = net_qty + delta
+            st["entry_comm"] += comm
+            continue
+
+        # Reducing, closing, or flipping across zero.
+        close_qty = min(abs(net_qty), abs(delta))
+        frac_pos = close_qty / abs(net_qty)
+        frac_fill = close_qty / abs(delta)
+        used_entry_comm = st["entry_comm"] * frac_pos
+        used_exit_comm = comm * frac_fill
+        st["entry_comm"] -= used_entry_comm
+        remaining_comm = comm - used_exit_comm
+
+        if net_qty > 0:
+            pos_side = "LONG"
+            entry_side = "BUY"
+            gross_pnl = (px - st["avg_entry"]) * close_qty
+        else:
+            pos_side = "SHORT"
+            entry_side = "SELL"
+            gross_pnl = (st["avg_entry"] - px) * close_qty
+
+        total_comm = used_entry_comm + used_exit_comm
+        rpnl = gross_pnl - total_comm
+        outcome = "WIN" if rpnl > 0 else ("LOSS" if rpnl < 0 else "BREAKEVEN")
+        opened_ns = int(st["opened_ns"] or 0)
+        duration_seconds = (
+            round((ts_ns - opened_ns) / 1_000_000_000.0, 3)
+            if opened_ns > 0 and ts_ns >= opened_ns
+            else None
+        )
+        notional = st["avg_entry"] * close_qty
+        realized_return = (rpnl / notional) if notional > 0 else 0.0
+        st["cycle"] += 1
+
+        reconstructed.append(
+            (
+                ts_ns,
+                {
+                    "id": f"{pos_key}#{st['cycle']}",
+                    "instrument_id": instr or None,
+                    "side": pos_side,
+                    "entry": entry_side,
+                    "status": "CLOSED",
+                    "outcome": outcome,
+                    "quantity": f"{close_qty:.4f}".rstrip("0").rstrip(".") or "0",
+                    "avg_px_open": st["avg_entry"],
+                    "avg_px_close": px,
+                    "realized_pnl": f"{rpnl:.8f} {currency}".strip(),
+                    "realized_pnl_num": rpnl,
+                    "unrealized_pnl": None,
+                    "unrealized_pnl_num": None,
+                    "realized_return": realized_return,
+                    "commissions": total_comm,
+                    "duration_seconds": duration_seconds,
+                    "opened_at": st["opened_at"],
+                    "closed_at": ts_iso,
+                    "_currency": currency,
+                },
+            ),
+        )
+
+        new_net = net_qty + delta
+        if abs(new_net) <= eps:
+            st["net_qty"] = 0.0
+            st["avg_entry"] = 0.0
+            st["entry_comm"] = 0.0
+            st["opened_ns"] = 0
+            st["opened_at"] = None
+        elif (new_net > 0 and delta > 0) or (new_net < 0 and delta < 0):
+            st["net_qty"] = new_net
+            st["avg_entry"] = px
+            st["entry_comm"] = remaining_comm
+            st["opened_ns"] = ts_ns
+            st["opened_at"] = ts_iso
+        else:
+            st["net_qty"] = new_net
+
+    reconstructed.sort(key=lambda pair: pair[0])
+    return [item for _, item in reconstructed]
+
+
 def compute_node_results(
     snapshot: dict[str, Any],
     *,
@@ -359,7 +508,14 @@ def compute_node_results(
                     "_ts_ns": _timestamp_ns(ts_val),
                 },
             )
-    placed_orders.sort(key=lambda o: o.pop("_ts_ns", 0), reverse=True)
+    placed_orders.sort(key=lambda o: o.get("_ts_ns", 0), reverse=True)
+    if not closed_chrono and placed_orders:
+        reconstructed = _reconstruct_closed_positions_from_orders(placed_orders, currency)
+        if reconstructed:
+            closed_chrono = reconstructed
+            closed_positions = list(reversed(closed_chrono))
+    for o in placed_orders:
+        o.pop("_ts_ns", None)
 
     fills: list[dict[str, Any]] = []
     for raw in snapshot.get("fills") or []:

@@ -613,3 +613,79 @@ def test_snapshot_resolves_callable_unrealized_pnl_commissions_and_closed_fields
     assert ord_ser['ts_init'] == '1700000000000000000'
     assert ord_ser['ts_last'] == '1700000000500000000'
     assert ord_ser['commissions'] == ['0.25000000 USDT']
+
+
+def test_snapshot_collects_and_dedups_closed_position_snapshots() -> None:
+    from nautilus_trader.model.enums import OrderSide, PositionSide
+    from trading_node.snapshot import build_node_snapshot
+
+    closed_cycle_1 = SimpleNamespace(
+        id='BTCUSDT-PERP.BINANCE-BOTH-uuid1',
+        instrument_id='BTCUSDT-PERP.BINANCE',
+        strategy_id='EmaCross-000',
+        account_id='BINANCE-USDT_FUTURES-master',
+        side=PositionSide.FLAT,
+        entry=OrderSide.BUY,
+        is_open=False,
+        is_closed=True,
+        quantity='0.0000',
+        peak_qty='0.0020',
+        avg_px_open=47000.0,
+        avg_px_close=47100.0,
+        realized_pnl='0.12000000 USDT',
+        unrealized_pnl=lambda price=None: None,
+        realized_return=0.001,
+        commissions=lambda: ['0.04000000 USDT', '0.04000000 USDT'],
+        duration_ns=60_000_000_000,
+        ts_opened=1_700_000_000_000_000_000,
+        ts_closed=1_700_000_060_000_000_000,
+        opening_order_id='O-1',
+        closing_order_id='O-2',
+    )
+    # Duplicate cycle appearing in positions_closed as well
+    dup_cycle_1 = SimpleNamespace(**{**closed_cycle_1.__dict__, 'id': 'BTCUSDT-PERP.BINANCE-BOTH'})
+    open_snap = SimpleNamespace(
+        id='BTCUSDT-PERP.BINANCE-BOTH-open',
+        instrument_id='BTCUSDT-PERP.BINANCE',
+        side=PositionSide.LONG,
+        is_open=True,
+        is_closed=False,
+        ts_closed=None,
+    )
+
+    cache = SimpleNamespace(
+        positions_open=lambda: [],
+        positions_closed=lambda: [dup_cycle_1],
+        position_snapshots=lambda: [closed_cycle_1, open_snap],
+        positions_open_count=lambda: 0,
+        positions_closed_count=lambda: 0,
+        orders_open=lambda: [],
+        orders_closed=lambda: [],
+        orders_inflight=lambda: [],
+        orders_open_count=lambda: 0,
+        orders_closed_count=lambda: 0,
+        accounts=lambda: [],
+        instruments=lambda: [],
+        orders=lambda: [],
+        bar_types=lambda: [],
+        price=lambda *a, **kw: None,
+        quote_tick=lambda *a, **kw: None,
+        trade_tick=lambda *a, **kw: None,
+    )
+    node = Mock()
+    node.trader_id = 'TRADER-1'
+    node.is_running.return_value = True
+    node.cache = cache
+    node.portfolio = None
+    node.trader.strategies.return_value = []
+    node.kernel = SimpleNamespace(
+        loop=object(),
+        data_engine=SimpleNamespace(is_running=True),
+        exec_engine=SimpleNamespace(is_running=True),
+        risk_engine=SimpleNamespace(is_running=True),
+    )
+
+    snap = build_node_snapshot(node, strategy_id='EmaCross-000', node_id='tn-1', user_id='alice')
+    assert len(snap['positions']['closed']) == 1
+    assert snap['positions']['closed_count'] == 1
+    assert snap['positions']['closed'][0]['realized_pnl'] == '0.12000000 USDT'

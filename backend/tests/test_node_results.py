@@ -448,3 +448,136 @@ async def test_node_results_endpoint_tenant_live_cached_offline_and_stop(api, db
     assert after_stop.status_code == 200
     assert after_stop.json()["snapshot_source"] == "cached"
     assert after_stop.json()["metrics"]["total_pnl"] == pytest.approx(35.0)
+
+
+def test_compute_node_results_reconstructs_netting_closed_trades_from_orders() -> None:
+    snap = {
+        "positions": {
+            "open": [
+                {
+                    "id": "BTCUSDT-PERP.BINANCE-BOTH",
+                    "instrument_id": "BTCUSDT-PERP.BINANCE",
+                    "side": "LONG",
+                    "entry": "BUY",
+                    "quantity": "0.0020",
+                    "avg_px_open": 48000.0,
+                    "realized_pnl": "-0.04000000 USDT",
+                    "unrealized_pnl": "0.20000000 USDT",
+                    "commissions": ["0.04000000 USDT"],
+                    "ts_opened": 1_700_000_300_000_000_000,
+                },
+            ],
+            "closed": [],
+        },
+        "orders": {
+            "open": [],
+            "inflight": [],
+            "closed": [
+                {
+                    "client_order_id": "O-1",
+                    "position_id": "BTCUSDT-PERP.BINANCE-BOTH",
+                    "instrument_id": "BTCUSDT-PERP.BINANCE",
+                    "side": "BUY",
+                    "order_type": "MARKET",
+                    "status": "FILLED",
+                    "quantity": "0.0020",
+                    "filled_qty": "0.0020",
+                    "leaves_qty": "0.0000",
+                    "avg_px": 47000.0,
+                    "commissions": ["0.04000000 USDT"],
+                    "ts_last": 1_700_000_000_000_000_000,
+                },
+                {
+                    "client_order_id": "O-2",
+                    "position_id": "BTCUSDT-PERP.BINANCE-BOTH",
+                    "instrument_id": "BTCUSDT-PERP.BINANCE",
+                    "side": "SELL",
+                    "order_type": "MARKET",
+                    "status": "FILLED",
+                    "quantity": "0.0020",
+                    "filled_qty": "0.0020",
+                    "leaves_qty": "0.0000",
+                    "avg_px": 47500.0,
+                    "commissions": ["0.04000000 USDT"],
+                    "ts_last": 1_700_000_060_000_000_000,
+                },
+                {
+                    "client_order_id": "O-3",
+                    "position_id": "BTCUSDT-PERP.BINANCE-BOTH",
+                    "instrument_id": "BTCUSDT-PERP.BINANCE",
+                    "side": "BUY",
+                    "order_type": "MARKET",
+                    "status": "FILLED",
+                    "quantity": "0.0020",
+                    "filled_qty": "0.0020",
+                    "leaves_qty": "0.0000",
+                    "avg_px": 48000.0,
+                    "commissions": ["0.04000000 USDT"],
+                    "ts_last": 1_700_000_120_000_000_000,
+                },
+                {
+                    "client_order_id": "O-4",
+                    "position_id": "BTCUSDT-PERP.BINANCE-BOTH",
+                    "instrument_id": "BTCUSDT-PERP.BINANCE",
+                    "side": "SELL",
+                    "order_type": "MARKET",
+                    "status": "FILLED",
+                    "quantity": "0.0020",
+                    "filled_qty": "0.0020",
+                    "leaves_qty": "0.0000",
+                    "avg_px": 47800.0,
+                    "commissions": ["0.04000000 USDT"],
+                    "ts_last": 1_700_000_240_000_000_000,
+                },
+                {
+                    "client_order_id": "O-5",
+                    "position_id": "BTCUSDT-PERP.BINANCE-BOTH",
+                    "instrument_id": "BTCUSDT-PERP.BINANCE",
+                    "side": "BUY",
+                    "order_type": "MARKET",
+                    "status": "FILLED",
+                    "quantity": "0.0020",
+                    "filled_qty": "0.0020",
+                    "leaves_qty": "0.0000",
+                    "avg_px": 48000.0,
+                    "commissions": ["0.04000000 USDT"],
+                    "ts_last": 1_700_000_300_000_000_000,
+                },
+            ],
+        },
+        "fills": [],
+        "balances": [],
+        "portfolio": {},
+    }
+
+    res = compute_node_results(
+        snap,
+        node_id="tn-netting",
+        strategy_slug="ema_cross",
+        strategy_name="EmaCross",
+        broker_adapter="binance",
+        trading_mode="paper",
+        status="Running",
+        reachable=True,
+        snapshot_source="live",
+        captured_at="2026-12-08T12:20:00+00:00",
+    )
+    m = res["metrics"]
+    assert m["closed_trades"] == 2
+    assert m["open_trades"] == 1
+    assert m["total_trades"] == 3
+    assert m["winning_trades"] == 1
+    assert m["losing_trades"] == 1
+    assert m["win_rate_pct"] == pytest.approx(50.0)
+    # Trade 1: (47500-47000)*0.002 - 0.08 = +0.92; Trade 2: (47800-48000)*0.002 - 0.08 = -0.48
+    assert m["gross_profit"] == pytest.approx(0.92)
+    assert m["gross_loss"] == pytest.approx(-0.48)
+    assert m["profit_factor"] == pytest.approx(0.92 / 0.48)
+    assert m["avg_win"] == pytest.approx(0.92)
+    assert m["avg_loss"] == pytest.approx(-0.48)
+    assert m["largest_win"] == pytest.approx(0.92)
+    assert m["largest_loss"] == pytest.approx(-0.48)
+    assert m["max_win_streak"] == 1
+    assert m["max_loss_streak"] == 1
+    assert m["avg_duration_seconds"] == pytest.approx(90.0)
+    assert m["total_commissions"] == pytest.approx(0.20)
