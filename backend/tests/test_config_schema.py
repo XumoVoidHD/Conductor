@@ -248,3 +248,32 @@ def test_typed_instrument_collections_are_loaded_without_inventing_fields():
         "BTCUSDT-LINEAR.BYBIT",
         "SOLUSDT-LINEAR.BYBIT",
     ]
+
+
+def test_nullable_outer_constraints_cover_decimal_and_collection_variants():
+    from app.services.schema_validation import ConfigValidationError, validate_config
+
+    schema = discover_config_schema('''
+class C(StrategyConfig):
+    quantity: Annotated[Decimal | None, Meta(gt=0)] = None
+    tags: Annotated[list[str] | None, Meta(min_length=1)] = None
+    weights: Annotated[dict[str, int] | None, Meta(min_length=1)] = None
+''', 'C')
+    validate_config({'quantity': None, 'tags': None, 'weights': None}, schema)
+    validate_config({'quantity': '0.1', 'tags': ['a'], 'weights': {'a': 1}}, schema)
+    for invalid in [{'quantity': '-5'}, {'tags': []}, {'weights': {}}]:
+        with pytest.raises(ConfigValidationError):
+            validate_config(invalid, schema)
+
+
+def test_non_identifier_constructor_annotation_uses_matching_config_fallback(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.services.strategy_discovery.materialize", lambda _: tmp_path / "custom.py")
+    source = tmp_path / 'custom.py'
+    source.write_text('''
+class ObserverConfig(StrategyConfig):
+    enabled: bool = True
+class Observer(Strategy):
+    def __init__(self, config: ObserverConfig | None):
+        pass
+''')
+    assert discover_strategy_from_file(str(source)).config_class == 'ObserverConfig'

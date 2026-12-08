@@ -129,10 +129,18 @@ def _annotation(node: ast.AST, aliases: dict[str, ast.AST]) -> dict[str, Any]:
                         )
                     key = names[keyword.arg]
                     if keyword.arg in {"min_length", "max_length"}:
-                        suffix = {"array": "Items", "object": "Properties"}.get(
-                            schema.get("type"), "Length"
-                        )
-                        key = ("min" if keyword.arg == "min_length" else "max") + suffix
+                        def apply_length(target):
+                            if "anyOf" in target:
+                                for variant in target["anyOf"]:
+                                    apply_length(variant)
+                            elif target.get("type") != "null":
+                                suffix = {"array": "Items", "object": "Properties"}.get(
+                                    target.get("type"), "Length"
+                                )
+                                prefix = "min" if keyword.arg == "min_length" else "max"
+                                target[prefix + suffix] = ast.literal_eval(keyword.value)
+                        apply_length(schema)
+                        continue
                     schema[key] = ast.literal_eval(keyword.value)
             return schema
     kind = _name(node)

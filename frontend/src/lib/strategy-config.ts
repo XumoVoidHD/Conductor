@@ -90,7 +90,7 @@ export function valueError(
   }
   if (
     typeof value === "number" ||
-    (typeof value === "string" && field.format === "decimal")
+    (typeof value === "string" && fieldVariants(field).some((variant) => variant.format === "decimal"))
   ) {
     const compare = (bound: number) =>
       typeof value === "number"

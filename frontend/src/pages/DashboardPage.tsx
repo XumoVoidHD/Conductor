@@ -901,13 +901,16 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
                                           | HTMLTextAreaElement
                                           | HTMLSelectElement
                                         >("input, textarea, select");
-                                      if (
-                                        controls &&
-                                        !Array.from(controls).every((control) =>
-                                          control.reportValidity(),
-                                        )
-                                      )
+                                      const invalid = controls && Array.from(controls).find(
+                                        (control) => !control.checkValidity(),
+                                      );
+                                      if (invalid) {
+                                        const details = invalid.closest("details");
+                                        if (details) details.open = true;
+                                        invalid.reportValidity();
+                                        toast.error("Fix invalid configuration values before deploying.");
                                         return;
+                                      }
                                       const profileId =
                                         selectedProfileId || null;
                                       const config = effectiveConfig(

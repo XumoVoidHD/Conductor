@@ -129,3 +129,11 @@ test("required custom parameters are disclosed and the validation summary is out
   assert.match(html, /instrument_id.*required/);
   query.clear();
 });
+
+test("nullable decimal unions enforce outer bounds", () => {
+  const definition = strategy({quantity: {anyOf: [{type:'string', format:'decimal'}, {type:'null'}], exclusiveMinimum:0}});
+  assert.match(configError(definition, {quantity:'-5'}), /greater than 0/);
+  assert.match(configError(definition, {quantity:'0'}), /greater than 0/);
+  assert.equal(configError(definition, {quantity:'0.01'}), null);
+  assert.equal(configError(definition, {quantity:null}), null);
+});

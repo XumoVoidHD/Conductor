@@ -42,7 +42,7 @@ def validate_value(value: Any, schema: dict[str, Any], path: str) -> None:
     if kind and not valid.get(kind, False):
         invalid(f"must be {kind}.")
     numeric = value if type(value) in {int, float} else None
-    if schema.get("format") == "decimal" and isinstance(value, str):
+    if has_format(schema, "decimal") and isinstance(value, str):
         try:
             numeric = Decimal(value)
             if not numeric.is_finite():

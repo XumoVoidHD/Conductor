@@ -151,7 +151,7 @@ def _find_classes_via_ast(source: str, slug: str) -> tuple[str, str]:
                             annotation.value, str
                         ):
                             annotation = ast.parse(annotation.value, mode="eval").body
-                        return _base_name(annotation)
+                        return _base_name(annotation) or None
         return None
 
     config_name = constructor_config(strategy_node)
