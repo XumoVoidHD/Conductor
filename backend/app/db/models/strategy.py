@@ -71,6 +71,7 @@ class Strategy(Base):
         nullable=False,
         server_default="{}",
     )
+    config_schema: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     requires_market_data: Mapped[bool] = mapped_column(
         Boolean,
         nullable=False,

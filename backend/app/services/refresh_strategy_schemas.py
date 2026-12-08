@@ -1,0 +1,68 @@
+"""Operator command: safely refresh legacy schemas without changing defaults/presets.
+
+Run: python -m app.services.refresh_strategy_schemas [--slug my_strategy]
+Without --slug, only registrations lacking a schema are refreshed.
+"""
+
+import argparse
+
+from sqlalchemy import select
+
+from app.core.database import SessionLocal
+from app.db.models.strategy import Strategy
+from app.services.config_schema import discover_config_schema
+from shared.artifacts import ArtifactLocation, ArtifactStoreError, materialize
+
+
+def refresh_schemas(factory=SessionLocal, *, slug=None) -> list[dict[str, str]]:
+    results = []
+    with factory() as db:
+        query = select(Strategy)
+        query = (
+            query.where(Strategy.slug == slug)
+            if slug
+            else query.where(Strategy.config_schema.is_(None))
+        )
+        for strategy in db.scalars(query):
+            try:
+                location = ArtifactLocation.from_parts(
+                    strategy.source_url, strategy.source_path
+                )
+                source = materialize(location).read_text(encoding="utf-8")
+                schema = discover_config_schema(source, strategy.config_class)
+                strategy.config_schema = schema
+                db.commit()
+                results.append({"slug": strategy.slug, "status": "refreshed"})
+            except (ValueError, OSError, ArtifactStoreError) as exc:
+                db.rollback()
+                results.append(
+                    {
+                        "slug": strategy.slug,
+                        "status": "unavailable",
+                        "reason": type(exc).__name__,
+                    }
+                )
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--slug")
+    args = parser.parse_args()
+    results = refresh_schemas(slug=args.slug)
+    for result in results:
+        print(
+            f"{result['slug']}: {result['status']}"
+            + (
+                f" ({result['reason']}; update the artifact/config descriptor and retry)"
+                if "reason" in result
+                else ""
+            )
+        )
+    raise SystemExit(
+        1 if any(result["status"] != "refreshed" for result in results) else 0
+    )
+
+
+if __name__ == "__main__":
+    main()

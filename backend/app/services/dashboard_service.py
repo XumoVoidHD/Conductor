@@ -225,6 +225,7 @@ class DashboardService:
                 class_name=discovered.class_name,
                 config_class=discovered.config_class,
                 default_config=discovered.default_config,
+                config_schema=discovered.config_schema,
                 requires_market_data=discovered.requires_market_data,
                 created_by_user_id=None if as_system else self._user_pk,
                 is_global=as_system,

@@ -1,18 +1,16 @@
 """Discover strategy metadata from a local or cloud artifact."""
+
 from __future__ import annotations
 
 import ast
-import importlib
-import inspect
-import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from app.core.config import REPO_ROOT
 from shared.artifacts import ArtifactLocation
 from shared.artifacts import ArtifactStoreError
 from shared.artifacts import materialize
+from app.services.config_schema import discover_config_schema, schema_defaults
 
 
 @dataclass(frozen=True)
@@ -25,6 +23,7 @@ class DiscoveredStrategy:
     config_class: str
     default_config: dict[str, Any]
     requires_market_data: bool
+    config_schema: dict[str, Any]
     source_url: str
     source_path: str
 
@@ -64,28 +63,12 @@ def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStr
     class_name, config_class = _find_classes_via_ast(source, slug)
     description = _module_docstring(source)
 
-    default_config: dict[str, Any] = _defaults_from_ast(source, config_class)
-    requires_market_data = _ast_requires_market_data(source, config_class)
-
-    # Live import only works for in-repo strategies.* today
+    config_schema = discover_config_schema(source, config_class)
+    default_config = schema_defaults(config_schema)
+    requires_market_data = any(
+        name in config_schema["properties"] for name in ("instrument_id", "bar_type")
+    )
     module_name = f"strategies.{slug}"
-    if location.scheme == "local" and location.local_root_key == "strategies":
-        try:
-            if str(REPO_ROOT) not in sys.path:
-                sys.path.insert(0, str(REPO_ROOT))
-            mod = importlib.import_module(module_name)
-            strategy_cls = getattr(mod, class_name)
-            config_cls = getattr(mod, config_class)
-            defaults, needs_md = _defaults_from_config(config_cls)
-            if defaults:
-                default_config = defaults
-            requires_market_data = requires_market_data or needs_md
-            class_name = strategy_cls.__name__
-            config_class = config_cls.__name__
-            if strategy_cls.__doc__ and not description:
-                description = inspect.cleandoc(strategy_cls.__doc__).split("\n\n")[0]
-        except Exception:
-            pass
 
     return DiscoveredStrategy(
         slug=slug,
@@ -95,6 +78,7 @@ def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStr
         class_name=class_name,
         config_class=config_class,
         default_config=default_config,
+        config_schema=config_schema,
         requires_market_data=requires_market_data,
         source_url=location.source_url,
         source_path=location.source_path,
@@ -127,7 +111,9 @@ def _find_classes_via_ast(source: str, slug: str) -> tuple[str, str]:
         base_names = {_base_name(b) for b in node.bases}
         if "Strategy" in base_names:
             strategy_classes.append(node.name)
-        if "StrategyConfig" in base_names:
+        if "StrategyConfig" in base_names or any(
+            name in config_classes for name in base_names
+        ):
             config_classes.append(node.name)
 
     if not strategy_classes:
@@ -147,108 +133,3 @@ def _base_name(base: ast.expr) -> str:
     if isinstance(base, ast.Attribute):
         return base.attr
     return ""
-
-
-def _ast_requires_market_data(source: str, config_class: str) -> bool:
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return False
-    for node in tree.body:
-        if isinstance(node, ast.ClassDef) and node.name == config_class:
-            for item in node.body:
-                if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
-                    if item.target.id in {"instrument_id", "bar_type"}:
-                        return True
-    return False
-
-
-def _defaults_from_config(config_cls: type) -> tuple[dict[str, Any], bool]:
-    defaults: dict[str, Any] = {}
-    annotations = getattr(config_cls, "__annotations__", {}) or {}
-    requires_market_data = any(
-        name in {"instrument_id", "bar_type"} for name in annotations
-    )
-
-    fields = getattr(config_cls, "model_fields", None)
-    if fields:
-        for name, field in fields.items():
-            if name in {"instrument_id", "bar_type"}:
-                requires_market_data = True
-                continue
-            if field.is_required():
-                continue
-            value = field.default
-            if value is None and field.default_factory is not None:
-                try:
-                    value = field.default_factory()
-                except Exception:
-                    continue
-            serialized = _jsonable(value)
-            if serialized is not None:
-                defaults[name] = serialized
-        return defaults, requires_market_data
-
-    for name in annotations:
-        if name in {"instrument_id", "bar_type"}:
-            continue
-        if not hasattr(config_cls, name):
-            continue
-        value = getattr(config_cls, name)
-        if type(value).__name__ in {"Member", "FieldInfo"} or "member" in repr(type(value)).lower():
-            continue
-        if inspect.isdatadescriptor(value) or inspect.ismemberdescriptor(value):
-            continue
-        serialized = _jsonable(value)
-        if serialized is not None and not str(serialized).startswith("<member"):
-            defaults[name] = serialized
-
-    return defaults, requires_market_data
-
-
-def _defaults_from_ast(source: str, config_class: str) -> dict[str, Any]:
-    try:
-        tree = ast.parse(source)
-    except SyntaxError:
-        return {}
-    defaults: dict[str, Any] = {}
-    for node in tree.body:
-        if not isinstance(node, ast.ClassDef) or node.name != config_class:
-            continue
-        for item in node.body:
-            if not isinstance(item, ast.AnnAssign) or not isinstance(item.target, ast.Name):
-                continue
-            name = item.target.id
-            if name in {"instrument_id", "bar_type"} or item.value is None:
-                continue
-            try:
-                defaults[name] = ast.literal_eval(item.value)
-            except Exception:
-                if isinstance(item.value, ast.Call) and isinstance(item.value.func, ast.Name):
-                    if item.value.func.id == "Decimal" and item.value.args:
-                        try:
-                            defaults[name] = str(ast.literal_eval(item.value.args[0]))
-                        except Exception:
-                            pass
-    return defaults
-
-
-def _jsonable(value: Any) -> Any | None:
-    if value is None:
-        return None
-    if isinstance(value, (bool, int, float, str)):
-        return value
-    if isinstance(value, (list, tuple)):
-        out = [_jsonable(v) for v in value]
-        return out
-    try:
-        from decimal import Decimal
-
-        if isinstance(value, Decimal):
-            return str(value)
-    except Exception:
-        pass
-    try:
-        return str(value)
-    except Exception:
-        return None

@@ -67,6 +67,7 @@ class StrategyResponse(BaseModel):
     class_name: str
     config_class: str
     default_config: dict[str, Any]
+    config_schema: dict[str, Any] | None = None
     requires_market_data: bool
     is_global: bool
     created_by: str
