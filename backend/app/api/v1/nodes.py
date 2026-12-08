@@ -24,6 +24,7 @@ from app.schemas.node import NodeActionResponse
 from app.schemas.node import NodeDeployResponse
 from app.schemas.node import NodeListResponse
 from app.schemas.node import NodeResponse
+from app.schemas.node import NodeResultsResponse
 from app.schemas.node import NodeSnapshotResponse
 from app.services.dashboard_service import DashboardService
 
@@ -273,5 +274,30 @@ async def snapshot_node(
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
     return await _service(current_user, session_factory, redis_client).get_node_snapshot(
+        node_id,
+    )
+
+
+@router.get(
+    "/{node_id}/results",
+    summary="Trading node performance and trade results",
+    description=(
+        "Compute trade metrics (open trades, closed trades, placed orders, fills, "
+        "balances, realized/unrealized/total PnL, win/loss counts, win rate, "
+        "profit factor, streaks, commissions) from the live node or last cached snapshot."
+    ),
+    response_model=NodeResultsResponse,
+    responses={
+        404: {"model": ErrorEnvelope, "description": "Node not found"},
+        502: {"model": ErrorEnvelope, "description": "Trading node error"},
+    },
+)
+async def node_results(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _service(current_user, session_factory, redis_client).get_node_results(
         node_id,
     )

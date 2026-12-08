@@ -990,7 +990,21 @@ class DashboardService:
         if action not in allowed:
             raise BadRequestError(f"Unsupported action '{action}'")
 
-        await run_db(self._session_factory, lambda db: self._require_owned_node(db, node_id))
+        def _load_owned(db: Session) -> SimpleNamespace:
+            row = self._require_owned_node(db, node_id)
+            return self._snapshot_node_row(row)
+
+        snap = await run_db(self._session_factory, _load_owned)
+
+        if action in {"stop", "restart"}:
+            from app.services.node_control_client import fetch_node_snapshot
+
+            host, port = self._node_control_endpoint(snap)
+            try:
+                live_snap = await fetch_node_snapshot(host, port, timeout_sec=5.0)
+                await self._persist_last_snapshot(node_id, live_snap)
+            except (ConnectionError, RuntimeError, TimeoutError):
+                pass
 
         event = await self._dispatch_node_command(action, node_id)
 
@@ -1056,6 +1070,7 @@ class DashboardService:
             raise BadGatewayError(str(exc)) from exc
 
         if reachable:
+            await self._persist_last_snapshot(snap.node_id, snapshot)
             strategy_state = (snapshot.get("strategy") or {}).get("state")
             next_status: str | None = None
             if strategy_state == "running":
@@ -1083,6 +1098,97 @@ class DashboardService:
             "snapshot": snapshot,
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
+
+    async def get_node_results(self, node_ref: str) -> dict[str, Any]:
+        """Compute live or last-cached trade/order/PnL results for one node."""
+        from app.services.node_control_client import fetch_node_snapshot
+        from app.services.node_results import compute_node_results
+
+        def _load_ref_snap(db: Session) -> SimpleNamespace:
+            row = TradingNodeRepository(db).get_by_ref(node_ref)
+            if row is None or row.user_id != self._user_pk:
+                raise NotFoundError(f"Node '{node_ref}' not found for your account.")
+            return self._snapshot_node_row(row)
+
+        snap = await run_db(self._session_factory, _load_ref_snap)
+        host, port = self._node_control_endpoint(snap)
+        now_iso = datetime.now(timezone.utc).isoformat()
+        effective_status = snap.status
+
+        try:
+            live_snapshot = await fetch_node_snapshot(host, port)
+            reachable = True
+        except ConnectionError:
+            reachable = False
+            live_snapshot = None
+        except RuntimeError as exc:
+            raise BadGatewayError(str(exc)) from exc
+
+        if reachable and live_snapshot is not None:
+            await self._persist_last_snapshot(snap.node_id, live_snapshot)
+            strategy_state = (live_snapshot.get("strategy") or {}).get("state")
+            next_status: str | None = None
+            if strategy_state == "running":
+                next_status = "Running"
+            elif strategy_state in {"stopped", "missing"}:
+                if (live_snapshot.get("health") or {}).get("node_running"):
+                    next_status = "Ready"
+            if next_status is not None and next_status != snap.status:
+                effective_status = next_status
+                await run_db(
+                    self._session_factory,
+                    lambda db: TradingNodeRepository(db).update_status(
+                        snap.node_id,
+                        status=next_status,
+                    ),
+                )
+            return compute_node_results(
+                live_snapshot,
+                node_id=snap.node_id,
+                strategy_slug=snap.strategy_slug,
+                strategy_name=snap.strategy_name,
+                broker_adapter=snap.broker_adapter,
+                trading_mode=snap.trading_mode,
+                status=effective_status,
+                reachable=True,
+                snapshot_source="live",
+                captured_at=str(live_snapshot.get("captured_at") or now_iso),
+            )
+
+        if snap.last_snapshot:
+            cached_at = (
+                snap.last_snapshot_at.isoformat()
+                if snap.last_snapshot_at is not None
+                else str(snap.last_snapshot.get("captured_at") or now_iso)
+            )
+            return compute_node_results(
+                snap.last_snapshot,
+                node_id=snap.node_id,
+                strategy_slug=snap.strategy_slug,
+                strategy_name=snap.strategy_name,
+                broker_adapter=snap.broker_adapter,
+                trading_mode=snap.trading_mode,
+                status=effective_status,
+                reachable=False,
+                snapshot_source="cached",
+                captured_at=cached_at,
+                offline_reason=f"Worker is currently {effective_status}; showing last captured snapshot.",
+            )
+
+        offline_snapshot = self._offline_snapshot(snap, host=host, port=port)
+        return compute_node_results(
+            offline_snapshot,
+            node_id=snap.node_id,
+            strategy_slug=snap.strategy_slug,
+            strategy_name=snap.strategy_name,
+            broker_adapter=snap.broker_adapter,
+            trading_mode=snap.trading_mode,
+            status=effective_status,
+            reachable=False,
+            snapshot_source="offline",
+            captured_at=now_iso,
+            offline_reason=str(offline_snapshot.get("offline_reason") or "Worker is offline."),
+        )
 
     async def list_traders(
         self,
@@ -1372,7 +1478,31 @@ class DashboardService:
             bootstrap_path=getattr(row, "bootstrap_path", None),
             created_at=getattr(row, "created_at", None),
             stopped_at=getattr(row, "stopped_at", None),
+            last_snapshot=getattr(row, "last_snapshot", None),
+            last_snapshot_at=getattr(row, "last_snapshot_at", None),
         )
+
+    async def _persist_last_snapshot(self, node_id: str, snapshot: dict[str, Any]) -> None:
+        raw_ts = snapshot.get("captured_at")
+        captured_at: datetime | None = None
+        if isinstance(raw_ts, str) and raw_ts.strip():
+            try:
+                iso = f"{raw_ts[:-1]}+00:00" if raw_ts.endswith("Z") else raw_ts
+                parsed = datetime.fromisoformat(iso)
+                captured_at = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+            except ValueError:
+                captured_at = None
+        try:
+            await run_db(
+                self._session_factory,
+                lambda db: TradingNodeRepository(db).save_last_snapshot(
+                    node_id,
+                    snapshot,
+                    captured_at=captured_at,
+                ),
+            )
+        except Exception:  # noqa: BLE001
+            logger.warning("Failed to persist last_snapshot for node=%s", node_id, exc_info=True)
 
     @staticmethod
     def _node_control_endpoint(snap: Any) -> tuple[str, int]:

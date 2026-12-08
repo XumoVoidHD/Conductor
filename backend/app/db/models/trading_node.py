@@ -95,6 +95,11 @@ class TradingNode(Base):
     )
     stopped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    last_snapshot_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
 
     user: Mapped[User] = relationship("User", back_populates="owned_trading_nodes")
     strategy: Mapped[Strategy | None] = relationship("Strategy")

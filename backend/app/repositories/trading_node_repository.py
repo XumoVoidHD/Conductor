@@ -163,6 +163,22 @@ class TradingNodeRepository:
         self._db.refresh(row)
         return row
 
+    def save_last_snapshot(
+        self,
+        node_id: str,
+        snapshot: dict[str, Any],
+        *,
+        captured_at: datetime | None = None,
+    ) -> TradingNode | None:
+        row = self.get_by_node_id(node_id)
+        if row is None:
+            return None
+        row.last_snapshot = snapshot
+        row.last_snapshot_at = captured_at or datetime.now(timezone.utc)
+        self._db.commit()
+        self._db.refresh(row)
+        return row
+
     @staticmethod
     def to_api_dict(row: TradingNode, *, live: dict[str, Any] | None = None) -> dict[str, Any]:
         status = (live or {}).get("status") or row.status

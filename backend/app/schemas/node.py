@@ -91,3 +91,117 @@ class NodeSnapshotResponse(BaseModel):
     queried_via: dict[str, Any]
     snapshot: dict[str, Any]
     captured_at: str
+
+
+class NodeResultsMetrics(BaseModel):
+    currency: str
+    total_trades: int
+    open_trades: int
+    closed_trades: int
+    placed_orders: int
+    open_orders: int
+    filled_orders: int
+    canceled_orders: int
+    rejected_orders: int
+    buy_orders: int
+    sell_orders: int
+    total_fills: int
+    winning_trades: int
+    losing_trades: int
+    breakeven_trades: int
+    win_rate_pct: float | None = None
+    loss_rate_pct: float | None = None
+    realized_pnl: float
+    unrealized_pnl: float
+    total_pnl: float
+    gross_profit: float
+    gross_loss: float
+    profit_factor: float | None = None
+    avg_trade_pnl: float | None = None
+    avg_win: float | None = None
+    avg_loss: float | None = None
+    largest_win: float | None = None
+    largest_loss: float | None = None
+    payoff_ratio: float | None = None
+    max_win_streak: int
+    max_loss_streak: int
+    total_commissions: float
+    avg_duration_seconds: float | None = None
+
+
+class NodeResultPosition(BaseModel):
+    id: str | None = None
+    instrument_id: str | None = None
+    side: str
+    entry: str | None = None
+    status: str
+    outcome: str | None = None
+    quantity: str | None = None
+    avg_px_open: float | None = None
+    avg_px_close: float | None = None
+    realized_pnl: str | None = None
+    realized_pnl_num: float | None = None
+    unrealized_pnl: str | None = None
+    unrealized_pnl_num: float | None = None
+    realized_return: float | None = None
+    commissions: float = 0.0
+    duration_seconds: float | None = None
+    opened_at: str | None = None
+    closed_at: str | None = None
+
+
+class NodeResultOrder(BaseModel):
+    client_order_id: str | None = None
+    venue_order_id: str | None = None
+    position_id: str | None = None
+    instrument_id: str | None = None
+    side: str | None = None
+    order_type: str | None = None
+    status: str | None = None
+    bucket: str
+    quantity: str | None = None
+    filled_qty: str | None = None
+    leaves_qty: str | None = None
+    price: str | None = None
+    avg_px: float | None = None
+    commissions: float = 0.0
+    timestamp: str | None = None
+
+
+class NodeResultFill(BaseModel):
+    client_order_id: str | None = None
+    instrument_id: str | None = None
+    side: str | None = None
+    filled_qty: str | None = None
+    avg_px: float | None = None
+    status: str | None = None
+    timestamp: str | None = None
+
+
+class NodeResultBalance(BaseModel):
+    account_id: str | None = None
+    account_type: str | None = None
+    currency: str | None = None
+    total: str | None = None
+    free: str | None = None
+    locked: str | None = None
+    total_num: float | None = None
+
+
+class NodeResultsResponse(BaseModel):
+    node_id: str
+    strategy_slug: str
+    strategy_name: str
+    broker_adapter: str
+    trading_mode: str
+    status: str
+    reachable: bool
+    snapshot_source: Literal["live", "cached", "offline"]
+    captured_at: str
+    offline_reason: str | None = None
+    metrics: NodeResultsMetrics
+    open_positions: list[NodeResultPosition]
+    closed_positions: list[NodeResultPosition]
+    placed_orders: list[NodeResultOrder]
+    fills: list[NodeResultFill]
+    balances: list[NodeResultBalance]
