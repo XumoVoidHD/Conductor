@@ -111,18 +111,28 @@ docker network rm conductor-test-net
 
 Branch `fix/strategy-config-schema` replaces name-based editor and sizing assumptions
 with persisted schemas discovered statically from each strategy's config class.
-Verification after commit `50cc8fd`:
+Verification through commit `4c99f9b`:
 
-- Backend: 69 tests and 10 subtests passed against disposable PostgreSQL/Redis,
+- Backend: 71 tests and 10 subtests passed against disposable PostgreSQL/Redis,
   including migration round trips, API validation, preset snapshots, and broker guards.
 - Trading: 25 tests and 15 subtests passed in the Nautilus image, including decoding
   custom field names through the actual config class; no exchange orders were sent.
-- Frontend: all 10 configuration checks passed; TypeScript and Vite production build
+- Frontend: all 11 configuration checks passed; TypeScript and Vite production build
   passed, including required-field visibility and nullable/multiple instrument cases.
 - Backend, frontend, and trading images rebuilt successfully. The existing Vite
   bundle-size advisory remains.
 
 Gemini Neon initially identified required-field submission and legacy validation
 blockers plus schema edge cases. Commit `50cc8fd` addresses those findings with
-regression coverage. A final independent recheck is pending before rollout and
-closing issue #27.
+regression coverage. The final Gemini Neon review (provider-reported model
+`gemini-4-neon-high`) passed with no remaining blocking findings. Its three
+non-blocking observations were fixed in `4c99f9b`: nullable collection/decimal
+constraints, collapsed invalid deployment inputs, and constructor fallback.
+
+Rollout: backed up the database privately, applied migration
+`012_strategy_config_schema`, confirmed all five registered strategies have
+schemas, and recreated backend/frontend only. Both are healthy; the existing
+HTTPS link returns 200. Existing trading workers were left running. The updated
+trading image is available for future workers. No manual production browser
+session or live broker execution was performed. Work is pushed on
+`fix/strategy-config-schema`; main has not been merged.
