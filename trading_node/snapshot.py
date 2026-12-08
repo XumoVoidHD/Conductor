@@ -85,10 +85,92 @@ def _call(obj: Any, method: str, *args: Any, default: Any = None) -> Any:
         return default
 
 
+def _resolve_commissions(obj: Any) -> list[str]:
+    raw = getattr(obj, "commissions", None)
+    if callable(raw):
+        try:
+            raw = raw()
+        except Exception:  # noqa: BLE001
+            return []
+    if raw is None:
+        return []
+    if isinstance(raw, (list, tuple, set)):
+        return [s for s in (_safe_str(item) for item in raw) if s is not None]
+    single = _safe_str(raw)
+    return [single] if single is not None else []
+
+
+def _lookup_mark_price(cache: Any, instrument_id: Any) -> Any:
+    if cache is None or instrument_id is None:
+        return None
+    try:
+        from nautilus_trader.model.enums import PriceType
+    except Exception:  # noqa: BLE001
+        PriceType = None
+
+    if PriceType is not None:
+        for pt_name in ("LAST", "MID", "MARK"):
+            pt = getattr(PriceType, pt_name, None)
+            if pt is None:
+                continue
+            price = _call(cache, "price", instrument_id, pt, default=None)
+            if price is not None:
+                return price
+
+    tick = _call(cache, "trade_tick", instrument_id, default=None)
+    if tick is not None and getattr(tick, "price", None) is not None:
+        return tick.price
+
+    bar_types = _call(cache, "bar_types", default=[]) or []
+    for bt in bar_types:
+        if getattr(bt, "instrument_id", None) == instrument_id or str(bt).startswith(f"{instrument_id}-"):
+            bar = _call(cache, "bar", bt, default=None)
+            if bar is not None and getattr(bar, "close", None) is not None:
+                return bar.close
+    return None
+
+
+def _resolve_position_unrealized_pnl(
+    position: Any,
+    *,
+    portfolio: Any = None,
+    cache: Any = None,
+) -> str | None:
+    if getattr(position, "is_closed", False):
+        return None
+    raw = getattr(position, "unrealized_pnl", None)
+    if raw is None:
+        return None
+    if not callable(raw):
+        return _safe_str(raw)
+
+    instrument_id = getattr(position, "instrument_id", None)
+    try:
+        price = _lookup_mark_price(cache, instrument_id)
+        if price is not None:
+            val = raw(price)
+            if val is not None:
+                return _safe_str(val)
+    except Exception:  # noqa: BLE001
+        pass
+
+    if portfolio is not None and instrument_id is not None:
+        port_fn = getattr(portfolio, "unrealized_pnl", None)
+        if callable(port_fn):
+            try:
+                val = port_fn(instrument_id)
+                if val is not None:
+                    return _safe_str(val)
+            except Exception:  # noqa: BLE001
+                pass
+    return None
+
+
 def _serialize_order(order: Any) -> dict[str, Any]:
     return {
         "client_order_id": _safe_str(getattr(order, "client_order_id", None)),
         "venue_order_id": _safe_str(getattr(order, "venue_order_id", None)),
+        "position_id": _safe_str(getattr(order, "position_id", None)),
         "instrument_id": _safe_str(getattr(order, "instrument_id", None)),
         "side": _enum_str(getattr(order, "side", None)),
         "order_type": _enum_str(getattr(order, "order_type", None)),
@@ -98,21 +180,39 @@ def _serialize_order(order: Any) -> dict[str, Any]:
         "leaves_qty": _safe_str(getattr(order, "leaves_qty", None)),
         "price": _safe_str(getattr(order, "price", None)),
         "avg_px": _safe_str(getattr(order, "avg_px", None)),
+        "ts_init": _safe_str(getattr(order, "ts_init", None)),
+        "ts_last": _safe_str(getattr(order, "ts_last", None)),
+        "commissions": _resolve_commissions(order),
         "strategy_id": _safe_str(getattr(order, "strategy_id", None)),
     }
 
 
-def _serialize_position(position: Any) -> dict[str, Any]:
+def _serialize_position(
+    position: Any,
+    *,
+    portfolio: Any = None,
+    cache: Any = None,
+) -> dict[str, Any]:
     return {
         "id": _safe_str(getattr(position, "id", None)),
         "instrument_id": _safe_str(getattr(position, "instrument_id", None)),
+        "entry": _enum_str(getattr(position, "entry", None)),
         "side": _enum_str(getattr(position, "side", None)),
         "quantity": _safe_str(getattr(position, "quantity", None)),
         "peak_qty": _safe_str(getattr(position, "peak_qty", None)),
         "avg_px_open": _safe_str(getattr(position, "avg_px_open", None)),
         "avg_px_close": _safe_str(getattr(position, "avg_px_close", None)),
         "realized_pnl": _safe_str(getattr(position, "realized_pnl", None)),
-        "unrealized_pnl": _safe_str(getattr(position, "unrealized_pnl", None)),
+        "unrealized_pnl": _resolve_position_unrealized_pnl(
+            position,
+            portfolio=portfolio,
+            cache=cache,
+        ),
+        "realized_return": _safe_float(getattr(position, "realized_return", None)),
+        "commissions": _resolve_commissions(position),
+        "duration_ns": _safe_str(getattr(position, "duration_ns", None)),
+        "opening_order_id": _safe_str(getattr(position, "opening_order_id", None)),
+        "closing_order_id": _safe_str(getattr(position, "closing_order_id", None)),
         "ts_opened": _safe_str(getattr(position, "ts_opened", None)),
         "ts_closed": _safe_str(getattr(position, "ts_closed", None)),
         "is_open": bool(getattr(position, "is_open", False)),
@@ -252,6 +352,33 @@ def _collect_indicators(strategy: Strategy | None) -> list[dict[str, Any]]:
     return result
 
 
+def _collect_venues(node: TradingNode) -> list[Any]:
+    cache = getattr(node, "cache", None)
+    if cache is None:
+        return []
+    seen: set[str] = set()
+    venues: list[Any] = []
+    for inst in (_call(cache, "instruments", default=[]) or []):
+        venue = getattr(inst, "venue", None) or getattr(getattr(inst, "id", None), "venue", None)
+        if venue is not None and str(venue) not in seen:
+            seen.add(str(venue))
+            venues.append(venue)
+    for acct in (_call(cache, "accounts", default=[]) or []):
+        acct_id = getattr(acct, "id", None)
+        venue = getattr(acct_id, "venue", None)
+        if venue is None and isinstance(acct_id, str) and "-" in acct_id:
+            try:
+                from nautilus_trader.model.identifiers import Venue
+
+                venue = Venue(acct_id.split("-", 1)[0])
+            except Exception:  # noqa: BLE001
+                venue = None
+        if venue is not None and str(venue) not in seen:
+            seen.add(str(venue))
+            venues.append(venue)
+    return venues
+
+
 def _collect_portfolio_stats(node: TradingNode) -> dict[str, Any]:
     portfolio = getattr(node, "portfolio", None)
     if portfolio is None:
@@ -260,6 +387,7 @@ def _collect_portfolio_stats(node: TradingNode) -> dict[str, Any]:
         "initialized": bool(getattr(portfolio, "initialized", False)),
         "is_completely_flat": _call(portfolio, "is_completely_flat", default=None),
     }
+    venues = _collect_venues(node)
     for method in (
         "net_exposures",
         "realized_pnls",
@@ -270,16 +398,46 @@ def _collect_portfolio_stats(node: TradingNode) -> dict[str, Any]:
         "margins_maint",
         "mark_values",
     ):
-        stats[method] = _to_jsonable(_call(portfolio, method, default=None))
+        raw = _call(portfolio, method, default=None)
+        if (raw is None or raw == {}) and venues and method != "mark_values":
+            merged: dict[str, Any] = {}
+            fn = getattr(portfolio, method, None)
+            if callable(fn):
+                for venue in venues:
+                    try:
+                        per_venue = fn(venue)
+                        if isinstance(per_venue, dict):
+                            for k, v in per_venue.items():
+                                merged[str(k)] = _to_jsonable(v)
+                    except Exception:  # noqa: BLE001
+                        continue
+            stats[method] = merged or _to_jsonable(raw)
+        else:
+            stats[method] = _to_jsonable(raw)
 
     analyzer = getattr(portfolio, "analyzer", None)
     if analyzer is not None:
+        pnls = _to_jsonable(_call(analyzer, "get_performance_stats_pnls", default=None))
+        general = _to_jsonable(_call(analyzer, "get_performance_stats_general", default=None))
+        returns = _to_jsonable(_call(analyzer, "get_performance_stats_returns", default=None))
         stats["analyzer"] = {
-            "sharpe_ratio": _to_jsonable(_call(analyzer, "sharpe_ratio", default=None)),
-            "sortino_ratio": _to_jsonable(_call(analyzer, "sortino_ratio", default=None)),
-            "profit_factor": _to_jsonable(_call(analyzer, "profit_factor", default=None)),
+            "sharpe_ratio": _to_jsonable(
+                _call(analyzer, "sharpe_ratio", default=None)
+                or (returns.get("Sharpe Ratio (252 days)") if isinstance(returns, dict) else None),
+            ),
+            "sortino_ratio": _to_jsonable(
+                _call(analyzer, "sortino_ratio", default=None)
+                or (returns.get("Sortino Ratio (252 days)") if isinstance(returns, dict) else None),
+            ),
+            "profit_factor": _to_jsonable(
+                _call(analyzer, "profit_factor", default=None)
+                or (returns.get("Profit Factor") if isinstance(returns, dict) else None),
+            ),
             "max_drawdown": _to_jsonable(_call(analyzer, "max_drawdown", default=None)),
-            "returns": _to_jsonable(_call(analyzer, "get_performance_stats_pnls", default=None)),
+            "pnls": pnls,
+            "general": general,
+            "returns_stats": returns,
+            "returns": pnls,
             "raw": _to_jsonable(_call(analyzer, "get_stats_pnls_by_currency", default=None)),
         }
     return stats
@@ -388,13 +546,20 @@ def build_node_snapshot(
             section_errors.append(f"{name}: {exc}")
             return None
 
+    portfolio = getattr(node, "portfolio", None)
     positions_open = section(
         "positions_open",
-        lambda: [_serialize_position(p) for p in (_call(cache, "positions_open", default=[]) or [])],
+        lambda: [
+            _serialize_position(p, portfolio=portfolio, cache=cache)
+            for p in (_call(cache, "positions_open", default=[]) or [])
+        ],
     )
     positions_closed = section(
         "positions_closed",
-        lambda: [_serialize_position(p) for p in (_call(cache, "positions_closed", default=[]) or [])],
+        lambda: [
+            _serialize_position(p, portfolio=portfolio, cache=cache)
+            for p in (_call(cache, "positions_closed", default=[]) or [])
+        ],
     )
     orders_open = section(
         "orders_open",

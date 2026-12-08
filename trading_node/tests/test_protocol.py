@@ -476,3 +476,140 @@ def test_ema_and_rsi_cross_error_messages_and_fill_logging() -> None:
         fake_log = Mock()
         cls.on_order_filled(SimpleNamespace(log=fake_log), event)
         fake_log.info.assert_called_once_with('Fill: BUY 0.001 @ 50000.0')
+
+
+def test_snapshot_resolves_callable_unrealized_pnl_commissions_and_closed_fields() -> None:
+    from nautilus_trader.common.enums import ComponentState
+    from nautilus_trader.model.enums import OrderSide, OrderStatus, OrderType, PositionSide
+    from nautilus_trader.model.identifiers import ClientOrderId, InstrumentId, PositionId, StrategyId
+    from nautilus_trader.model.objects import Money, Price, Quantity
+    from nautilus_trader.model.currencies import USDT
+    from trading_node.snapshot import build_node_snapshot
+
+    inst_id = InstrumentId.from_str('BTCUSDT-PERP.BINANCE')
+    mark_price = Price.from_str('50500.00')
+
+    open_pos = SimpleNamespace(
+        id=PositionId('P-OPEN-1'),
+        instrument_id=inst_id,
+        entry=OrderSide.BUY,
+        side=PositionSide.LONG,
+        quantity=Quantity.from_str('0.002'),
+        peak_qty=Quantity.from_str('0.002'),
+        avg_px_open=50000.0,
+        avg_px_close=None,
+        realized_pnl=Money(0, USDT),
+        unrealized_pnl=lambda px: Money(float(px) - 50000.0, USDT),
+        realized_return=0.0,
+        commissions=lambda: [Money(0.25, USDT)],
+        duration_ns=None,
+        opening_order_id=ClientOrderId('O-1'),
+        closing_order_id=None,
+        ts_opened=1_700_000_000_000_000_000,
+        ts_closed=None,
+        is_open=True,
+        is_closed=False,
+    )
+    closed_pos = SimpleNamespace(
+        id=PositionId('P-CLOSED-1'),
+        instrument_id=inst_id,
+        entry=OrderSide.SELL,
+        side=PositionSide.FLAT,
+        quantity=Quantity.from_str('0.000'),
+        peak_qty=Quantity.from_str('0.004'),
+        avg_px_open=51000.0,
+        avg_px_close=50000.0,
+        realized_pnl=Money(4.0, USDT),
+        unrealized_pnl=lambda _px: Money(999.0, USDT),
+        realized_return=0.0196,
+        commissions=lambda: [Money(0.4, USDT), Money(0.4, USDT)],
+        duration_ns=120_000_000_000,
+        opening_order_id=ClientOrderId('O-2'),
+        closing_order_id=ClientOrderId('O-3'),
+        ts_opened=1_700_000_100_000_000_000,
+        ts_closed=1_700_000_220_000_000_000,
+        is_open=False,
+        is_closed=True,
+    )
+    order = SimpleNamespace(
+        client_order_id=ClientOrderId('O-1'),
+        venue_order_id='V-1',
+        position_id=PositionId('P-OPEN-1'),
+        instrument_id=inst_id,
+        side=OrderSide.BUY,
+        order_type=OrderType.MARKET,
+        status=OrderStatus.FILLED,
+        quantity=Quantity.from_str('0.002'),
+        filled_qty=Quantity.from_str('0.002'),
+        leaves_qty=Quantity.from_str('0.000'),
+        price=None,
+        avg_px=50000.0,
+        ts_init=1_700_000_000_000_000_000,
+        ts_last=1_700_000_000_500_000_000,
+        commissions=lambda: [Money(0.25, USDT)],
+        strategy_id=StrategyId('EmaCross-000'),
+    )
+
+    cache = Mock()
+    cache.positions_open.return_value = [open_pos]
+    cache.positions_closed.return_value = [closed_pos]
+    cache.orders_open.return_value = []
+    cache.orders_closed.return_value = [order]
+    cache.orders_inflight.return_value = []
+    cache.orders.return_value = [order]
+    cache.accounts.return_value = []
+    cache.instruments.return_value = [SimpleNamespace(id=inst_id, venue=inst_id.venue)]
+    cache.bar_types.return_value = []
+    cache.price.return_value = mark_price
+    cache.positions_open_count.return_value = 1
+    cache.positions_closed_count.return_value = 1
+    cache.orders_open_count.return_value = 0
+    cache.orders_closed_count.return_value = 1
+
+    node = Mock()
+    node.trader_id = 'CONDUCTOR-TEST'
+    node.is_running.return_value = True
+    node.cache = cache
+    node.portfolio = None
+    node.trader.strategies.return_value = [
+        SimpleNamespace(
+            id='EmaCross-000',
+            state=ComponentState.RUNNING,
+            is_running=True,
+            is_stopped=False,
+            is_degraded=False,
+            is_faulted=False,
+            is_disposed=False,
+            order_id_count=3,
+            indicators_initialized=True,
+            config=SimpleNamespace(__dict__={}),
+            registered_indicators=[],
+        ),
+    ]
+    node.kernel = SimpleNamespace(
+        loop=object(),
+        data_engine=SimpleNamespace(is_running=True),
+        exec_engine=SimpleNamespace(is_running=True),
+        risk_engine=SimpleNamespace(is_running=True),
+    )
+
+    snap = build_node_snapshot(node, strategy_id='EmaCross-000', node_id='tn-1', user_id='alice')
+    open_ser = snap['positions']['open'][0]
+    assert open_ser['entry'] == 'BUY'
+    assert open_ser['unrealized_pnl'] == '500.00000000 USDT'
+    assert open_ser['commissions'] == ['0.25000000 USDT']
+
+    closed_ser = snap['positions']['closed'][0]
+    assert closed_ser['entry'] == 'SELL'
+    assert closed_ser['side'] == 'FLAT'
+    assert closed_ser['peak_qty'] == '0.004'
+    assert closed_ser['unrealized_pnl'] is None
+    assert closed_ser['duration_ns'] == '120000000000'
+    assert closed_ser['realized_return'] == pytest.approx(0.0196)
+    assert closed_ser['commissions'] == ['0.40000000 USDT', '0.40000000 USDT']
+
+    ord_ser = snap['orders']['closed'][0]
+    assert ord_ser['position_id'] == 'P-OPEN-1'
+    assert ord_ser['ts_init'] == '1700000000000000000'
+    assert ord_ser['ts_last'] == '1700000000500000000'
+    assert ord_ser['commissions'] == ['0.25000000 USDT']
