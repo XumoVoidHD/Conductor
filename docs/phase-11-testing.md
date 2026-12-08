@@ -106,3 +106,23 @@ docker network rm conductor-test-net
 2. **`trading`** (Python 3.12) — installs `requirements-trading.txt` and `pytest`; runs `PYTHONPATH=. python -m pytest -c /dev/null trading_node/tests -q`.
 3. **`frontend`** (Node 22 in `frontend/`) — runs `npm ci` and `npm run build`.
 4. **`docker`** — builds all four repository Dockerfiles (`backend/Dockerfile`, `docker/Dockerfile.conductor`, `docker/Dockerfile.trading-node`, and `frontend/Dockerfile` with context `frontend`) without pushing to a registry.
+
+## Source-derived strategy configuration verification (2026-12-08)
+
+Branch `fix/strategy-config-schema` replaces name-based editor and sizing assumptions
+with persisted schemas discovered statically from each strategy's config class.
+Verification after commit `50cc8fd`:
+
+- Backend: 69 tests and 10 subtests passed against disposable PostgreSQL/Redis,
+  including migration round trips, API validation, preset snapshots, and broker guards.
+- Trading: 25 tests and 15 subtests passed in the Nautilus image, including decoding
+  custom field names through the actual config class; no exchange orders were sent.
+- Frontend: all 10 configuration checks passed; TypeScript and Vite production build
+  passed, including required-field visibility and nullable/multiple instrument cases.
+- Backend, frontend, and trading images rebuilt successfully. The existing Vite
+  bundle-size advisory remains.
+
+Gemini Neon initially identified required-field submission and legacy validation
+blockers plus schema edge cases. Commit `50cc8fd` addresses those findings with
+regression coverage. A final independent recheck is pending before rollout and
+closing issue #27.
