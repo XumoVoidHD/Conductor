@@ -1,4 +1,4 @@
-"""Operator command: safely refresh legacy schemas without changing defaults/presets.
+"""Operator command: safely refresh legacy schemas while preserving declared application defaults and all saved presets.
 
 Run: python -m app.services.refresh_strategy_schemas [--slug my_strategy]
 Without --slug, only registrations lacking a schema are refreshed.
@@ -31,6 +31,19 @@ def refresh_schemas(factory=SessionLocal, *, slug=None) -> list[dict[str, str]]:
                 source = materialize(location).read_text(encoding="utf-8")
                 schema = discover_config_schema(source, strategy.config_class)
                 strategy.config_schema = schema
+                # Preserve application overrides only for fields still declared by
+                # the config class. Saved presets and worker snapshots are separate.
+                strategy.default_config = {
+                    key: value
+                    for key, value in (strategy.default_config or {}).items()
+                    if key in schema["properties"]
+                }
+                strategy.requires_market_data = any(
+                    key in schema["properties"] for key in ("instrument_id", "bar_type")
+                ) or any(
+                    field.get("format") in {"instrument-id", "bar-type"}
+                    for field in schema["properties"].values()
+                )
                 db.commit()
                 results.append({"slug": strategy.slug, "status": "refreshed"})
             except (ValueError, OSError, ArtifactStoreError) as exc:

@@ -197,7 +197,7 @@ class Legacy(Strategy):
             source_url="local://strategies",
             source_path="legacy.py",
             created_by_user_id=uuid.UUID(owner["id"]),
-            default_config={"note": "application default"},
+            default_config={"note": "application default", "obsolete": 1},
             requires_market_data=False,
         )
         db.add(strategy)
