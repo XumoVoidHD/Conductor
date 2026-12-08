@@ -65,6 +65,7 @@ export default {
       animation: {
         "fade-in": "fade-in 0.5s ease-out",
         "slide-up": "slide-up 0.5s ease-out",
+        "dialog-in": "dialog-in 0.2s ease-out",
         float: "float 8s ease-in-out infinite",
         "float-delayed": "float 8s ease-in-out 3s infinite",
       },
@@ -76,6 +77,10 @@ export default {
         "slide-up": {
           from: { opacity: "0", transform: "translateY(12px)" },
           to: { opacity: "1", transform: "translateY(0)" },
+        },
+        "dialog-in": {
+          from: { opacity: "0", transform: "translate(-50%, -50%) scale(0.98)" },
+          to: { opacity: "1", transform: "translate(-50%, -50%) scale(1)" },
         },
         float: {
           "0%, 100%": { transform: "translateY(0)" },

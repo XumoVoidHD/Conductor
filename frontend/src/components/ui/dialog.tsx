@@ -32,7 +32,7 @@ export const DialogContent = React.forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        "glass-strong fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 gap-0 overflow-hidden duration-200 data-[state=open]:animate-slide-up max-h-[85vh]",
+        "glass-strong fixed left-1/2 top-1/2 z-50 grid w-[calc(100%-2rem)] max-w-4xl -translate-x-1/2 -translate-y-1/2 gap-0 overflow-hidden duration-200 data-[state=open]:animate-dialog-in max-h-[85vh]",
         className,
       )}
       {...props}
