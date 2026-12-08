@@ -297,7 +297,7 @@ class DatabaseTests(unittest.TestCase):
         from app.api.v1.nodes import router
         from app.core.deps import get_async_redis
         from app.db.models.strategy import Strategy
-        from app.services.dashboard_service import DashboardService
+        from app.services.node_service import NodeService
         from conductor_node.redis_bus import RedisBus
         from conductor_node.schemas import ConductorEvent
         from conductor_node.service import process_command
@@ -322,7 +322,7 @@ class DatabaseTests(unittest.TestCase):
             api.dependency_overrides[get_async_redis] = lambda: client
             bus = RedisBus(url=os.environ['REDIS_URL'], commands_key='test-cmd:'+suffix, events_key='test-events:'+suffix, reply_key_prefix='test-reply:'+suffix)
             settings = __import__('app.core.config', fromlist=['get_settings']).get_settings()
-            with patch.object(settings, 'conductor_commands_key', 'test-cmd:'+suffix), patch.object(settings, 'conductor_reply_key_prefix', 'test-reply:'+suffix), patch.object(settings, 'rate_limit_enabled', False), patch.object(DashboardService, '_resolve_deploy_broker_and_mode', return_value=({'adapter':'bybit','config':{'fixture':True}}, 'paper')):
+            with patch.object(settings, 'conductor_commands_key', 'test-cmd:'+suffix), patch.object(settings, 'conductor_reply_key_prefix', 'test-reply:'+suffix), patch.object(settings, 'rate_limit_enabled', False), patch.object(NodeService, '_resolve_deploy_broker_and_mode', return_value=({'adapter':'bybit','config':{'fixture':True}}, 'paper')):
                 async def worker():
                     for _ in range(5):
                         raw = await asyncio.to_thread(bus.blocking_dequeue_command, 5)
@@ -363,7 +363,7 @@ class DatabaseTests(unittest.TestCase):
             self.assertEqual([e.outcome for e in events if e.request_id=='denied-trace'], ['failure'])
 
     def test_strategy_registration_grant_outcomes_and_noop_replay(self):
-        from app.services.dashboard_service import DashboardService
+        from app.services.strategy_service import StrategyService
         from shared.artifacts import ArtifactLocation
         suffix = uuid.uuid4().hex
         a = User(username='owner'+suffix[:8], email=f'owner{suffix}@example.com', password_hash='unused')
@@ -372,8 +372,8 @@ class DatabaseTests(unittest.TestCase):
             db.add_all([a,b]); db.commit()
         discovered = SimpleNamespace(slug='fixture'+suffix, name='Fixture', description='fixture', module='fixture', class_name='Fixture', config_class='Config', default_config={}, config_schema={"version": 1, "type": "object", "properties": {}, "required": [], "additionalProperties": False}, requires_market_data=False, source_url='local://strategies', source_path='fixture.py', source_uri='local://strategies/fixture.py')
         async def scenario():
-            owner = DashboardService(a, session_factory=self.factory)
-            guest = DashboardService(b, session_factory=self.factory)
+            owner = StrategyService(a, session_factory=self.factory)
+            guest = StrategyService(b, session_factory=self.factory)
             try:
                 with patch('app.services.strategy_discovery.discover_strategy_from_location', return_value=discovered):
                     with log_context(request='register-trace'):

@@ -16,7 +16,7 @@ Conductor/
 │   │   ├── db/models/              # user, strategy, strategy_preset, broker_profile, trading_node, backtest_job, backtest_report, refresh_token, audit_event
 │   │   ├── repositories/           # user, strategy, broker_profile, trading_node, backtest, refresh_token
 │   │   ├── schemas/                # auth, backtest, broker, common, node, observe, strategy
-│   │   └── services/               # auth_service, audit, backtest_service, backtest_worker, broker_service, conductor_client, dashboard_service, docker_log_stream, idempotency, node_control_client, node_results, observe_log_stream, strategy_config, strategy_discovery
+│   │   └── services/               # auth_service, audit, backtest_service, backtest_worker, broker_service, conductor_client, dashboard_service (facade), deploy_broker, docker_log_stream, idempotency, node_control_client, node_results, node_service, node_snapshot_helpers, observe_log_stream, observe_service, service_base, strategy_config, strategy_discovery, strategy_service
 │   ├── alembic/versions/           # Migrations 001–011
 │   ├── bruno/                      # Bruno API collection (auth, audit, backtests, brokers, dashboard, health)
 │   ├── entrypoint.sh               # Auto-runs `alembic upgrade head` (with DB retry) before exec

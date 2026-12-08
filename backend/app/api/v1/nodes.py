@@ -26,7 +26,8 @@ from app.schemas.node import NodeListResponse
 from app.schemas.node import NodeResponse
 from app.schemas.node import NodeResultsResponse
 from app.schemas.node import NodeSnapshotResponse
-from app.services.dashboard_service import DashboardService
+from app.services.node_service import NodeService
+from app.services.observe_service import ObserveService
 
 router = APIRouter(
     prefix="/nodes",
@@ -39,8 +40,20 @@ def _service(
     current_user: User,
     session_factory: sessionmaker[Session],
     redis_client: aioredis.Redis,
-) -> DashboardService:
-    return DashboardService(
+) -> NodeService:
+    return NodeService(
+        current_user,
+        session_factory=session_factory,
+        redis_client=redis_client,
+    )
+
+
+def _observe_service(
+    current_user: User,
+    session_factory: sessionmaker[Session],
+    redis_client: aioredis.Redis,
+) -> ObserveService:
+    return ObserveService(
         current_user,
         session_factory=session_factory,
         redis_client=redis_client,
@@ -273,7 +286,11 @@ async def snapshot_node(
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return await _service(current_user, session_factory, redis_client).get_node_snapshot(
+    return await _observe_service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).get_node_snapshot(
         node_id,
     )
 
@@ -298,6 +315,10 @@ async def node_results(
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
-    return await _service(current_user, session_factory, redis_client).get_node_results(
+    return await _observe_service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).get_node_results(
         node_id,
     )

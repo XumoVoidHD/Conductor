@@ -8,7 +8,7 @@ from sqlalchemy import select
 from app.core.errors import QuotaExceededError
 from app.core.ws_auth import consume_ws_ticket
 from app.db.models import User, Strategy, TradingNode
-from app.services.dashboard_service import DashboardService
+from app.services.node_service import NodeService
 from app.services.conductor_client import ConductorClient
 
 pytestmark = pytest.mark.asyncio
@@ -76,7 +76,7 @@ async def test_tenant_node_actions_strategy_access_and_pagination(api, db_factor
     for _ in range(2):
         assert (await client.post('/api/v1/strategies/private/access', json={'username': 'bob'}, headers=a)).status_code == 201
     assert (await client.get('/api/v1/strategies', headers=b)).json()['total'] == 1
-    with patch.object(DashboardService, '_live_nodes_by_id', new_callable=AsyncMock, return_value={}):
+    with patch.object(NodeService, '_live_nodes_by_id', new_callable=AsyncMock, return_value={}):
         first = (await client.get('/api/v1/nodes?limit=1', headers=a)).json()
         second = (await client.get('/api/v1/nodes?limit=1&offset=1', headers=a)).json()
         assert first['total'] == 2 and first['has_more'] is True
@@ -93,7 +93,7 @@ async def test_stopped_quota_delete_and_node_gone(api, db_factory):
     seed(db_factory, owner['id'], count=2)
     with db_factory() as db:
         user = db.get(User, uuid.UUID(owner['id']))
-        service = DashboardService(user, session_factory=db_factory)
+        service = NodeService(user, session_factory=db_factory)
         with pytest.raises(QuotaExceededError):
             service._assert_node_quota(db)
     response = await client.post('/api/v1/nodes', headers=headers, json={'strategy_id': 'private', 'mode': 'paper'})
@@ -125,7 +125,7 @@ async def test_idempotency_replay_conflict_and_user_scope(api):
     app.dependency_overrides[get_async_redis] = lambda: real
     key = 'phase11-' + uuid.uuid4().hex
     try:
-        with patch.object(DashboardService, 'deploy_strategy', new_callable=AsyncMock, return_value=dict(status='ok', message='deployed', node_id='fixture', data={})) as deploy:
+        with patch.object(NodeService, 'deploy_strategy', new_callable=AsyncMock, return_value=dict(status='ok', message='deployed', node_id='fixture', data={})) as deploy:
             payload = {'strategy_id': 'fixture', 'mode': 'paper'}
             headers = {**a, 'Idempotency-Key': key}
             first = await client.post('/api/v1/nodes', json=payload, headers=headers)

@@ -22,7 +22,7 @@ Keep the three execution paths strictly separated:
 |------|------|---------|
 | HTTP API routes | `backend/app/api/v1/` | REST & WS endpoints registered in `router.py` (`dashboard.py` holds deprecated aliases only) |
 | Schemas | `backend/app/schemas/` | Pydantic request/response contracts |
-| Business logic | `backend/app/services/` | Services, `backtest_worker.py`, `node_results.py`, `strategy_config.py`, `conductor_client.py` |
+| Business logic | `backend/app/services/` | Domain services (`strategy_service.py`, `node_service.py`, `observe_service.py`, `backtest_service.py`, `broker_service.py`, `auth_service.py`), `deploy_broker.py`, `backtest_worker.py`, `node_results.py`, `strategy_config.py`, `conductor_client.py` |
 | Data layer | `backend/app/db/models/`, `backend/app/repositories/`, `backend/alembic/versions/` | SQLAlchemy 2 models, repositories, migrations (`001`–`011`) |
 | Orchestrator | `conductor_node/` | Redis command loop (`service.py`, `handlers.py`), Docker lifecycle (`deploy.py`, `docker_runtime.py`), port `registry.py`, startup `reconcile.py` |
 | Trading worker & backtester | `trading_node/` | Nautilus `TradingNode` + TCP server (`runtime.py`), `snapshot.py`, `backtest.py`, `observe.py`, `brokers/` |
@@ -34,7 +34,7 @@ Keep the three execution paths strictly separated:
 | Docs | `docs/` | Canonical architecture, API, and developer docs (`docs/README.md`) |
 
 **Navigation notes for large / legacy-named files:**
-- `backend/app/services/dashboard_service.py` (large service module) still implements core node/strategy/trade orchestration used by `nodes.py`, `strategies.py`, `observe.py`, and `dashboard.py`.
+- `backend/app/services/dashboard_service.py` is a thin backwards-compatible composite facade over `StrategyService`, `NodeService`, and `ObserveService` (kept for deprecated `/api/v1/dashboard/*` aliases and legacy callers).
 - `frontend/src/pages/DashboardPage.tsx` (large page module) renders the main workspace sections (`strategies`, `nodes`, `backtests`, `trades`) routed from `frontend/src/App.tsx`.
 - `backend/tests/test_phase9.py` (Broker Vault / guards) and `backend/tests/test_phase10.py` (observability / audit / Alembic round-trip) use legacy phase names rather than domain names.
 

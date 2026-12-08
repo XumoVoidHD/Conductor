@@ -21,7 +21,7 @@ from app.schemas.strategy import StrategyGrantAccessResponse
 from app.schemas.strategy import StrategyListResponse
 from app.schemas.strategy import StrategyRegisterRequest
 from app.schemas.strategy import StrategyResponse
-from app.services.dashboard_service import DashboardService
+from app.services.strategy_service import StrategyService
 
 router = APIRouter(
     prefix="/strategies",
@@ -34,8 +34,8 @@ def _service(
     current_user: User,
     session_factory: sessionmaker[Session],
     redis_client: aioredis.Redis,
-) -> DashboardService:
-    return DashboardService(
+) -> StrategyService:
+    return StrategyService(
         current_user,
         session_factory=session_factory,
         redis_client=redis_client,
