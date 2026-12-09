@@ -24,6 +24,7 @@ import { fetchAllBacktests } from "@/components/dashboard/shared";
 import { AppShell, PageIntro } from "@/components/layout/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   Card,
   CardContent,
@@ -470,24 +471,19 @@ export function StrategyBuilderPage() {
               </div>
 
               {isAdmin ? (
-                <div className="flex flex-col gap-1 pb-1 text-xs">
-                  <label className="flex cursor-pointer items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      checked={isPublic}
-                      onChange={(e) => setIsPublic(e.target.checked)}
-                    />
-                    Public (all users)
-                  </label>
+                <div className="flex flex-col gap-1.5 pb-1">
+                  <Checkbox
+                    checked={isPublic}
+                    onCheckedChange={setIsPublic}
+                    label="Public (all users)"
+                  />
                   {isPublic && (
-                    <label className="flex cursor-pointer items-center gap-1.5 text-muted-foreground">
-                      <input
-                        type="checkbox"
-                        checked={allowSourceView}
-                        onChange={(e) => setAllowSourceView(e.target.checked)}
-                      />
-                      Allow source view
-                    </label>
+                    <Checkbox
+                      checked={allowSourceView}
+                      onCheckedChange={setAllowSourceView}
+                      label="Allow source view"
+                      className="text-muted-foreground"
+                    />
                   )}
                 </div>
               ) : (
@@ -633,12 +629,45 @@ export function StrategyBuilderPage() {
                     <TabsTrigger value="config">Config Preview</TabsTrigger>
                     <TabsTrigger value="backtest">Backtest</TabsTrigger>
                   </TabsList>
-                  {publishedStrategy && (
-                    <Badge variant="running">
-                      Published · {publishedStrategy.slug} v
-                      {publishedStrategy.version ?? 1}
-                    </Badge>
-                  )}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {validation &&
+                      (validation.valid ? (
+                        <Badge
+                          variant="running"
+                          role="status"
+                          className="gap-1.5"
+                          title={
+                            validation.class_name
+                              ? `${validation.class_name} (${validation.config_class})`
+                              : "Valid Nautilus strategy"
+                          }
+                        >
+                          <CheckCircle2
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          Valid
+                        </Badge>
+                      ) : (
+                        <Badge
+                          variant="destructive"
+                          role="alert"
+                          className="gap-1.5"
+                        >
+                          <ShieldAlert
+                            className="h-3.5 w-3.5"
+                            aria-hidden="true"
+                          />
+                          Invalid
+                        </Badge>
+                      ))}
+                    {publishedStrategy && (
+                      <Badge variant="running">
+                        Published · {publishedStrategy.slug} v
+                        {publishedStrategy.version ?? 1}
+                      </Badge>
+                    )}
+                  </div>
                 </div>
 
                 <TabsContent value="code" className="space-y-4">
@@ -690,41 +719,26 @@ export function StrategyBuilderPage() {
                     />
                   </div>
 
-                  {validation && (
+                  {validation && !validation.valid && (
                     <div
-                      role={validation.valid ? "status" : "alert"}
-                      className={
-                        validation.valid
-                          ? "rounded-xl border border-success/30 bg-success/10 p-3 text-xs"
-                          : "rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs"
-                      }
+                      role="alert"
+                      className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs"
                     >
-                      {validation.valid ? (
-                        <div className="flex items-center gap-2 text-success">
-                          <CheckCircle2 className="h-4 w-4 shrink-0" />
-                          <span>
-                            Valid Nautilus strategy:{" "}
-                            <strong>{validation.class_name}</strong> (config{" "}
-                            <strong>{validation.config_class}</strong>)
-                          </span>
+                      <div className="space-y-1.5 text-destructive">
+                        <div className="flex items-center gap-2 font-semibold">
+                          <ShieldAlert className="h-4 w-4 shrink-0" />
+                          Validation failed
                         </div>
-                      ) : (
-                        <div className="space-y-1.5 text-destructive">
-                          <div className="flex items-center gap-2 font-semibold">
-                            <ShieldAlert className="h-4 w-4 shrink-0" />
-                            Validation failed
-                          </div>
-                          <ul className="list-disc space-y-1 pl-5">
-                            {validation.errors.map((err, idx) => (
-                              <li key={`${err.code}-${idx}`}>
-                                {err.line ? `Line ${err.line}: ` : ""}
-                                {err.message}{" "}
-                                <span className="opacity-70">({err.code})</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      )}
+                        <ul className="list-disc space-y-1 pl-5">
+                          {validation.errors.map((err, idx) => (
+                            <li key={`${err.code}-${idx}`}>
+                              {err.line ? `Line ${err.line}: ` : ""}
+                              {err.message}{" "}
+                              <span className="opacity-70">({err.code})</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
                     </div>
                   )}
                 </TabsContent>
