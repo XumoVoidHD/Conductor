@@ -32,14 +32,19 @@ class UserRepository:
         email: str,
         password_hash: str,
         role: UserRole = UserRole.USER,
-        trading_nodes: int = 2,
+        trading_nodes: int | None = None,
     ) -> User:
+        resolved_quota = (
+            trading_nodes
+            if trading_nodes is not None
+            else (5 if role == UserRole.ADMIN else 2)
+        )
         user = User(
             username=username,
             email=email,
             password_hash=password_hash,
             role=role,
-            trading_nodes=trading_nodes,
+            trading_nodes=resolved_quota,
             is_active=True,
         )
         self._db.add(user)
