@@ -12,8 +12,10 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.database import SessionLocal
 from app.core.database import run_db
+from app.core.errors import BadRequestError
 from app.core.errors import NotFoundError
 from app.core.logging import get_logger
+from app.db.models.strategy import DB_STRATEGY_SOURCE_URL
 from app.db.models.strategy import Strategy
 from app.db.models.strategy import StrategyAccess
 from app.db.models.user import User
@@ -24,6 +26,7 @@ from app.schemas.backtest import BacktestJobResponse
 from app.schemas.backtest import BacktestReportResponse
 
 from app.services.strategy_config import resolve_strategy_config
+from app.services.strategy_validator import ensure_valid_strategy_source
 
 logger = get_logger(__name__)
 
@@ -108,6 +111,15 @@ class BacktestService:
                     f"Unknown or inaccessible strategy '{payload.strategy_id}'.",
                 )
 
+            strategy_source_code: str | None = None
+            if strategy.source_url == DB_STRATEGY_SOURCE_URL:
+                if not strategy.source_code:
+                    raise BadRequestError(
+                        f"Database strategy '{strategy.slug}' is missing source code."
+                    )
+                ensure_valid_strategy_source(strategy.source_code, strategy.slug)
+                strategy_source_code = strategy.source_code
+
             merged_config = resolve_strategy_config(strategy, payload.config)
 
             row = BacktestRepository(db).create(
@@ -121,6 +133,7 @@ class BacktestService:
                 end_date=payload.end_date,
                 initial_balance=payload.initial_balance,
                 config=merged_config,
+                strategy_source_code=strategy_source_code,
                 status="queued",
                 result_summary=None,
                 error_message=None,

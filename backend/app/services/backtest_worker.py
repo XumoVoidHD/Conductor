@@ -19,7 +19,8 @@ from sqlalchemy import delete, select, text, update
 from app.core.database import SessionLocal, engine
 from app.db.models.backtest_job import BacktestJob
 from app.db.models.backtest_report import BacktestReport
-from app.db.models.strategy import Strategy
+from app.db.models.strategy import DB_STRATEGY_SOURCE_URL, Strategy
+from app.services.strategy_validator import validate_strategy_source
 
 logger = logging.getLogger(__name__)
 RESULT_PREFIX = "CONDUCTOR_BACKTEST_RESULT="
@@ -34,13 +35,16 @@ def claim_job() -> tuple[str, dict[str, Any]] | None:
         if job is None:
             return None
         strategy = db.get(Strategy, job.strategy_id) if job.strategy_id else None
+        source_code = job.strategy_source_code or (strategy.source_code if strategy else None)
         payload = {
             "symbol": job.symbol, "timeframe": job.timeframe,
             "start_date": job.start_date.isoformat(), "end_date": job.end_date.isoformat(),
             "initial_balance": job.initial_balance, "config": dict(job.config or {}),
             "strategy": {
+                "slug": strategy.slug if strategy else job.strategy_slug,
                 "module": strategy.module, "class_name": strategy.class_name,
                 "config_class": strategy.config_class, "source_url": strategy.source_url,
+                "source_code": source_code,
             } if strategy else None,
         }
         db.execute(delete(BacktestReport).where(BacktestReport.job_id == job.id))
@@ -79,6 +83,22 @@ def finish_job(job_id: str, result: dict[str, Any]) -> None:
         db.commit()
 
 
+def _cleanup_dir(path: Path) -> None:
+    if not path.exists():
+        return
+    for root, dirs, files in os.walk(path, topdown=True):
+        try:
+            os.chmod(root, 0o700)
+        except OSError:
+            pass
+        for name in files:
+            try:
+                os.chmod(Path(root) / name, 0o600)
+            except OSError:
+                pass
+    shutil.rmtree(path, ignore_errors=True)
+
+
 def execute_job(
     client: Any,
     job_id: str,
@@ -90,23 +110,18 @@ def execute_job(
 ) -> dict[str, Any]:
     if not payload["strategy"]:
         return {"status": "failed", "error_message": "The strategy for this backtest no longer exists."}
-    if payload["strategy"]["source_url"] != "local://strategies":
-        return {"status": "failed", "error_message": "Backtests currently support strategies bundled in local://strategies only."}
+    strategy_spec = dict(payload["strategy"])
+    source_url = strategy_spec.get("source_url")
+    if source_url not in {"local://strategies", DB_STRATEGY_SOURCE_URL}:
+        return {"status": "failed", "error_message": "Backtests currently support local://strategies or db://strategies only."}
     container = None
     job_dir: Path | None = None
     try:
+        run_payload = dict(payload)
+        source_code = strategy_spec.pop("source_code", None)
+        run_payload["strategy"] = strategy_spec
+
         volumes = {catalog_source: {"bind": "/catalog", "mode": "ro"}}
-        env = {
-            "BACKTEST_PAYLOAD": json.dumps(payload),
-            "MPLBACKEND": "Agg",
-            "MPLCONFIGDIR": "/tmp/matplotlib",
-            "XDG_CACHE_HOME": "/tmp",
-            "HOME": "/tmp",
-            "OPENBLAS_NUM_THREADS": "1",
-            "OMP_NUM_THREADS": "1",
-            "MKL_NUM_THREADS": "1",
-            "NUMEXPR_NUM_THREADS": "1",
-        }
         if output_dir and output_volume:
             base_dir = Path(output_dir)
             base_dir.mkdir(parents=True, exist_ok=True)
@@ -116,15 +131,65 @@ def execute_job(
                 pass
             job_dir = base_dir / job_id
             job_dir.mkdir(parents=True, exist_ok=True)
+            job_mode = 0o700
             try:
                 os.chown(job_dir, 65534, 65534)
             except OSError:
-                pass
+                job_mode = 0o777
             try:
-                os.chmod(job_dir, 0o700)
+                os.chmod(job_dir, job_mode)
             except OSError:
                 pass
             volumes[output_volume] = {"bind": "/backtest-runs", "mode": "rw"}
+
+        if source_url == DB_STRATEGY_SOURCE_URL:
+            slug = str(strategy_spec.get("slug") or "").strip()
+            if not slug:
+                module_name = str(strategy_spec.get("module") or "")
+                slug = module_name.split(".", 1)[1] if module_name.startswith("strategies.") else ""
+            if not slug or not slug.isidentifier():
+                return {"status": "failed", "error_message": "Invalid database strategy identifier."}
+            if not isinstance(source_code, str) or not source_code.strip():
+                return {"status": "failed", "error_message": "Database strategy is missing source code."}
+            validation = validate_strategy_source(source_code, slug)
+            if not validation.valid:
+                msg = validation.errors[0].message if validation.errors else "Invalid strategy source."
+                return {"status": "failed", "error_message": f"Strategy validation failed: {msg}"}
+            if job_dir is None:
+                return {"status": "failed", "error_message": "Backtest output directory is required for database strategies."}
+
+            artifacts_root = job_dir / "artifacts"
+            pkg_dir = artifacts_root / "strategies"
+            pkg_dir.mkdir(parents=True, exist_ok=True)
+            init_file = pkg_dir / "__init__.py"
+            strat_file = pkg_dir / f"{slug}.py"
+            init_file.write_text("", encoding="utf-8")
+            strat_file.write_text(source_code, encoding="utf-8")
+            for f in (init_file, strat_file):
+                try:
+                    os.chmod(f, 0o444)
+                except OSError:
+                    pass
+            for d in (pkg_dir, artifacts_root):
+                try:
+                    os.chmod(d, 0o555)
+                except OSError:
+                    pass
+            strategy_spec["artifact_dir"] = f"/backtest-runs/{job_id}/artifacts"
+            strategy_spec["module"] = f"strategies.{slug}"
+
+        env = {
+            "BACKTEST_PAYLOAD": json.dumps(run_payload),
+            "MPLBACKEND": "Agg",
+            "MPLCONFIGDIR": "/tmp/matplotlib",
+            "XDG_CACHE_HOME": "/tmp",
+            "HOME": "/tmp",
+            "OPENBLAS_NUM_THREADS": "1",
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "NUMEXPR_NUM_THREADS": "1",
+        }
+        if job_dir is not None:
             env["BACKTEST_OUTPUT_PATH"] = f"/backtest-runs/{job_id}/result.json"
 
         container = client.containers.run(
@@ -174,7 +239,7 @@ def execute_job(
             except Exception:
                 logger.exception("Could not remove backtest container %s", job_id)
         if job_dir is not None:
-            shutil.rmtree(job_dir, ignore_errors=True)
+            _cleanup_dir(job_dir)
 
 
 def recover_interrupted(client: Any, *, output_dir: str | None = None) -> None:
@@ -185,7 +250,7 @@ def recover_interrupted(client: Any, *, output_dir: str | None = None) -> None:
         if base_dir.is_dir():
             for child in base_dir.iterdir():
                 if child.is_dir():
-                    shutil.rmtree(child, ignore_errors=True)
+                    _cleanup_dir(child)
                 else:
                     child.unlink(missing_ok=True)
     with SessionLocal() as db:

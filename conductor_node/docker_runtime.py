@@ -18,6 +18,9 @@ from conductor_node.settings import DOCKER_NETWORK
 from conductor_node.settings import DOCKER_NODES_VOLUME
 from conductor_node.settings import REDIS_URL
 from conductor_node.settings import TRADING_NODE_IMAGE
+from conductor_node.settings import TRADING_NODE_MEM_LIMIT
+from conductor_node.settings import TRADING_NODE_NANO_CPUS
+from conductor_node.settings import TRADING_NODE_PIDS_LIMIT
 
 
 def container_name_for(node_id: str) -> str:
@@ -206,6 +209,10 @@ def spawn_trading_node_container(
             "conductor.trading_mode": trading_mode,
         },
         "extra_hosts": resolved_extra_hosts,
+        "mem_limit": TRADING_NODE_MEM_LIMIT,
+        "nano_cpus": TRADING_NODE_NANO_CPUS,
+        "pids_limit": TRADING_NODE_PIDS_LIMIT,
+        "security_opt": ["no-new-privileges"],
     }
 
     if DOCKER_NODES_VOLUME:

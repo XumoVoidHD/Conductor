@@ -31,7 +31,7 @@ from nautilus_trader.model.enums import AccountType, OmsType
 from nautilus_trader.model.objects import Money
 from nautilus_trader.persistence.catalog import ParquetDataCatalog
 
-from trading_node.runtime import _build_strategy_config
+from trading_node.runtime import _build_strategy_config, load_strategy_module
 
 logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
 
@@ -432,9 +432,7 @@ def run_backtest_with_report(
     else:
         raise ValueError(f"No historical {timeframe} bars for {instrument.id} in data/catalog.")
     spec = payload["strategy"]
-    if not spec["module"].startswith("strategies."):
-        raise ValueError("Backtests require a strategy module under strategies.*.")
-    module = importlib.import_module(spec["module"])
+    module = load_strategy_module(spec["module"], spec.get("artifact_dir"))
     config_cls = getattr(module, spec["config_class"])
     config = dict(payload["config"])
     fields = config_cls.__struct_fields__
@@ -619,6 +617,7 @@ def main() -> None:
                 json.dump(result, tmp, allow_nan=False)
                 tmp.flush()
                 os.fsync(tmp.fileno())
+            os.chmod(tmp_path, 0o644)
             os.replace(tmp_path, dest)
             tmp_path = None
         finally:

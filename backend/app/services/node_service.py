@@ -20,6 +20,7 @@ from app.core.errors import QuotaExceededError
 from app.core.errors import ServiceUnavailableError
 from app.core.logging import get_logger
 from app.core.rate_limit import check_rate_limit
+from app.db.models.strategy import DB_STRATEGY_SOURCE_URL
 from app.repositories.broker_profile_repository import BrokerProfileRepository
 from app.repositories.strategy_repository import StrategyRepository
 from app.repositories.trading_node_repository import TradingNodeRepository
@@ -247,11 +248,21 @@ class NodeService(TenantServiceBase):
                 source_url=strategy.source_url,
                 source_path=strategy.source_path,
                 source_uri=strategy.source_uri,
+                source_code=strategy.source_code,
                 creator_label=strategy.creator_label,
                 profile=profile_snap,
             )
 
         spec = await run_db(self._session_factory, _load_deploy_spec)
+
+        if spec.source_url == DB_STRATEGY_SOURCE_URL:
+            if not spec.source_code:
+                raise BadRequestError(
+                    f"Database strategy '{spec.slug}' is missing source code."
+                )
+            from app.services.strategy_validator import ensure_valid_strategy_source
+
+            ensure_valid_strategy_source(spec.source_code, spec.slug)
 
         strategy_config = resolve_strategy_config(spec, config_overrides)
 
@@ -300,6 +311,7 @@ class NodeService(TenantServiceBase):
                     "config": strategy_config,
                     "source_url": spec.source_url,
                     "source_path": spec.source_path,
+                    **({"source_code": spec.source_code} if spec.source_url == DB_STRATEGY_SOURCE_URL else {}),
                 },
             },
         }

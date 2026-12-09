@@ -80,13 +80,36 @@ def build_bootstrap_dict(
 
 def _materialize_strategy_artifact(payload: DeployPayload, node_id: str) -> None:
     """
-    If strategy has source_url + source_path, fetch into the node dir so the
+    Materialize db:// or cloud/local strategy code into the node dir so the
     trading node can import ``strategies.<slug>`` from artifact_dir.
     """
     assert payload.strategy is not None
     source_url = payload.strategy.source_url
     source_path = payload.strategy.source_path
     if not source_url or not source_path:
+        return
+
+    dest_pkg = NODES_DIR / node_id / "artifacts" / "strategies"
+
+    if source_url.rstrip("/") == "db://strategies":
+        source_code = payload.strategy.source_code
+        if not isinstance(source_code, str) or not source_code.strip():
+            raise ValueError("db://strategies requires strategy.source_code")
+        clean_path = source_path.strip().replace("\\", "/")
+        if "/" in clean_path or ".." in clean_path:
+            raise ValueError(f"invalid strategy source_path: {source_path}")
+        slug = Path(clean_path).stem
+        if not slug.isidentifier():
+            raise ValueError(f"invalid strategy module slug: {slug}")
+        dest_pkg.mkdir(parents=True, exist_ok=True)
+        (dest_pkg / "__init__.py").write_text("", encoding="utf-8")
+        (dest_pkg / f"{slug}.py").write_text(source_code, encoding="utf-8")
+        payload.strategy.artifact_dir = (
+            f"/app/data/nodes/{node_id}/artifacts"
+            if runtime_is_docker()
+            else str((NODES_DIR / node_id / "artifacts").resolve())
+        )
+        payload.strategy.module = f"strategies.{slug}"
         return
 
     from shared.artifacts import ArtifactLocation
@@ -98,7 +121,6 @@ def _materialize_strategy_artifact(payload: DeployPayload, node_id: str) -> None
     if location.scheme == "local" and location.local_root_key == "strategies":
         return
 
-    dest_pkg = NODES_DIR / node_id / "artifacts" / "strategies"
     dest_pkg.mkdir(parents=True, exist_ok=True)
     (dest_pkg / "__init__.py").write_text("", encoding="utf-8")
     try:

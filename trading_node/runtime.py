@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib
+import importlib.util
 import json
 import logging
 import os
@@ -12,6 +13,8 @@ import sys
 import threading
 from dataclasses import dataclass
 from dataclasses import field
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 from typing import TextIO
 
@@ -127,19 +130,48 @@ def _build_strategy_config(config_cls: type, raw: dict[str, Any]) -> Any:
     return config_cls.parse(json.dumps(raw, allow_nan=False))
 
 
+def load_strategy_module(
+    module_name: str,
+    artifact_dir: str | None = None,
+) -> ModuleType:
+    """Load ``strategies.<slug>`` safely from built-in package or explicit artifact_dir."""
+    if not module_name.startswith("strategies."):
+        raise ValueError(
+            f"unsupported strategy module '{module_name}' (must be under strategies.*)",
+        )
+    slug = module_name.split(".", 1)[1]
+    if not slug.isidentifier():
+        raise ValueError(f"invalid strategy module stem '{slug}'")
+
+    if artifact_dir:
+        base = Path(artifact_dir).resolve()
+        file_path = (base / "strategies" / f"{slug}.py").resolve()
+        try:
+            file_path.relative_to(base)
+        except ValueError as exc:
+            raise ValueError(f"artifact path escapes artifact_dir: {file_path}") from exc
+        if not file_path.is_file():
+            raise ValueError(f"strategy artifact file not found: {file_path}")
+        if "strategies" not in sys.modules:
+            importlib.import_module("strategies")
+        mod_spec = importlib.util.spec_from_file_location(module_name, file_path)
+        if mod_spec is None or mod_spec.loader is None:
+            raise ValueError(f"could not create module spec for {file_path}")
+        module = importlib.util.module_from_spec(mod_spec)
+        sys.modules[module_name] = module
+        try:
+            mod_spec.loader.exec_module(module)
+        except Exception:
+            sys.modules.pop(module_name, None)
+            raise
+        return module
+
+    return importlib.import_module(module_name)
+
+
 def _load_strategy(bootstrap: TradingNodeBootstrap) -> Strategy:
     spec = bootstrap.strategy
-    if not spec.module.startswith("strategies."):
-        raise ValueError(
-            f"unsupported strategy module '{spec.module}' (must be under strategies.*)",
-        )
-
-    if spec.artifact_dir:
-        artifact_root = spec.artifact_dir
-        if artifact_root not in sys.path:
-            sys.path.insert(0, artifact_root)
-
-    module = importlib.import_module(spec.module)
+    module = load_strategy_module(spec.module, spec.artifact_dir)
     strategy_cls = getattr(module, spec.class_name)
     config_cls = getattr(module, spec.config_class)
 

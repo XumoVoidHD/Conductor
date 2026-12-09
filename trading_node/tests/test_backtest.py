@@ -212,6 +212,37 @@ class BacktestTests(unittest.TestCase):
         self.assertGreaterEqual(summary["total_orders"], 2)
         self.assertGreaterEqual(len(report["trades"]), 1)
 
+    def test_loads_custom_strategy_from_artifact_dir(self):
+        from trading_node.runtime import load_strategy_module
+
+        self.write_catalog(hours=(1, 2, 3))
+        artifacts_root = Path(self.temp.name) / "artifacts"
+        pkg = artifacts_root / "strategies"
+        pkg.mkdir(parents=True)
+        (pkg / "__init__.py").write_text("", encoding="utf-8")
+        (pkg / "u_custom_art.py").write_text(
+            Path("strategies/ping_bars.py").read_text(encoding="utf-8").replace("PingBars", "CustomArt"),
+            encoding="utf-8",
+        )
+        payload = {
+            **self.payload,
+            "strategy": {
+                "module": "strategies.u_custom_art",
+                "class_name": "CustomArt",
+                "config_class": "CustomArtConfig",
+                "artifact_dir": str(artifacts_root),
+            },
+        }
+        result = run_backtest(payload, self.catalog_path)
+        self.assertEqual(result["bars_processed"], 3)
+
+        with self.assertRaises(ValueError):
+            load_strategy_module("os.path", str(artifacts_root))
+        with self.assertRaises(ValueError):
+            load_strategy_module("strategies.a.b", str(artifacts_root))
+        with self.assertRaises(ValueError):
+            load_strategy_module("strategies.missing_mod", str(artifacts_root))
+
 
 if __name__ == "__main__":
     unittest.main()
