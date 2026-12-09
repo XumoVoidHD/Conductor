@@ -96,3 +96,63 @@ export function buildPreviewStrategy(
     config_schema: validation.config_schema,
   };
 }
+
+const TIMEFRAME_BAR_SPECS: Record<string, string> = {
+  "1m": "1-MINUTE",
+  "5m": "5-MINUTE",
+  "15m": "15-MINUTE",
+  "30m": "30-MINUTE",
+  "1h": "1-HOUR",
+  "4h": "4-HOUR",
+  "1d": "1-DAY",
+};
+
+export function normalizeBacktestInstrumentId(symbol: string): string {
+  const cleaned = symbol.trim().toUpperCase();
+  if (!cleaned) return "BTCUSDT-LINEAR.BYBIT";
+  if (cleaned.includes(".")) return cleaned;
+  if (cleaned.endsWith("-LINEAR")) return `${cleaned}.BYBIT`;
+  return `${cleaned}-LINEAR.BYBIT`;
+}
+
+export function buildBacktestBarType(
+  symbol: string,
+  timeframe: string,
+): string {
+  const instrumentId = normalizeBacktestInstrumentId(symbol);
+  const spec = TIMEFRAME_BAR_SPECS[timeframe.trim().toLowerCase()] ?? "1-HOUR";
+  return `${instrumentId}-${spec}-LAST-EXTERNAL`;
+}
+
+export function withBacktestMarketDefaults(
+  strategy: Strategy,
+  config: Record<string, unknown>,
+  symbol: string,
+  timeframe: string,
+): Record<string, unknown> {
+  const properties = strategy.config_schema?.properties;
+  if (!properties) return config;
+
+  const baseDefaults = strategy.default_config ?? {};
+  const next: Record<string, unknown> = { ...config };
+  let changed = false;
+
+  for (const [key, field] of Object.entries(properties)) {
+    const existing = next[key] ?? baseDefaults[key] ?? field.default;
+    const isEmpty =
+      existing === undefined ||
+      existing === null ||
+      (typeof existing === "string" && existing.trim() === "");
+    if (!isEmpty) continue;
+
+    if (field.format === "instrument-id" || key === "instrument_id") {
+      next[key] = normalizeBacktestInstrumentId(symbol);
+      changed = true;
+    } else if (field.format === "bar-type" || key === "bar_type") {
+      next[key] = buildBacktestBarType(symbol, timeframe);
+      changed = true;
+    }
+  }
+
+  return changed ? next : config;
+}

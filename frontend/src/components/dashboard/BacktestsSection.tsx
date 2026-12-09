@@ -34,6 +34,7 @@ import {
   type BacktestJob,
   type Strategy,
 } from "@/lib/api";
+import { withBacktestMarketDefaults } from "@/lib/builder";
 import { configError, effectiveConfig } from "@/lib/strategy-config";
 import { cn } from "@/lib/utils";
 
@@ -178,10 +179,13 @@ export function BacktestsSection({
       (strategy) => strategy.id === strategyId,
     );
     if (!selectedStrategy) return;
-    const problem = configError(
+    const resolvedInput = withBacktestMarketDefaults(
       selectedStrategy,
       deploymentConfigs[strategyId] ?? {},
+      btSymbol,
+      btTimeframe || "1h",
     );
+    const problem = configError(selectedStrategy, resolvedInput);
     if (problem) {
       toast.error(problem);
       return;
@@ -192,10 +196,7 @@ export function BacktestsSection({
       timeframe: btTimeframe || "1h",
       start_date: isoRange.startIso,
       end_date: isoRange.endIso,
-      config: effectiveConfig(
-        selectedStrategy,
-        deploymentConfigs[strategyId] ?? {},
-      ),
+      config: effectiveConfig(selectedStrategy, resolvedInput),
       initial_balance:
         Number.isFinite(parsedBalance) && parsedBalance > 0
           ? parsedBalance
@@ -335,11 +336,14 @@ export function BacktestsSection({
                 <DeploymentConfig
                   key={effectiveBtStrategyId}
                   strategy={selectedBtStrategy}
-                  value={
+                  value={withBacktestMarketDefaults(
+                    selectedBtStrategy,
                     deploymentConfigs[effectiveBtStrategyId] ??
-                    selectedBtStrategy.default_config ??
-                    {}
-                  }
+                      selectedBtStrategy.default_config ??
+                      {},
+                    btSymbol,
+                    btTimeframe || "1h",
+                  )}
                   onChange={(config) =>
                     onChangeDeploymentConfig(effectiveBtStrategyId, config)
                   }

@@ -63,6 +63,7 @@ import {
   buildStrategyScaffold,
   defaultBacktestRange,
   normalizeDraftSlug,
+  withBacktestMarketDefaults,
 } from "@/lib/builder";
 import { fetchAllStrategies } from "@/lib/settings-data";
 import { configError, effectiveConfig } from "@/lib/strategy-config";
@@ -347,8 +348,16 @@ export function StrategyBuilderPage() {
         targetStrat = pub;
       }
       const configTarget = targetStrat ?? previewStrategy;
+      const resolvedPreviewConfig = configTarget
+        ? withBacktestMarketDefaults(
+            configTarget,
+            previewConfig,
+            btSymbol,
+            btTimeframe,
+          )
+        : previewConfig;
       if (configTarget) {
-        const problem = configError(configTarget, previewConfig);
+        const problem = configError(configTarget, resolvedPreviewConfig);
         if (problem) {
           throw new Error(problem);
         }
@@ -374,8 +383,8 @@ export function StrategyBuilderPage() {
         end_date: endDate.toISOString(),
         initial_balance: balance,
         config: configTarget
-          ? effectiveConfig(configTarget, previewConfig)
-          : previewConfig,
+          ? effectiveConfig(configTarget, resolvedPreviewConfig)
+          : resolvedPreviewConfig,
       };
       return api<BacktestJob>("/api/v1/backtests", {
         method: "POST",
@@ -939,7 +948,12 @@ export function StrategyBuilderPage() {
                       </p>
                       <StrategyConfigEditor
                         strategy={previewStrategy}
-                        value={previewConfig}
+                        value={withBacktestMarketDefaults(
+                          previewStrategy,
+                          previewConfig,
+                          btSymbol,
+                          btTimeframe,
+                        )}
                         onChange={setPreviewConfig}
                       />
                     </>

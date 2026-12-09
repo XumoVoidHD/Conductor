@@ -47,6 +47,7 @@ const {
   buildStrategyScaffold,
   defaultBacktestRange,
   buildPreviewStrategy,
+  withBacktestMarketDefaults,
 } = load(path.join(root, "lib/builder.ts"));
 const { StrategyConfigEditor } = load(path.join(root, "components/StrategyConfigEditor.tsx"));
 
@@ -114,4 +115,40 @@ test("buildStrategyScaffold generates minimal config and strategy classes from n
 
   const numeric = buildStrategyScaffold("42 Grid");
   assert.equal(numeric?.configClassName, "S42GridConfig");
+});
+
+test("withBacktestMarketDefaults auto-fills empty instrument_id and bar_type without overwriting explicit values", () => {
+  const strat = {
+    id: "rsi",
+    name: "RSI",
+    description: "",
+    module: "strategies.rsi",
+    default_config: { fast_rsi_period: 7 },
+    config_schema: {
+      version: 1,
+      type: "object",
+      required: ["instrument_id", "bar_type"],
+      properties: {
+        instrument_id: { type: "string", format: "instrument-id" },
+        bar_type: { type: "string", format: "bar-type" },
+        fast_rsi_period: { type: "integer", default: 7 },
+      },
+    },
+  };
+
+  const filled = withBacktestMarketDefaults(strat, {}, "BTCUSDT", "15m");
+  assert.equal(filled.instrument_id, "BTCUSDT-LINEAR.BYBIT");
+  assert.equal(
+    filled.bar_type,
+    "BTCUSDT-LINEAR.BYBIT-15-MINUTE-LAST-EXTERNAL",
+  );
+
+  const preserved = withBacktestMarketDefaults(
+    strat,
+    { instrument_id: "ETHUSDT-LINEAR.BYBIT" },
+    "BTCUSDT",
+    "1h",
+  );
+  assert.equal(preserved.instrument_id, "ETHUSDT-LINEAR.BYBIT");
+  assert.equal(preserved.bar_type, "BTCUSDT-LINEAR.BYBIT-1-HOUR-LAST-EXTERNAL");
 });
