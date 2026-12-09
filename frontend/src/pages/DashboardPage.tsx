@@ -21,7 +21,7 @@ import {
   type DashboardSection,
 } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { SelectMenu } from "@/components/ui/select-menu";
 import {
   api,
   ApiError,
@@ -198,18 +198,20 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
               : ""}
           </p>
           {(activeSection === "nodes" || activeSection === "trades") && (
-            <Select
-              value={filterNode}
-              onChange={(e) => handleFilterNodeChange(e.target.value)}
-              aria-label="Filter by deployment"
-            >
-              <option value="">All deployments</option>
-              {nodes.map((n) => (
-                <option key={n.node_id} value={n.node_id}>
-                  {n.node_id}
-                </option>
-              ))}
-            </Select>
+            <div className="w-48">
+              <SelectMenu
+                value={filterNode}
+                onValueChange={handleFilterNodeChange}
+                ariaLabel="Filter by deployment"
+                options={[
+                  { value: "", label: "All deployments" },
+                  ...nodes.map((n) => ({
+                    value: n.node_id,
+                    label: n.node_id,
+                  })),
+                ]}
+              />
+            </div>
           )}
         </div>
         <Button

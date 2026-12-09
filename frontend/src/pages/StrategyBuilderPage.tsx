@@ -32,7 +32,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   api,
@@ -391,148 +392,154 @@ export function StrategyBuilderPage() {
 
       {/* Top Draft & Action Bar */}
       <Card className="mb-5 overflow-visible">
-        <CardContent className="flex flex-wrap items-end justify-between gap-3 pt-5">
-          <div className="flex flex-wrap items-end gap-3">
-            <div>
-              <Label htmlFor="draft-select">Draft</Label>
-              <Select
-                id="draft-select"
-                value={activeDraftId}
-                disabled={drafts.length === 0}
-                onChange={(e) => {
-                  setDirty(false);
-                  setSelectedDraftId(e.target.value);
-                }}
-              >
-                {drafts.length === 0 ? (
-                  <option value="">No drafts yet</option>
-                ) : (
-                  drafts.map((d) => (
-                    <option key={d.id} value={d.id}>
-                      {d.name}
-                      {d.published_strategy_slug
-                        ? ` (${d.published_strategy_slug})`
-                        : ""}
-                    </option>
-                  ))
-                )}
-              </Select>
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => createDraft.mutate()}
-              disabled={createDraft.isPending}
-            >
-              <Plus className="h-4 w-4" />
-              New Draft
-            </Button>
-            {activeDraft && (
+        <CardContent className="space-y-4 pt-5">
+          {/* Row 1: Draft switcher (left) + Save / Validate / Publish actions (right) */}
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex flex-wrap items-end gap-2.5">
+              <div className="w-64">
+                <Label htmlFor="draft-select">Draft</Label>
+                <SelectMenu
+                  id="draft-select"
+                  value={activeDraftId}
+                  disabled={drafts.length === 0}
+                  placeholder="No drafts yet"
+                  onValueChange={(nextId) => {
+                    setDirty(false);
+                    setSelectedDraftId(nextId);
+                  }}
+                  options={drafts.map((d) => ({
+                    value: d.id,
+                    label: d.name,
+                    description: d.published_strategy_slug
+                      ? `Published · ${d.published_strategy_slug}`
+                      : undefined,
+                  }))}
+                />
+              </div>
               <Button
                 type="button"
-                variant="ghost"
-                size="sm"
-                onClick={() => deleteDraft.mutate(activeDraft.id)}
-                disabled={deleteDraft.isPending}
-                aria-label="Delete draft"
+                variant="outline"
+                onClick={() => createDraft.mutate()}
+                disabled={createDraft.isPending}
               >
-                <Trash2 className="h-4 w-4 text-destructive" />
+                <Plus className="h-4 w-4" />
+                New Draft
               </Button>
+              {activeDraft && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-10 w-10"
+                  onClick={() => deleteDraft.mutate(activeDraft.id)}
+                  disabled={deleteDraft.isPending}
+                  aria-label="Delete draft"
+                  title="Delete draft"
+                >
+                  <Trash2 className="h-4 w-4 text-destructive" />
+                </Button>
+              )}
+            </div>
+
+            {activeDraft && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => saveDraft.mutate()}
+                  disabled={saveDraft.isPending || !dirty}
+                >
+                  <Save className="h-4 w-4" />
+                  {dirty ? "Save*" : "Saved"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => validateCode.mutate(sourceCode)}
+                  disabled={validateCode.isPending}
+                >
+                  {validateCode.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  Validate
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => publishDraft.mutate()}
+                  disabled={publishDraft.isPending}
+                >
+                  <Rocket className="h-4 w-4" />
+                  {publishedStrategy ? "Update Published" : "Publish"}
+                </Button>
+              </div>
             )}
           </div>
 
+          {/* Row 2: Draft metadata (Name, Slug) + Visibility controls */}
           {activeDraft && (
-            <div className="flex flex-wrap items-end gap-3">
-              <div>
-                <Label htmlFor="draft-name">Name</Label>
-                <Input
-                  id="draft-name"
-                  className="h-10 w-44"
-                  value={name}
-                  onChange={(e) => {
-                    setName(e.target.value);
-                    setDirty(true);
-                  }}
-                />
-              </div>
-              <div>
-                <Label htmlFor="draft-slug">Slug</Label>
-                <Input
-                  id="draft-slug"
-                  className="h-10 w-44 font-mono text-xs"
-                  placeholder="ema_scalper"
-                  value={slug}
-                  onChange={(e) => {
-                    setSlug(e.target.value);
-                    setDirty(true);
-                  }}
-                />
-              </div>
-
-              {isAdmin ? (
-                <div className="flex flex-col gap-2 pb-0.5">
-                  <Checkbox
-                    checked={isPublic}
-                    onCheckedChange={(checked) => {
-                      setIsPublic(checked);
-                      if (!checked) setAllowSourceView(false);
+            <div className="flex flex-wrap items-end justify-between gap-4 border-t border-white/[0.06] pt-4">
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="w-64">
+                  <Label htmlFor="draft-name">Name</Label>
+                  <Input
+                    id="draft-name"
+                    className="h-10"
+                    value={name}
+                    onChange={(e) => {
+                      setName(e.target.value);
+                      setDirty(true);
                     }}
-                    label="Public (all users)"
-                    tooltip="Makes this published strategy visible to all users so they can backtest and deploy it. Leave unchecked to keep it private to your account."
-                  />
-                  <Checkbox
-                    checked={isPublic && allowSourceView}
-                    disabled={!isPublic}
-                    onCheckedChange={setAllowSourceView}
-                    label="Allow source view"
-                    tooltip={
-                      isPublic
-                        ? "Lets other users inspect and load this strategy's Python source code as a template."
-                        : "Lets other users inspect and load this strategy's Python source code as a template. Enable Public (all users) first."
-                    }
-                    className="text-muted-foreground"
                   />
                 </div>
-              ) : (
-                <Badge variant="secondary" className="mb-2">
-                  Private
-                </Badge>
-              )}
+                <div className="w-52">
+                  <Label htmlFor="draft-slug">Slug</Label>
+                  <Input
+                    id="draft-slug"
+                    className="h-10 font-mono text-xs"
+                    placeholder="ema_scalper"
+                    value={slug}
+                    onChange={(e) => {
+                      setSlug(e.target.value);
+                      setDirty(true);
+                    }}
+                  />
+                </div>
+              </div>
 
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => saveDraft.mutate()}
-                disabled={saveDraft.isPending || !dirty}
-              >
-                <Save className="h-4 w-4" />
-                {dirty ? "Save*" : "Saved"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => validateCode.mutate(sourceCode)}
-                disabled={validateCode.isPending}
-              >
-                {validateCode.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+              <div>
+                <span className="field-label mb-2 block">Visibility</span>
+                {isAdmin ? (
+                  <div className="flex h-10 flex-wrap items-center gap-5">
+                    <Checkbox
+                      checked={isPublic}
+                      onCheckedChange={(checked) => {
+                        setIsPublic(checked);
+                        if (!checked) setAllowSourceView(false);
+                      }}
+                      label="Public (all users)"
+                      tooltip="Makes this published strategy visible to all users so they can backtest and deploy it. Leave unchecked to keep it private to your account."
+                    />
+                    <Checkbox
+                      checked={isPublic && allowSourceView}
+                      disabled={!isPublic}
+                      onCheckedChange={setAllowSourceView}
+                      label="Allow source view"
+                      tooltip={
+                        isPublic
+                          ? "Lets other users inspect and load this strategy's Python source code as a template."
+                          : "Lets other users inspect and load this strategy's Python source code as a template. Enable Public (all users) first."
+                      }
+                      className="text-muted-foreground"
+                    />
+                  </div>
                 ) : (
-                  <CheckCircle2 className="h-4 w-4" />
+                  <div className="flex h-10 items-center">
+                    <Badge variant="secondary">Private</Badge>
+                  </div>
                 )}
-                Validate
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => publishDraft.mutate()}
-                disabled={publishDraft.isPending}
-              >
-                <Rocket className="h-4 w-4" />
-                {publishedStrategy ? "Update Published" : "Publish"}
-              </Button>
+              </div>
             </div>
           )}
         </CardContent>
@@ -680,22 +687,22 @@ export function StrategyBuilderPage() {
 
                 <TabsContent value="code" className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       <Label htmlFor="load-strategy-select" className="mb-0">
                         Load template
                       </Label>
-                      <Select
+                      <SelectMenu
                         id="load-strategy-select"
+                        className="w-60"
                         value={loadSlug}
-                        onChange={(e) => void handleLoadFromStrategy(e.target.value)}
-                      >
-                        <option value="">Choose strategy…</option>
-                        {loadableStrategies.map((s) => (
-                          <option key={s.slug ?? s.id} value={s.slug ?? s.id}>
-                            {s.name} ({s.slug ?? s.id})
-                          </option>
-                        ))}
-                      </Select>
+                        placeholder="Choose strategy…"
+                        onValueChange={(next) => void handleLoadFromStrategy(next)}
+                        options={loadableStrategies.map((s) => ({
+                          value: s.slug ?? s.id,
+                          label: s.name,
+                          description: s.slug ?? s.id,
+                        }))}
+                      />
                     </div>
                     <span className="font-mono text-xs text-muted-foreground">
                       {lineCount} lines · {new Blob([sourceCode]).size} bytes
@@ -788,17 +795,15 @@ export function StrategyBuilderPage() {
                     </div>
                     <div>
                       <Label htmlFor="builder-bt-timeframe">Timeframe</Label>
-                      <Select
+                      <SelectMenu
                         id="builder-bt-timeframe"
                         value={btTimeframe}
-                        onChange={(e) => setBtTimeframe(e.target.value)}
-                      >
-                        {TIMEFRAME_OPTIONS.map((tf) => (
-                          <option key={tf} value={tf}>
-                            {tf}
-                          </option>
-                        ))}
-                      </Select>
+                        onValueChange={setBtTimeframe}
+                        options={TIMEFRAME_OPTIONS.map((tf) => ({
+                          value: tf,
+                          label: tf,
+                        }))}
+                      />
                     </div>
                     <div>
                       <Label htmlFor="builder-bt-start">Start</Label>

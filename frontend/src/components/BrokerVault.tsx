@@ -12,7 +12,8 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
+import { SelectMenu } from "@/components/ui/select-menu";
 import {
   Table,
   TableBody,
@@ -365,42 +366,37 @@ export function BrokerVault() {
                 </div>
                 <div className="flex flex-col">
                   <Label htmlFor="broker-adapter">Adapter</Label>
-                  <Select
+                  <SelectMenu
                     id="broker-adapter"
                     value={brokerAdapter}
-                    onChange={(e) =>
-                      handleAdapterChange(e.target.value as BrokerAdapter)
+                    onValueChange={(next) =>
+                      handleAdapterChange(next as BrokerAdapter)
                     }
-                    className="h-11 w-full min-w-0 px-3"
-                  >
-                    <option value="binance">Binance</option>
-                    <option value="bybit">Bybit</option>
-                    <option value="interactive_brokers">
-                      Interactive Brokers
-                    </option>
-                  </Select>
+                    className="h-11"
+                    options={[
+                      { value: "binance", label: "Binance" },
+                      { value: "bybit", label: "Bybit" },
+                      {
+                        value: "interactive_brokers",
+                        label: "Interactive Brokers",
+                      },
+                    ]}
+                  />
                 </div>
                 <div className="flex flex-col">
                   <Label htmlFor="broker-environment">Environment</Label>
-                  <Select
+                  <SelectMenu
                     id="broker-environment"
                     value={brokerEnvironment}
-                    onChange={(e) =>
-                      handleBrokerEnvironmentChange(e.target.value)
-                    }
-                    className="h-11 w-full min-w-0 px-3"
-                  >
-                    {(brokerAdapter === "binance"
+                    onValueChange={handleBrokerEnvironmentChange}
+                    className="h-11"
+                    options={(brokerAdapter === "binance"
                       ? BINANCE_ENVIRONMENTS
                       : brokerAdapter === "bybit"
                         ? BYBIT_ENVIRONMENTS
                         : IBKR_ENVIRONMENTS
-                    ).map((env) => (
-                      <option key={env} value={env}>
-                        {env}
-                      </option>
-                    ))}
-                  </Select>
+                    ).map((env) => ({ value: env, label: env }))}
+                  />
                 </div>
               </div>
 
@@ -435,37 +431,42 @@ export function BrokerVault() {
                       <Label htmlFor="binance-account-type">
                         Account type (optional)
                       </Label>
-                      <Select
+                      <SelectMenu
                         id="binance-account-type"
                         value={binanceAccountType}
-                        onChange={(e) => setBinanceAccountType(e.target.value)}
-                        className="h-11 w-full min-w-0 px-3"
-                      >
-                        <option value="">Default (USDT Futures)</option>
-                        <option value="usdt_futures">USDT Futures</option>
-                        <option value="spot">Spot</option>
-                        <option value="coin_futures">COIN Futures</option>
-                        <option value="margin">Margin</option>
-                        <option value="isolated_margin">Isolated Margin</option>
-                      </Select>
+                        onValueChange={setBinanceAccountType}
+                        className="h-11"
+                        options={[
+                          { value: "", label: "Default (USDT Futures)" },
+                          { value: "usdt_futures", label: "USDT Futures" },
+                          { value: "spot", label: "Spot" },
+                          { value: "coin_futures", label: "COIN Futures" },
+                          { value: "margin", label: "Margin" },
+                          {
+                            value: "isolated_margin",
+                            label: "Isolated Margin",
+                          },
+                        ]}
+                      />
                     </div>
                   ) : (
                     <div className="flex flex-col">
                       <Label htmlFor="bybit-product-type">
                         Product type (optional)
                       </Label>
-                      <Select
+                      <SelectMenu
                         id="bybit-product-type"
                         value={bybitProductType}
-                        onChange={(e) => setBybitProductType(e.target.value)}
-                        className="h-11 w-full min-w-0 px-3"
-                      >
-                        <option value="">Default (LINEAR)</option>
-                        <option value="LINEAR">LINEAR</option>
-                        <option value="SPOT">SPOT</option>
-                        <option value="INVERSE">INVERSE</option>
-                        <option value="OPTION">OPTION</option>
-                      </Select>
+                        onValueChange={setBybitProductType}
+                        className="h-11"
+                        options={[
+                          { value: "", label: "Default (LINEAR)" },
+                          { value: "LINEAR", label: "LINEAR" },
+                          { value: "SPOT", label: "SPOT" },
+                          { value: "INVERSE", label: "INVERSE" },
+                          { value: "OPTION", label: "OPTION" },
+                        ]}
+                      />
                     </div>
                   )}
                   <div>
@@ -550,18 +551,15 @@ export function BrokerVault() {
                     </div>
                     <div className="flex flex-col">
                       <Label htmlFor="ib-sec-type">SecType</Label>
-                      <Select
+                      <SelectMenu
                         id="ib-sec-type"
                         value={ibSecType}
-                        onChange={(e) => setIbSecType(e.target.value)}
-                        className="h-11 w-full min-w-0 px-3"
-                      >
-                        <option value="STK">STK</option>
-                        <option value="FUT">FUT</option>
-                        <option value="CASH">CASH</option>
-                        <option value="OPT">OPT</option>
-                        <option value="IND">IND</option>
-                      </Select>
+                        onValueChange={setIbSecType}
+                        className="h-11"
+                        options={["STK", "FUT", "CASH", "OPT", "IND"].map(
+                          (sec) => ({ value: sec, label: sec }),
+                        )}
+                      />
                     </div>
                     <div>
                       <Label htmlFor="ib-exchange">Exchange</Label>

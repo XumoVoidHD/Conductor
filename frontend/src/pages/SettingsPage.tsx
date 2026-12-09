@@ -12,7 +12,8 @@ import { BrokerVault } from "@/components/BrokerVault";
 import { StrategyConfigEditor } from "@/components/StrategyConfigEditor";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { api, type StrategyPreset } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { fetchAllStrategies, fetchAllPresets } from "@/lib/settings-data";
@@ -106,21 +107,20 @@ function StrategySettings() {
             <form onSubmit={submit} className="space-y-4">
               <div>
                 <Label htmlFor="strategy-choice">Strategy</Label>
-                <Select
+                <SelectMenu
                   id="strategy-choice"
                   value={strategy?.id ?? ""}
                   disabled={!!editing}
-                  onChange={(e) => {
-                    setStrategyId(e.target.value);
+                  placeholder="Select strategy"
+                  onValueChange={(next) => {
+                    setStrategyId(next);
                     setConfig(null);
                   }}
-                >
-                  {strategies.data?.strategies.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))}
-                </Select>
+                  options={(strategies.data?.strategies ?? []).map((s) => ({
+                    value: s.id,
+                    label: s.name,
+                  }))}
+                />
               </div>
               <p className="text-sm text-muted-foreground">
                 {strategy?.description}

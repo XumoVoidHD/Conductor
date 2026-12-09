@@ -16,6 +16,8 @@ export interface SelectMenuProps {
   options: SelectMenuOption[];
   placeholder?: string;
   ariaLabel?: string;
+  ariaInvalid?: boolean;
+  ariaDescribedBy?: string;
   disabled?: boolean;
   className?: string;
 }
@@ -27,6 +29,8 @@ export function SelectMenu({
   options,
   placeholder = "Select an option",
   ariaLabel,
+  ariaInvalid,
+  ariaDescribedBy,
   disabled,
   className,
 }: SelectMenuProps) {
@@ -38,7 +42,10 @@ export function SelectMenu({
         <button
           id={id}
           type="button"
+          data-value={value}
           aria-label={ariaLabel}
+          aria-invalid={ariaInvalid || undefined}
+          aria-describedby={ariaDescribedBy}
           className={cn(
             "group glass-input flex h-10 w-full items-center justify-between gap-2 px-3.5 text-left text-sm transition-colors hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer data-[state=open]:border-accent/40 data-[state=open]:bg-white/[0.08]",
             className,

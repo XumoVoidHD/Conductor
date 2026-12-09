@@ -17,7 +17,8 @@ import {
   CardDescription,
   CardHeader,
 } from "@/components/ui/card";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
+import { SelectMenu } from "@/components/ui/select-menu";
 import {
   Table,
   TableBody,
@@ -245,23 +246,18 @@ export function BacktestsSection({
           >
             <div className="flex flex-col">
               <Label htmlFor="bt-strategy">Strategy</Label>
-              <Select
+              <SelectMenu
                 id="bt-strategy"
                 value={effectiveBtStrategyId}
-                onChange={(e) => setBtStrategyId(e.target.value)}
+                onValueChange={setBtStrategyId}
                 disabled={strategies.length === 0}
-                className="h-11 w-full min-w-0 px-3"
-              >
-                {strategies.length === 0 ? (
-                  <option value="">No strategies</option>
-                ) : (
-                  strategies.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.name}
-                    </option>
-                  ))
-                )}
-              </Select>
+                placeholder="No strategies"
+                className="h-11"
+                options={strategies.map((s) => ({
+                  value: s.id,
+                  label: s.name,
+                }))}
+              />
             </div>
             <div>
               <Label htmlFor="bt-symbol">Symbol</Label>
@@ -274,18 +270,16 @@ export function BacktestsSection({
             </div>
             <div className="flex flex-col">
               <Label htmlFor="bt-timeframe">Timeframe</Label>
-              <Select
+              <SelectMenu
                 id="bt-timeframe"
                 value={btTimeframe}
-                onChange={(e) => setBtTimeframe(e.target.value)}
-                className="h-11 w-full min-w-0 px-3"
-              >
-                {TIMEFRAME_OPTIONS.map((tf) => (
-                  <option key={tf} value={tf}>
-                    {tf}
-                  </option>
-                ))}
-              </Select>
+                onValueChange={setBtTimeframe}
+                className="h-11"
+                options={TIMEFRAME_OPTIONS.map((tf) => ({
+                  value: tf,
+                  label: tf,
+                }))}
+              />
             </div>
             <div>
               <Label htmlFor="bt-start">Start date</Label>

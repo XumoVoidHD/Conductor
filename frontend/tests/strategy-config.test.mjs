@@ -63,7 +63,7 @@ test("false zero empty text and null defaults retain their exact values", () => 
   const merged = effectiveConfig(definition, {});
   assert.equal(JSON.stringify(merged), JSON.stringify({enabled: false, count: 0, label: "", note: null}));
   assert.equal(configError(definition, {}), null);
-  assert.match(render(definition), /value="false" selected=""/);
+  assert.match(render(definition), /data-value="false"/);
 });
 
 test("class defaults apply before application defaults and run overrides", () => {

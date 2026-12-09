@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Input, Label, Select } from "@/components/ui/input";
+import { Input, Label } from "@/components/ui/input";
+import { SelectMenu } from "@/components/ui/select-menu";
 import {
   effectiveConfig,
   valueError,
@@ -201,9 +202,8 @@ export function StrategyConfigEditor({
                 )}
               </div>
             ) : options ? (
-              <Select
+              <SelectMenu
                 id={id}
-                required={required}
                 value={
                   item === undefined
                     ? ""
@@ -211,38 +211,42 @@ export function StrategyConfigEditor({
                         options.findIndex((option) => Object.is(option, item)),
                       )
                 }
-                onChange={(event) =>
-                  event.target.value === ""
-                    ? omit(key)
-                    : update(key, options[Number(event.target.value)])
+                placeholder={
+                  required ? "Select a value" : "Use strategy default"
                 }
-              >
-                <option value="">
-                  {required ? "Select a value" : "Use strategy default"}
-                </option>
-                {options.map((option, index) => (
-                  <option key={index} value={index}>
-                    {String(option)}
-                  </option>
-                ))}
-              </Select>
+                onValueChange={(next) =>
+                  next === "" ? omit(key) : update(key, options[Number(next)])
+                }
+                options={[
+                  {
+                    value: "",
+                    label: required ? "Select a value" : "Use strategy default",
+                  },
+                  ...options.map((option, index) => ({
+                    value: String(index),
+                    label: String(option),
+                  })),
+                ]}
+              />
             ) : field.type === "boolean" ? (
-              <Select
+              <SelectMenu
                 id={id}
-                required={required}
                 value={item === undefined ? "" : String(item)}
-                onChange={(event) =>
-                  event.target.value === ""
-                    ? omit(key)
-                    : update(key, event.target.value === "true")
+                placeholder={
+                  required ? "Select a value" : "Use strategy default"
                 }
-              >
-                <option value="">
-                  {required ? "Select a value" : "Use strategy default"}
-                </option>
-                <option value="true">True</option>
-                <option value="false">False</option>
-              </Select>
+                onValueChange={(next) =>
+                  next === "" ? omit(key) : update(key, next === "true")
+                }
+                options={[
+                  {
+                    value: "",
+                    label: required ? "Select a value" : "Use strategy default",
+                  },
+                  { value: "true", label: "True" },
+                  { value: "false", label: "False" },
+                ]}
+              />
             ) : field.type === "string" ||
               field.type === "integer" ||
               field.type === "number" ? (
