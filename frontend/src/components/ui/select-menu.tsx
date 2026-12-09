@@ -33,14 +33,14 @@ export function SelectMenu({
   const selected = options.find((opt) => opt.value === value);
 
   return (
-    <DropdownMenuPrimitive.Root modal={false}>
+    <DropdownMenuPrimitive.Root>
       <DropdownMenuPrimitive.Trigger asChild disabled={disabled}>
         <button
           id={id}
           type="button"
           aria-label={ariaLabel}
           className={cn(
-            "glass-input flex h-10 w-full items-center justify-between gap-2 px-3.5 text-left text-sm transition-colors hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer",
+            "group glass-input flex h-10 w-full items-center justify-between gap-2 px-3.5 text-left text-sm transition-colors hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer data-[state=open]:border-accent/40 data-[state=open]:bg-white/[0.08]",
             className,
           )}
         >
@@ -53,7 +53,7 @@ export function SelectMenu({
             {selected ? selected.label : placeholder}
           </span>
           <ChevronDown
-            className="h-4 w-4 shrink-0 text-muted-foreground"
+            className="h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180"
             aria-hidden="true"
           />
         </button>
@@ -63,7 +63,8 @@ export function SelectMenu({
         <DropdownMenuPrimitive.Content
           align="start"
           sideOffset={6}
-          className="z-[60] max-h-64 w-[var(--radix-dropdown-menu-trigger-width)] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto rounded-xl border border-white/15 bg-[#0e1316]/95 p-1.5 shadow-2xl backdrop-blur-xl animate-in fade-in-0 zoom-in-95"
+          collisionPadding={12}
+          className="z-[60] max-h-64 w-[var(--radix-dropdown-menu-trigger-width)] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto rounded-xl border border-white/15 bg-surface-elevated/95 p-1.5 text-foreground shadow-2xl backdrop-blur-xl"
         >
           {options.length === 0 ? (
             <div className="px-3 py-2 text-xs text-muted-foreground">
@@ -78,7 +79,7 @@ export function SelectMenu({
                   disabled={opt.disabled}
                   onSelect={() => onValueChange(opt.value)}
                   className={cn(
-                    "flex cursor-pointer items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm outline-none transition-colors focus:bg-white/10 hover:bg-white/10 data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
+                    "flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm outline-none transition-colors data-[highlighted]:bg-white/10 hover:bg-white/10 data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
                     isSelected
                       ? "bg-accent/15 text-accent"
                       : "text-foreground",
