@@ -583,7 +583,7 @@ export function StrategyBuilderPage() {
             </Button>
 
             {activeDraft && !isViewingReadonly && (
-              <DropdownMenu.Root>
+              <DropdownMenu.Root modal={false}>
                 <DropdownMenu.Trigger asChild>
                   <Button
                     type="button"
@@ -605,7 +605,7 @@ export function StrategyBuilderPage() {
                     <DropdownMenu.Item
                       onSelect={() => {
                         setRenameValue(name);
-                        setRenameDialogOpen(true);
+                        requestAnimationFrame(() => setRenameDialogOpen(true));
                       }}
                       className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium outline-none transition-colors hover:bg-white/10 focus:bg-white/10"
                     >
