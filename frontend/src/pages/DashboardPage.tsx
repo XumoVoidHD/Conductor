@@ -6,8 +6,8 @@ import { toast } from "sonner";
 import { LogDialog } from "@/components/LogDialog";
 import { NodeResultsDialog } from "@/components/NodeResultsDialog";
 import { BacktestsSection } from "@/components/dashboard/BacktestsSection";
+import { DeployWorkerDialog } from "@/components/dashboard/DeployWorkerDialog";
 import { NodesSection } from "@/components/dashboard/NodesSection";
-import { StrategiesSection } from "@/components/dashboard/StrategiesSection";
 import { TradesSection } from "@/components/dashboard/TradesSection";
 import {
   fetchAllBacktests,
@@ -30,14 +30,15 @@ import { useTradingMode } from "@/lib/trading-mode-context";
 
 export function DashboardPage({ section }: { section?: DashboardSection }) {
   const { user, logout } = useAuth();
-  const { mode: storedMode } = useTradingMode();
+  const { mode: storedMode, setMode } = useTradingMode();
   const mode = storedMode === "live" ? "live" : "paper";
   const { pathname } = useLocation();
   const activeSection: DashboardSection =
-    section ?? getDashboardSection(pathname) ?? "strategies";
+    section ?? getDashboardSection(pathname) ?? "nodes";
   const qc = useQueryClient();
   const [filterNode, setFilterNode] = useState("");
   const [tradesOffset, setTradesOffset] = useState(0);
+  const [deployOpen, setDeployOpen] = useState(false);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
   const [resultsNodeId, setResultsNodeId] = useState<string | null>(null);
   const [selectedProfileByStrategy, setSelectedProfileByStrategy] = useState<
@@ -167,11 +168,10 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
         <div className="flex flex-wrap items-center gap-3">
           {" "}
           <p className="text-sm text-muted-foreground">
-            {activeSection === "strategies" || activeSection === "nodes"
+            {activeSection === "nodes"
               ? `${quotaUsed} / ${quotaMax} worker slots used`
               : ""}
-            {atLimit &&
-            (activeSection === "strategies" || activeSection === "nodes")
+            {atLimit && activeSection === "nodes"
               ? " · Delete a worker to free a slot"
               : ""}
           </p>
@@ -205,31 +205,14 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
       </div>
 
       <div className="space-y-10">
-        {activeSection === "strategies" && (
-          <StrategiesSection
-            userId={user?.id}
-            mode={mode}
-            strategies={strategies}
-            isLoading={strategiesQuery.isLoading}
-            atLimit={atLimit}
-            deploymentConfigs={deploymentConfigs}
-            onChangeDeploymentConfig={handleChangeDeploymentConfig}
-            selectedProfileByStrategy={selectedProfileByStrategy}
-            onSelectProfile={(strategyId, profileId) =>
-              setSelectedProfileByStrategy((prev) => ({
-                ...prev,
-                [strategyId]: profileId,
-              }))
-            }
-          />
-        )}
-
         {activeSection === "nodes" && (
           <NodesSection
             nodes={filteredNodes}
             isLoading={nodesQuery.isLoading}
             filterNode={filterNode}
             isMutating={nodeAction.isPending}
+            atLimit={atLimit}
+            onOpenDeploy={() => setDeployOpen(true)}
             onNodeAction={(action, nodeId) =>
               void handleNodeAction(action, nodeId)
             }
@@ -259,6 +242,25 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
         )}
       </div>
 
+      <DeployWorkerDialog
+        open={deployOpen}
+        onOpenChange={setDeployOpen}
+        userId={user?.id}
+        mode={mode}
+        onChangeMode={setMode}
+        strategies={strategies}
+        strategiesLoading={strategiesQuery.isLoading}
+        atLimit={atLimit}
+        deploymentConfigs={deploymentConfigs}
+        onChangeDeploymentConfig={handleChangeDeploymentConfig}
+        selectedProfileByStrategy={selectedProfileByStrategy}
+        onSelectProfile={(strategyId, profileId) =>
+          setSelectedProfileByStrategy((prev) => ({
+            ...prev,
+            [strategyId]: profileId,
+          }))
+        }
+      />
       <LogDialog
         nodeId={logNodeId}
         open={!!logNodeId}

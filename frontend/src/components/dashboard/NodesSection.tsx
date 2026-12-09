@@ -1,4 +1,4 @@
-import { BarChart3, FileText, Pause, Play } from "lucide-react";
+import { BarChart3, FileText, Pause, Play, Plus } from "lucide-react";
 import { WorkerActionsMenu } from "@/components/WorkerActionsMenu";
 import {
   LoadingRows,
@@ -30,6 +30,8 @@ export interface NodesSectionProps {
   isLoading: boolean;
   filterNode: string;
   isMutating: boolean;
+  atLimit: boolean;
+  onOpenDeploy: () => void;
   onNodeAction: (action: NodeAction, nodeId: string) => void;
   onOpenResults: (nodeId: string) => void;
   onOpenLogs: (nodeId: string) => void;
@@ -40,6 +42,8 @@ export function NodesSection({
   isLoading,
   filterNode,
   isMutating,
+  atLimit,
+  onOpenDeploy,
   onNodeAction,
   onOpenResults,
   onOpenLogs,
@@ -47,13 +51,22 @@ export function NodesSection({
   return (
     <SectionAnchor id="nodes">
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
             <h1 className="font-heading text-xl font-semibold">Workers</h1>
             <CardDescription>
-              Manage running and stopped strategies.
+              Deploy and manage running or stopped strategies.
             </CardDescription>
           </div>
+          <Button
+            size="sm"
+            disabled={atLimit}
+            onClick={onOpenDeploy}
+            title={atLimit ? "Delete a worker to free a slot" : undefined}
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            Deploy
+          </Button>
         </CardHeader>
         <CardContent className="pt-0">
           <Table>

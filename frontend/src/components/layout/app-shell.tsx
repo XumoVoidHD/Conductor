@@ -3,19 +3,17 @@ import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
   History,
-  LayoutGrid,
   LogOut,
   UserRound,
   Server,
   TrendingUp,
 } from "lucide-react";
 import { AmbientBackground } from "@/components/layout/ambient-background";
-import { TradingModeSwitcher } from "@/components/layout/trading-mode-switcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export type DashboardSection = "strategies" | "nodes" | "backtests" | "trades";
+export type DashboardSection = "nodes" | "backtests" | "trades";
 
 export function getDashboardSection(pathname: string): DashboardSection | null {
   const normalized = pathname.replace(/\/+$/, "") || "/";
@@ -23,7 +21,6 @@ export function getDashboardSection(pathname: string): DashboardSection | null {
     case "/":
     case "/strategies":
     case "/overview":
-      return "strategies";
     case "/nodes":
       return "nodes";
     case "/backtests":
@@ -36,8 +33,7 @@ export function getDashboardSection(pathname: string): DashboardSection | null {
 }
 
 const NAV_ITEMS = [
-  { id: "strategies", to: "/", label: "Deploy", icon: LayoutGrid },
-  { id: "nodes", to: "/nodes", label: "Workers", icon: Server },
+  { id: "nodes", to: "/", label: "Workers", icon: Server },
   { id: "backtests", to: "/backtests", label: "Backtests", icon: History },
   { id: "trades", to: "/trades", label: "Activity", icon: TrendingUp },
 ] as const;
@@ -58,7 +54,6 @@ export function AppShell({
   const { pathname } = useLocation();
   const normalizedPath = pathname.replace(/\/+$/, "") || "/";
   const activeSection = getDashboardSection(normalizedPath);
-  const showMode = activeSection === "strategies";
   return (
     <div className="relative min-h-screen">
       <AmbientBackground />
@@ -72,9 +67,7 @@ export function AppShell({
               </Link>
             </div>
 
-            <div className="hidden justify-center md:flex">
-              {showMode && <TradingModeSwitcher />}
-            </div>
+            <div className="hidden justify-center md:flex" />
 
             <div className="flex items-center justify-end gap-2 sm:gap-3">
               <Badge
@@ -143,18 +136,11 @@ export function AppShell({
             </div>
           </div>
 
-          <div
-            className={cn(
-              "justify-center pb-3 md:hidden",
-              showMode ? "flex" : "hidden",
-            )}
-          >
-            {showMode && <TradingModeSwitcher />}
-          </div>
+          <div className="hidden pb-3" />
 
           {activeSection !== null && (
             <nav
-              className="grid grid-cols-4 items-center gap-1 border-t border-white/[0.06] py-1.5 sm:flex sm:gap-2"
+              className="grid grid-cols-3 items-center gap-1 border-t border-white/[0.06] py-1.5 sm:flex sm:gap-2"
               aria-label="Sections"
             >
               {NAV_ITEMS.map(({ id, to, label, icon: Icon }) => (

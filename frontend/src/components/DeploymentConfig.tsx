@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { configError } from "@/lib/strategy-config";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { StrategyConfigEditor } from "./StrategyConfigEditor";
-import { Label, Select } from "@/components/ui/input";
+import { Label } from "@/components/ui/input";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { useAuth } from "@/lib/auth-context";
 import { fetchAllPresets } from "@/lib/settings-data";
 import type { Strategy } from "@/lib/api";
@@ -20,6 +21,10 @@ export function DeploymentConfig({
   const { user } = useAuth();
   const problem = configError(strategy, value);
   const [expanded, setExpanded] = useState(Boolean(problem));
+  const [selectedPresetId, setSelectedPresetId] = useState("");
+  useEffect(() => {
+    setSelectedPresetId("");
+  }, [strategy.id]);
   useEffect(() => {
     if (problem) setExpanded(true);
   }, [problem]);
@@ -27,29 +32,36 @@ export function DeploymentConfig({
     queryKey: ["strategy-presets", user?.id],
     queryFn: fetchAllPresets,
   });
+  const presetOptions = useMemo(
+    () => [
+      { value: "", label: "Default configuration" },
+      ...(presets.data
+        ?.filter((p) => p.strategy_id === strategy.id)
+        .map((p) => ({ value: p.id, label: p.name })) ?? []),
+    ],
+    [presets.data, strategy.id],
+  );
   return (
-    <div className="mt-4 space-y-3">
-      <Label htmlFor={`preset-${strategy.id}`}>Preset</Label>
-      <Select
-        id={`preset-${strategy.id}`}
-        defaultValue=""
-        onChange={(e) =>
-          onChange(
-            presets.data?.find((p) => p.id === e.target.value)?.config ??
-              strategy.default_config ??
-              {},
-          )
-        }
-      >
-        <option value="">Default configuration</option>
-        {presets.data
-          ?.filter((p) => p.strategy_id === strategy.id)
-          .map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-      </Select>
+    <div className="space-y-3">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`preset-${strategy.id}`} className="mb-0">
+          Preset
+        </Label>
+        <SelectMenu
+          id={`preset-${strategy.id}`}
+          ariaLabel="Preset"
+          value={selectedPresetId}
+          onValueChange={(nextId) => {
+            setSelectedPresetId(nextId);
+            onChange(
+              presets.data?.find((p) => p.id === nextId)?.config ??
+                strategy.default_config ??
+                {},
+            );
+          }}
+          options={presetOptions}
+        />
+      </div>
       {presets.isError && (
         <p role="alert" className="text-sm text-destructive">
           Could not load presets: {presets.error.message}
@@ -76,7 +88,7 @@ export function DeploymentConfig({
         </div>
       </details>
       <Link
-        className="text-xs text-accent hover:underline"
+        className="block text-xs text-accent hover:underline"
         to="/settings/strategies"
       >
         Manage reusable presets →

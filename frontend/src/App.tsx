@@ -30,14 +30,13 @@ function resolveLegacyHashRedirect(pathname: string, hash: string): string | nul
   const normalized = hash.replace(/^#\/?(?:\?section=)?/, "").split(/[/?#]/)[0];
   switch (normalized) {
     case "nodes":
-      return "/nodes";
+    case "strategies":
+    case "overview":
+      return "/";
     case "backtests":
       return "/backtests";
     case "trades":
       return "/trades";
-    case "strategies":
-    case "overview":
-      return "/";
     default:
       return null;
   }
@@ -74,9 +73,9 @@ export function AppShell() {
   return user ? (
     <TradingModeProvider key={user.id}>
       <Routes>
-        <Route path="/" element={<DashboardPage section="strategies" />} />
-        <Route path="/overview" element={<DashboardPage section="strategies" />} />
-        <Route path="/strategies" element={<DashboardPage section="strategies" />} />
+        <Route path="/" element={<DashboardPage section="nodes" />} />
+        <Route path="/overview" element={<DashboardPage section="nodes" />} />
+        <Route path="/strategies" element={<DashboardPage section="nodes" />} />
         <Route path="/nodes" element={<DashboardPage section="nodes" />} />
         <Route path="/backtests" element={<DashboardPage section="backtests" />} />
         <Route path="/trades" element={<DashboardPage section="trades" />} />
