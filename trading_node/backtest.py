@@ -395,11 +395,10 @@ def run_backtest_with_report(
     if available:
         bar_type = direct_bar_type
         bars = [b for b in available if first_close <= b.ts_event <= last_close]
-        if len(bars) != expected_count or any(b.ts_event != first_close + idx * interval for idx, b in enumerate(bars)):
+        if not bars:
             raise ValueError(
-                f"Historical data does not cover the selected range without gaps. "
-                f"Available {timeframe} coverage: {iso(available[0].ts_event - interval)} to {iso(available[-1].ts_event)}. "
-                "Choose a covered range or import the missing candles."
+                f"No historical {timeframe} bars in the selected range. "
+                f"Available {timeframe} coverage: {iso(available[0].ts_event - interval)} to {iso(available[-1].ts_event)}."
             )
     elif interval > 60_000_000_000:
         minute_ns = 60_000_000_000
@@ -410,23 +409,14 @@ def run_backtest_with_report(
             start=first_source_close,
             end=last_close,
         )
-        if not available_1m:
+        bars = [b for b in available_1m if first_source_close <= b.ts_event <= last_close]
+        if not bars:
             all_1m = catalog.bars(bar_types=[str(source_bar_type)])
             if not all_1m:
                 raise ValueError(f"No historical {timeframe} bars for {instrument.id} in data/catalog.")
             raise ValueError(
-                f"Historical data does not cover the selected range without gaps. "
-                f"Available 1m coverage: {iso(all_1m[0].ts_event - minute_ns)} to {iso(all_1m[-1].ts_event)}. "
-                "Choose a covered range or import the missing candles."
-            )
-        bars = [b for b in available_1m if first_source_close <= b.ts_event <= last_close]
-        expected_1m = (last_close - first_source_close) // minute_ns + 1
-        if len(bars) != expected_1m or any(b.ts_event != first_source_close + idx * minute_ns for idx, b in enumerate(bars)):
-            all_1m = catalog.bars(bar_types=[str(source_bar_type)])
-            raise ValueError(
-                f"Historical data does not cover the selected range without gaps. "
-                f"Available 1m coverage: {iso(all_1m[0].ts_event - minute_ns)} to {iso(all_1m[-1].ts_event)}. "
-                "Choose a covered range or import the missing candles."
+                f"No historical {timeframe} bars in the selected range. "
+                f"Available 1m coverage: {iso(all_1m[0].ts_event - minute_ns)} to {iso(all_1m[-1].ts_event)}."
             )
         bar_type = BarType.from_str(f"{instrument.id}-{step}-{aggregation}-LAST-INTERNAL@1-MINUTE-EXTERNAL")
     else:

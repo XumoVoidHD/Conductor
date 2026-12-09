@@ -70,15 +70,23 @@ class BacktestTests(unittest.TestCase):
         self.assertEqual(result["ending_balance"], 10000)
         self.assertEqual(result["balance_change"], 0)
 
-    def test_rejects_range_before_available_data(self):
+    def test_runs_on_available_data_when_range_exceeds_coverage(self):
         self.write_catalog()
         self.payload["start_date"] = "2026-11-01T00:00:00Z"
-        with self.assertRaisesRegex(ValueError, "does not cover.*Available 1h coverage"):
-            run_backtest(self.payload, self.catalog_path)
+        self.payload["end_date"] = "2026-12-15T00:00:00Z"
+        result = run_backtest(self.payload, self.catalog_path)
+        self.assertEqual(result["bars_processed"], 3)
 
-    def test_rejects_internal_gap(self):
+    def test_runs_on_available_data_with_internal_gap(self):
         self.write_catalog(hours=(1, 3))
-        with self.assertRaisesRegex(ValueError, "without gaps"):
+        result = run_backtest(self.payload, self.catalog_path)
+        self.assertEqual(result["bars_processed"], 2)
+
+    def test_rejects_range_with_zero_overlapping_bars(self):
+        self.write_catalog()
+        self.payload["start_date"] = "2026-10-01T00:00:00Z"
+        self.payload["end_date"] = "2026-10-15T00:00:00Z"
+        with self.assertRaisesRegex(ValueError, "No historical 1h bars in the selected range.*Available 1h coverage"):
             run_backtest(self.payload, self.catalog_path)
 
     def test_rejects_missing_timeframe(self):
