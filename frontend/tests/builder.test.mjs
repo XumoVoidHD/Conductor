@@ -42,7 +42,12 @@ function load(file) {
   return module.exports;
 }
 
-const { normalizeDraftSlug, defaultBacktestRange, buildPreviewStrategy } = load(path.join(root, "lib/builder.ts"));
+const {
+  normalizeDraftSlug,
+  buildStrategyScaffold,
+  defaultBacktestRange,
+  buildPreviewStrategy,
+} = load(path.join(root, "lib/builder.ts"));
 const { StrategyConfigEditor } = load(path.join(root, "components/StrategyConfigEditor.tsx"));
 
 test("normalizeDraftSlug sanitizes names and strips .py suffix", () => {
@@ -87,4 +92,26 @@ test("defaultBacktestRange returns ordered ISO dates", () => {
   const { start, end } = defaultBacktestRange(new Date("2026-12-09T12:00:00Z"));
   assert.equal(end, "2026-12-09");
   assert.equal(start, "2026-11-09");
+});
+
+test("buildStrategyScaffold generates minimal config and strategy classes from name", () => {
+  assert.equal(buildStrategyScaffold("   "), null);
+  assert.equal(buildStrategyScaffold("___"), null);
+
+  const scaffold = buildStrategyScaffold("EMA Scalper");
+  assert.ok(scaffold);
+  assert.equal(scaffold.slug, "ema_scalper");
+  assert.equal(scaffold.configClassName, "EmaScalperConfig");
+  assert.equal(scaffold.strategyClassName, "EmaScalperStrategy");
+  assert.match(scaffold.sourceCode, /class EmaScalperConfig\(StrategyConfig, frozen=True\):/);
+  assert.match(scaffold.sourceCode, /name: str = "EMA Scalper"/);
+  assert.match(scaffold.sourceCode, /class EmaScalperStrategy\(Strategy\):/);
+  assert.match(scaffold.sourceCode, /def on_start\(self\) -> None:/);
+
+  const dedup = buildStrategyScaffold("Mean Reversion Strategy");
+  assert.equal(dedup?.configClassName, "MeanReversionConfig");
+  assert.equal(dedup?.strategyClassName, "MeanReversionStrategy");
+
+  const numeric = buildStrategyScaffold("42 Grid");
+  assert.equal(numeric?.configClassName, "S42GridConfig");
 });

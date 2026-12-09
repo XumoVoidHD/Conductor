@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import CodeMirror from "@uiw/react-codemirror";
 import { python } from "@codemirror/lang-python";
 import { oneDark } from "@codemirror/theme-one-dark";
@@ -7,8 +8,12 @@ import { Link } from "react-router-dom";
 import {
   CheckCircle2,
   FlaskConical,
+  Globe,
   Loader2,
+  Lock,
   MessageSquare,
+  MoreHorizontal,
+  Pencil,
   Play,
   Plus,
   Rocket,
@@ -32,6 +37,13 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input, Label } from "@/components/ui/input";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -48,11 +60,13 @@ import {
 import { useAuth } from "@/lib/auth-context";
 import {
   buildPreviewStrategy,
+  buildStrategyScaffold,
   defaultBacktestRange,
   normalizeDraftSlug,
 } from "@/lib/builder";
 import { fetchAllStrategies } from "@/lib/settings-data";
 import { configError, effectiveConfig } from "@/lib/strategy-config";
+import { cn } from "@/lib/utils";
 
 const TIMEFRAME_OPTIONS = ["1m", "5m", "15m", "30m", "1h", "4h", "1d"] as const;
 
@@ -74,7 +88,13 @@ export function StrategyBuilderPage() {
   const [chatInput, setChatInput] = useState("");
   const [isPublic, setIsPublic] = useState(false);
   const [allowSourceView, setAllowSourceView] = useState(false);
-  const [loadSlug, setLoadSlug] = useState("");
+
+  const [newDialogOpen, setNewDialogOpen] = useState(false);
+  const [newStrategyName, setNewStrategyName] = useState("");
+  const [publishDialogOpen, setPublishDialogOpen] = useState(false);
+  const [renameDialogOpen, setRenameDialogOpen] = useState(false);
+  const [renameValue, setRenameValue] = useState("");
+  const [loadingExisting, setLoadingExisting] = useState(false);
 
   const [btSymbol, setBtSymbol] = useState("BTCUSDT-LINEAR.BYBIT");
   const [btTimeframe, setBtTimeframe] = useState("1h");
@@ -162,10 +182,14 @@ export function StrategyBuilderPage() {
   );
 
   const createDraft = useMutation({
-    mutationFn: () =>
+    mutationFn: (payload: {
+      name: string;
+      slug?: string | null;
+      source_code?: string;
+    }) =>
       api<StrategyDraft>("/api/v1/strategy-drafts", {
         method: "POST",
-        body: JSON.stringify({ name: "Untitled Strategy" }),
+        body: JSON.stringify(payload),
       }),
     onSuccess: (created) => {
       setSelectedDraftId(created.id);
@@ -175,27 +199,32 @@ export function StrategyBuilderPage() {
       setValidation(created.validation ?? null);
       setPreviewConfig({});
       setDirty(false);
+      setNewDialogOpen(false);
+      setNewStrategyName("");
       void qc.invalidateQueries({ queryKey: ["strategy-drafts"] });
-      toast.success("Created new strategy draft");
+      toast.success(`Opened "${created.name}"`);
     },
     onError: (err: Error) => toast.error(err.message),
   });
 
   const saveDraft = useMutation({
-    mutationFn: () =>
+    mutationFn: (override?: { name?: string; slug?: string | null }) =>
       api<StrategyDraft>(
         `/api/v1/strategy-drafts/${encodeURIComponent(activeDraftId)}`,
         {
           method: "PUT",
           body: JSON.stringify({
-            name: name.trim() || "Untitled Strategy",
-            slug: slug.trim() || null,
+            name: (override?.name ?? name).trim() || "Untitled Strategy",
+            slug: (override?.slug ?? slug).trim() || null,
             source_code: sourceCode,
           }),
         },
       ),
     onSuccess: (updated) => {
+      setName(updated.name);
+      setSlug(updated.slug ?? "");
       setDirty(false);
+      setRenameDialogOpen(false);
       setValidation(updated.validation ?? null);
       qc.setQueryData(["strategy-draft", user?.id, updated.id], updated);
       void qc.invalidateQueries({ queryKey: ["strategy-drafts"] });
@@ -286,6 +315,7 @@ export function StrategyBuilderPage() {
     onSuccess: (strat) => {
       setDirty(false);
       setSlug(strat.slug ?? slug);
+      setPublishDialogOpen(false);
       void qc.invalidateQueries({ queryKey: ["strategies"] });
       void qc.invalidateQueries({ queryKey: ["strategy-drafts"] });
       void qc.invalidateQueries({
@@ -350,21 +380,93 @@ export function StrategyBuilderPage() {
     onError: (err: Error) => toast.error(err.message),
   });
 
-  async function handleLoadFromStrategy(selectedSlug: string) {
-    setLoadSlug(selectedSlug);
-    if (!selectedSlug) return;
-    try {
-      const res = await api<StrategySourceResponse>(
-        `/api/v1/strategies/${encodeURIComponent(selectedSlug)}/source`,
+  const newScaffold = buildStrategyScaffold(newStrategyName);
+
+  function handleCreateNewStrategy(e: FormEvent) {
+    e.preventDefault();
+    if (!newScaffold) return;
+    createDraft.mutate({
+      name: newScaffold.name,
+      slug: newScaffold.slug,
+      source_code: newScaffold.sourceCode,
+    });
+  }
+
+  function handleRenameSubmit(e: FormEvent) {
+    e.preventDefault();
+    const trimmed = renameValue.trim();
+    if (!trimmed || !activeDraftId) return;
+    saveDraft.mutate({
+      name: trimmed,
+      slug: slug || normalizeDraftSlug(trimmed),
+    });
+  }
+
+  function handleOpenPublishDialog() {
+    if (!slug.trim() && name.trim()) {
+      setSlug(normalizeDraftSlug(name));
+    }
+    setPublishDialogOpen(true);
+  }
+
+  async function handleSelectExisting(selectionValue: string) {
+    if (selectionValue.startsWith("draft:")) {
+      const id = selectionValue.slice("draft:".length);
+      setDirty(false);
+      setSelectedDraftId(id);
+      return;
+    }
+    if (selectionValue.startsWith("strategy:")) {
+      const targetSlug = selectionValue.slice("strategy:".length);
+      const existingDraft = drafts.find(
+        (d) => d.published_strategy_slug === targetSlug || d.slug === targetSlug,
       );
-      setSourceCode(res.source_code);
-      setDirty(true);
-      validateCode.mutate(res.source_code);
-      toast.success(`Loaded source from ${res.name}`);
-    } catch (err) {
-      toast.error((err as Error).message);
+      if (existingDraft) {
+        setDirty(false);
+        setSelectedDraftId(existingDraft.id);
+        return;
+      }
+      setLoadingExisting(true);
+      try {
+        const res = await api<StrategySourceResponse>(
+          `/api/v1/strategies/${encodeURIComponent(targetSlug)}/source`,
+        );
+        createDraft.mutate({
+          name: res.name,
+          slug: res.slug,
+          source_code: res.source_code,
+        });
+      } catch (err) {
+        toast.error((err as Error).message);
+      } finally {
+        setLoadingExisting(false);
+      }
     }
   }
+
+  const existingOptions = [
+    ...drafts.map((d) => ({
+      value: `draft:${d.id}`,
+      label: d.name,
+      description: d.published_strategy_slug
+        ? `Draft · Published as ${d.published_strategy_slug}`
+        : "Draft",
+    })),
+    ...loadableStrategies
+      .filter(
+        (s) =>
+          !drafts.some(
+            (d) =>
+              d.published_strategy_slug === (s.slug ?? s.id) ||
+              d.slug === (s.slug ?? s.id),
+          ),
+      )
+      .map((s) => ({
+        value: `strategy:${s.slug ?? s.id}`,
+        label: s.name,
+        description: `Pre-existing · ${s.slug ?? s.id}`,
+      })),
+  ];
 
   function handleSendChat(e: FormEvent) {
     e.preventDefault();
@@ -390,156 +492,118 @@ export function StrategyBuilderPage() {
         description="Draft, validate, backtest, and publish custom Nautilus strategies directly into your local Strategy Vault."
       />
 
-      {/* Top Draft & Action Bar */}
-      <Card className="mb-5 overflow-visible">
-        <CardContent className="space-y-4 pt-5">
-          {/* Row 1: Draft switcher (left) + Save / Validate / Publish actions (right) */}
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="flex flex-wrap items-end gap-2.5">
-              <div className="w-64">
-                <Label htmlFor="draft-select">Draft</Label>
-                <SelectMenu
-                  id="draft-select"
-                  value={activeDraftId}
-                  disabled={drafts.length === 0}
-                  placeholder="No drafts yet"
-                  onValueChange={(nextId) => {
-                    setDirty(false);
-                    setSelectedDraftId(nextId);
-                  }}
-                  options={drafts.map((d) => ({
-                    value: d.id,
-                    label: d.name,
-                    description: d.published_strategy_slug
-                      ? `Published · ${d.published_strategy_slug}`
-                      : undefined,
-                  }))}
-                />
-              </div>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => createDraft.mutate()}
-                disabled={createDraft.isPending}
-              >
-                <Plus className="h-4 w-4" />
-                New Draft
-              </Button>
-              {activeDraft && (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-10 w-10"
-                  onClick={() => deleteDraft.mutate(activeDraft.id)}
-                  disabled={deleteDraft.isPending}
-                  aria-label="Delete draft"
-                  title="Delete draft"
-                >
-                  <Trash2 className="h-4 w-4 text-destructive" />
-                </Button>
-              )}
+      {/* Single-Row Workspace Bar */}
+      <Card className="mb-5">
+        <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+          {/* Left: Select / edit pre-existing strategy + Create new strategy */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="w-72">
+              <SelectMenu
+                id="strategy-selector"
+                ariaLabel="Select or edit existing strategy"
+                value={activeDraftId ? `draft:${activeDraftId}` : ""}
+                disabled={existingOptions.length === 0 || loadingExisting}
+                placeholder={
+                  loadingExisting
+                    ? "Loading strategy…"
+                    : "Select existing strategy…"
+                }
+                onValueChange={(next) => void handleSelectExisting(next)}
+                options={existingOptions}
+              />
             </div>
 
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setNewStrategyName("");
+                setNewDialogOpen(true);
+              }}
+              disabled={createDraft.isPending}
+            >
+              <Plus className="h-4 w-4" />
+              New Strategy
+            </Button>
+
             {activeDraft && (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => saveDraft.mutate()}
-                  disabled={saveDraft.isPending || !dirty}
-                >
-                  <Save className="h-4 w-4" />
-                  {dirty ? "Save*" : "Saved"}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => validateCode.mutate(sourceCode)}
-                  disabled={validateCode.isPending}
-                >
-                  {validateCode.isPending ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4" />
-                  )}
-                  Validate
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => publishDraft.mutate()}
-                  disabled={publishDraft.isPending}
-                >
-                  <Rocket className="h-4 w-4" />
-                  {publishedStrategy ? "Update Published" : "Publish"}
-                </Button>
-              </div>
+              <DropdownMenu.Root>
+                <DropdownMenu.Trigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="h-10 w-10"
+                    aria-label="Draft options"
+                    title="Draft options"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content
+                    align="start"
+                    sideOffset={6}
+                    className="z-50 min-w-44 rounded-xl border border-white/15 bg-surface-elevated/95 p-1.5 text-foreground shadow-2xl backdrop-blur-xl"
+                  >
+                    <DropdownMenu.Item
+                      onSelect={() => {
+                        setRenameValue(name);
+                        setRenameDialogOpen(true);
+                      }}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium outline-none transition-colors hover:bg-white/10 focus:bg-white/10"
+                    >
+                      <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
+                      Rename draft
+                    </DropdownMenu.Item>
+                    <DropdownMenu.Separator className="my-1 h-px bg-white/[0.08]" />
+                    <DropdownMenu.Item
+                      disabled={deleteDraft.isPending}
+                      onSelect={() => deleteDraft.mutate(activeDraft.id)}
+                      className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium text-destructive outline-none transition-colors hover:bg-destructive/15 focus:bg-destructive/15"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete draft
+                    </DropdownMenu.Item>
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
             )}
           </div>
 
-          {/* Row 2: Draft metadata (Name, Slug) + Visibility controls */}
+          {/* Right: Save / Validate / Publish */}
           {activeDraft && (
-            <div className="flex flex-wrap items-end justify-between gap-4 border-t border-white/[0.06] pt-4">
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="w-64">
-                  <Label htmlFor="draft-name">Name</Label>
-                  <Input
-                    id="draft-name"
-                    className="h-10"
-                    value={name}
-                    onChange={(e) => {
-                      setName(e.target.value);
-                      setDirty(true);
-                    }}
-                  />
-                </div>
-                <div className="w-52">
-                  <Label htmlFor="draft-slug">Slug</Label>
-                  <Input
-                    id="draft-slug"
-                    className="h-10 font-mono text-xs"
-                    placeholder="ema_scalper"
-                    value={slug}
-                    onChange={(e) => {
-                      setSlug(e.target.value);
-                      setDirty(true);
-                    }}
-                  />
-                </div>
-              </div>
-
-              <div>
-                <span className="field-label mb-2 block">Visibility</span>
-                {isAdmin ? (
-                  <div className="flex h-10 flex-wrap items-center gap-5">
-                    <Checkbox
-                      checked={isPublic}
-                      onCheckedChange={(checked) => {
-                        setIsPublic(checked);
-                        if (!checked) setAllowSourceView(false);
-                      }}
-                      label="Public (all users)"
-                      tooltip="Makes this published strategy visible to all users so they can backtest and deploy it. Leave unchecked to keep it private to your account."
-                    />
-                    <Checkbox
-                      checked={isPublic && allowSourceView}
-                      disabled={!isPublic}
-                      onCheckedChange={setAllowSourceView}
-                      label="Allow source view"
-                      tooltip={
-                        isPublic
-                          ? "Lets other users inspect and load this strategy's Python source code as a template."
-                          : "Lets other users inspect and load this strategy's Python source code as a template. Enable Public (all users) first."
-                      }
-                      className="text-muted-foreground"
-                    />
-                  </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant={dirty ? "secondary" : "ghost"}
+                onClick={() => saveDraft.mutate(undefined)}
+                disabled={saveDraft.isPending || !dirty}
+              >
+                <Save className="h-4 w-4" />
+                {dirty ? "Save*" : "Saved"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => validateCode.mutate(sourceCode)}
+                disabled={validateCode.isPending}
+              >
+                {validateCode.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  <div className="flex h-10 items-center">
-                    <Badge variant="secondary">Private</Badge>
-                  </div>
+                  <CheckCircle2 className="h-4 w-4" />
                 )}
-              </div>
+                Validate
+              </Button>
+              <Button
+                type="button"
+                onClick={handleOpenPublishDialog}
+                disabled={publishDraft.isPending}
+              >
+                <Rocket className="h-4 w-4" />
+                {publishedStrategy ? "Update Published" : "Publish"}
+              </Button>
             </div>
           )}
         </CardContent>
@@ -553,22 +617,34 @@ export function StrategyBuilderPage() {
       ) : !activeDraft ? (
         <Card>
           <CardHeader>
-            <CardTitle>Create your first strategy draft</CardTitle>
+            <CardTitle>Start building a strategy</CardTitle>
             <CardDescription>
-              Start with a working Nautilus starter template, validate AST &
-              config schema, backtest locally, and publish privately or
-              publicly.
+              Create a fresh Nautilus strategy scaffold from a name, or pick a
+              pre-existing strategy to edit.
             </CardDescription>
           </CardHeader>
-          <CardContent>
+          <CardContent className="flex flex-wrap items-center gap-3">
             <Button
               type="button"
-              onClick={() => createDraft.mutate()}
+              onClick={() => {
+                setNewStrategyName("");
+                setNewDialogOpen(true);
+              }}
               disabled={createDraft.isPending}
             >
               <Plus className="h-4 w-4" />
-              New Strategy Draft
+              New Strategy
             </Button>
+            {existingOptions.length > 0 && (
+              <div className="w-72">
+                <SelectMenu
+                  value=""
+                  placeholder="Or edit pre-existing strategy…"
+                  onValueChange={(next) => void handleSelectExisting(next)}
+                  options={existingOptions}
+                />
+              </div>
+            )}
           </CardContent>
         </Card>
       ) : (
@@ -687,23 +763,9 @@ export function StrategyBuilderPage() {
 
                 <TabsContent value="code" className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5">
-                      <Label htmlFor="load-strategy-select" className="mb-0">
-                        Load template
-                      </Label>
-                      <SelectMenu
-                        id="load-strategy-select"
-                        className="w-60"
-                        value={loadSlug}
-                        placeholder="Choose strategy…"
-                        onValueChange={(next) => void handleLoadFromStrategy(next)}
-                        options={loadableStrategies.map((s) => ({
-                          value: s.slug ?? s.id,
-                          label: s.name,
-                          description: s.slug ?? s.id,
-                        }))}
-                      />
-                    </div>
+                    <span className="font-mono text-xs text-muted-foreground">
+                      {(slug || normalizeDraftSlug(name) || "strategy") + ".py"}
+                    </span>
                     <span className="font-mono text-xs text-muted-foreground">
                       {lineCount} lines · {new Blob([sourceCode]).size} bytes
                     </span>
@@ -898,6 +960,254 @@ export function StrategyBuilderPage() {
           </Card>
         </div>
       )}
+
+      {/* New Strategy Dialog */}
+      <Dialog open={newDialogOpen} onOpenChange={setNewDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>New Strategy</DialogTitle>
+            <DialogDescription>
+              Name your strategy first. Conductor will generate a clean config
+              and strategy class scaffold with an empty{" "}
+              <code className="font-mono text-xs">on_start</code> hook.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateNewStrategy} className="space-y-5 p-6">
+            <div>
+              <Label htmlFor="new-strategy-name">Strategy Name</Label>
+              <Input
+                id="new-strategy-name"
+                autoFocus
+                required
+                maxLength={128}
+                placeholder="e.g. EMA Scalper"
+                value={newStrategyName}
+                onChange={(e) => setNewStrategyName(e.target.value)}
+              />
+            </div>
+
+            {newScaffold && (
+              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-xs">
+                <p className="field-label mb-2.5">Generated scaffold</p>
+                <dl className="grid grid-cols-2 gap-y-2 font-mono text-[11px]">
+                  <dt className="text-muted-foreground">Config class</dt>
+                  <dd className="text-foreground">
+                    {newScaffold.configClassName}
+                  </dd>
+                  <dt className="text-muted-foreground">Strategy class</dt>
+                  <dd className="text-foreground">
+                    {newScaffold.strategyClassName}
+                  </dd>
+                  <dt className="text-muted-foreground">Slug</dt>
+                  <dd className="text-accent">{newScaffold.slug}</dd>
+                </dl>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setNewDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={!newScaffold || createDraft.isPending}
+              >
+                {createDraft.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+                Create Strategy
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Publish Strategy Dialog */}
+      <Dialog open={publishDialogOpen} onOpenChange={setPublishDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {publishedStrategy
+                ? "Update Published Strategy"
+                : "Publish to Strategy Vault"}
+            </DialogTitle>
+            <DialogDescription>
+              Confirm strategy identity and visibility before publishing.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              publishDraft.mutate();
+            }}
+            className="space-y-5 p-6"
+          >
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <Label htmlFor="publish-name">Strategy Name</Label>
+                <Input
+                  id="publish-name"
+                  required
+                  value={name}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    setDirty(true);
+                  }}
+                />
+              </div>
+              <div>
+                <Label htmlFor="publish-slug">Slug</Label>
+                <Input
+                  id="publish-slug"
+                  className="font-mono text-xs"
+                  placeholder="ema_scalper"
+                  value={slug}
+                  onChange={(e) => {
+                    setSlug(e.target.value);
+                    setDirty(true);
+                  }}
+                />
+              </div>
+            </div>
+
+            {isAdmin ? (
+              <div className="space-y-3">
+                <span className="field-label block">Visibility</span>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsPublic(false);
+                      setAllowSourceView(false);
+                    }}
+                    className={cn(
+                      "rounded-xl border p-3.5 text-left transition-all cursor-pointer",
+                      !isPublic
+                        ? "border-accent/50 bg-accent/10"
+                        : "border-white/10 bg-white/[0.03] hover:border-white/20",
+                    )}
+                  >
+                    <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <Lock className="h-3.5 w-3.5 text-accent" />
+                      Private
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Only visible to your account for backtests and
+                      deployments.
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsPublic(true)}
+                    className={cn(
+                      "rounded-xl border p-3.5 text-left transition-all cursor-pointer",
+                      isPublic
+                        ? "border-accent/50 bg-accent/10"
+                        : "border-white/10 bg-white/[0.03] hover:border-white/20",
+                    )}
+                  >
+                    <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                      <Globe className="h-3.5 w-3.5 text-accent" />
+                      Public (all users)
+                    </div>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      Anyone can backtest and deploy this strategy from the
+                      Vault.
+                    </p>
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+                  <Checkbox
+                    checked={isPublic && allowSourceView}
+                    disabled={!isPublic}
+                    onCheckedChange={setAllowSourceView}
+                    label="Allow source code view"
+                    tooltip={
+                      isPublic
+                        ? "Lets other users inspect and load this Python file as a template."
+                        : "Enable Public (all users) first to let others view the source code."
+                    }
+                  />
+                  <p className="mt-1 pl-7 text-xs text-muted-foreground">
+                    Lets other users inspect and load this Python file into
+                    their Builder.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 text-xs text-muted-foreground">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-accent" />
+                This strategy will be published privately to your account.
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setPublishDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={publishDraft.isPending}>
+                {publishDraft.isPending ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Rocket className="h-4 w-4" />
+                )}
+                {publishedStrategy ? "Update Published" : "Publish Strategy"}
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Rename Draft Dialog */}
+      <Dialog open={renameDialogOpen} onOpenChange={setRenameDialogOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Rename Draft</DialogTitle>
+            <DialogDescription>
+              Update the display name for this strategy draft.
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleRenameSubmit} className="space-y-4 p-6">
+            <div>
+              <Label htmlFor="rename-draft-input">Strategy Name</Label>
+              <Input
+                id="rename-draft-input"
+                autoFocus
+                required
+                maxLength={128}
+                value={renameValue}
+                onChange={(e) => setRenameValue(e.target.value)}
+              />
+            </div>
+            <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setRenameDialogOpen(false)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                disabled={!renameValue.trim() || saveDraft.isPending}
+              >
+                Save Name
+              </Button>
+            </div>
+          </form>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }
