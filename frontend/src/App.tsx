@@ -9,6 +9,7 @@ import { BacktestResultsPage } from "@/pages/BacktestResultsPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { NotFoundPage } from "@/pages/NotFoundPage";
 import { SettingsPage } from "@/pages/SettingsPage";
+import { StrategyBuilderPage } from "@/pages/StrategyBuilderPage";
 
 function resolveLegacyHashRedirect(pathname: string, hash: string): string | null {
   if (pathname !== "/" || !hash) return null;
@@ -37,6 +38,8 @@ function resolveLegacyHashRedirect(pathname: string, hash: string): string | nul
       return "/backtests";
     case "trades":
       return "/trades";
+    case "builder":
+      return "/builder";
     default:
       return null;
   }
@@ -79,6 +82,7 @@ export function AppShell() {
         <Route path="/nodes" element={<DashboardPage section="nodes" />} />
         <Route path="/backtests" element={<DashboardPage section="backtests" />} />
         <Route path="/trades" element={<DashboardPage section="trades" />} />
+        <Route path="/builder" element={<StrategyBuilderPage />} />
         <Route path="/backtests/:id" element={<BacktestResultsPage />} />
         <Route path="/settings" element={<Navigate to="/settings/user" replace />} />
         <Route path="/settings/:section" element={<SettingsPage />} />

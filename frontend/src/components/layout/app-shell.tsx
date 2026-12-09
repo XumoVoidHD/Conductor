@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
+  Code2,
   History,
   LogOut,
   UserRound,
@@ -13,7 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export type DashboardSection = "nodes" | "backtests" | "trades";
+export type DashboardSection = "nodes" | "backtests" | "trades" | "builder";
 
 export function getDashboardSection(pathname: string): DashboardSection | null {
   const normalized = pathname.replace(/\/+$/, "") || "/";
@@ -27,6 +28,8 @@ export function getDashboardSection(pathname: string): DashboardSection | null {
       return "backtests";
     case "/trades":
       return "trades";
+    case "/builder":
+      return "builder";
     default:
       return null;
   }
@@ -34,6 +37,7 @@ export function getDashboardSection(pathname: string): DashboardSection | null {
 
 const NAV_ITEMS = [
   { id: "nodes", to: "/", label: "Deployments", icon: Server },
+  { id: "builder", to: "/builder", label: "Builder", icon: Code2 },
   { id: "backtests", to: "/backtests", label: "Backtests", icon: History },
   { id: "trades", to: "/trades", label: "Activity", icon: TrendingUp },
 ] as const;
@@ -140,7 +144,7 @@ export function AppShell({
 
           {activeSection !== null && (
             <nav
-              className="grid grid-cols-3 items-center gap-1 border-t border-white/[0.06] py-1.5 sm:flex sm:gap-2"
+              className="grid grid-cols-4 items-center gap-1 border-t border-white/[0.06] py-1.5 sm:flex sm:gap-2"
               aria-label="Sections"
             >
               {NAV_ITEMS.map(({ id, to, label, icon: Icon }) => (

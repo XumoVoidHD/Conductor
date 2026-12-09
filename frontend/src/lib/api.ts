@@ -243,6 +243,66 @@ export interface Strategy {
   default_config?: Record<string, unknown>;
   requires_market_data?: boolean;
   config_schema?: StrategyConfigSchema | null;
+  is_global?: boolean;
+  created_by?: string;
+  source_url?: string;
+  version?: number;
+  allow_source_view?: boolean;
+  has_source_code?: boolean;
+}
+
+export interface StrategyValidationIssue {
+  code: string;
+  message: string;
+  line: number | null;
+}
+
+export interface StrategyValidationResponse {
+  valid: boolean;
+  errors: StrategyValidationIssue[];
+  name: string | null;
+  description: string | null;
+  class_name: string | null;
+  config_class: string | null;
+  default_config: Record<string, unknown>;
+  config_schema: StrategyConfigSchema | null;
+  requires_market_data: boolean;
+}
+
+export interface StrategySourceResponse {
+  slug: string;
+  name: string;
+  version: number;
+  is_global: boolean;
+  allow_source_view: boolean;
+  source_url: string;
+  can_edit: boolean;
+  source_code: string;
+}
+
+export interface DraftMessage {
+  id: string;
+  role: "user" | "assistant" | string;
+  content: string;
+  created_at: string;
+}
+
+export interface StrategyDraft {
+  id: string;
+  name: string;
+  slug: string | null;
+  source_code: string;
+  messages: DraftMessage[];
+  published_strategy_id: string | null;
+  published_strategy_slug: string | null;
+  created_at: string;
+  updated_at: string;
+  validation?: StrategyValidationResponse | null;
+}
+
+export interface StrategyDraftListResponse {
+  items: StrategyDraft[];
+  total: number;
 }
 
 export interface TradingNode {
