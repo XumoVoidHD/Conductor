@@ -1,0 +1,15 @@
+N:rtk
+D:Install, initialize, verify, and troubleshoot RTK (Rust Token Killer) for AI coding agents. Use when you need to reduce shell-command token output, confirm that the correct rtk binary is installed, choose between Homebre
+G:rtk cli-tools automation-cli rust-token-killer token-optimization claude-code codex gemini opencode cursor copilot shell-hooks
+U[5]:
+  Verify whether RTK is already installed and whether it is the correct project
+  Repair the common cargo install rtk name-collision mistake
+  Install RTK with Homebrew, the repository install.sh, or Cargo
+  Initialize RTK for Claude Code, Codex, Gemini CLI, Cursor, Copilot, Windsurf, Cline, or OpenCode
+  Explain when rtk init -g is better than local project setup
+S[3]{n,action}:
+  1,If rtk gain works; the correct RTK is already installed. Do not reinstall unless the user wants an upgrade
+  2,If rtk --version works but rtk gain fails; the user likely has the wrong rtk package; usually Rust Type Kit
+  3,If rtk is missing entirely; move to installation
+R[1]:
+  Follow repository conventions and verify changes
