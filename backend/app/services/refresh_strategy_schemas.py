@@ -9,7 +9,7 @@ import argparse
 from sqlalchemy import select
 
 from app.core.database import SessionLocal
-from app.db.models.strategy import Strategy
+from app.db.models.strategy import DB_STRATEGY_SOURCE_URL, Strategy
 from app.services.config_schema import discover_config_schema
 from app.services.schema_validation import has_format
 from shared.artifacts import ArtifactLocation, ArtifactStoreError, materialize
@@ -26,10 +26,15 @@ def refresh_schemas(factory=SessionLocal, *, slug=None) -> list[dict[str, str]]:
         )
         for strategy in db.scalars(query):
             try:
-                location = ArtifactLocation.from_parts(
-                    strategy.source_url, strategy.source_path
-                )
-                source = materialize(location).read_text(encoding="utf-8")
+                if strategy.source_url == DB_STRATEGY_SOURCE_URL:
+                    if not strategy.source_code:
+                        raise ArtifactStoreError("Missing database strategy source_code")
+                    source = strategy.source_code
+                else:
+                    location = ArtifactLocation.from_parts(
+                        strategy.source_url, strategy.source_path
+                    )
+                    source = materialize(location).read_text(encoding="utf-8")
                 schema = discover_config_schema(source, strategy.config_class)
                 strategy.config_schema = schema
                 # Preserve application overrides only for fields still declared by

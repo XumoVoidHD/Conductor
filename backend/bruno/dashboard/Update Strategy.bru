@@ -1,0 +1,21 @@
+meta {
+  name: Update Strategy
+  type: http
+  seq: 23
+}
+
+put {
+  url: {{baseUrl}}/api/v1/strategies/{{strategySlug}}
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "source_code": "from nautilus_trader.config import StrategyConfig\nfrom nautilus_trader.trading.strategy import Strategy\n\nclass CustomConfig(StrategyConfig, frozen=True):\n    pass\n\nclass Custom(Strategy):\n    pass\n"
+  }
+}

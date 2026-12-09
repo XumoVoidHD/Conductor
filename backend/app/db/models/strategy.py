@@ -31,6 +31,7 @@ from typing import Any
 from sqlalchemy import Boolean
 from sqlalchemy import DateTime
 from sqlalchemy import ForeignKey
+from sqlalchemy import Integer
 from sqlalchemy import String
 from sqlalchemy import Text
 from sqlalchemy import UniqueConstraint
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
 
 SYSTEM_CREATOR = "SYSTEM"
 DEFAULT_LOCAL_SOURCE_URL = "local://strategies"
+DB_STRATEGY_SOURCE_URL = "db://strategies"
 
 
 class Strategy(Base):
@@ -98,6 +100,20 @@ class Strategy(Base):
         server_default=DEFAULT_LOCAL_SOURCE_URL,
     )
     source_path: Mapped[str] = mapped_column(String(512), nullable=False)
+    # shortcut: single source_code column + version counter on strategies (snapshotted per backtest/node); add strategy_versions table when version rollback UI is needed
+    source_code: Mapped[str | None] = mapped_column(Text, nullable=True)
+    version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=1,
+        server_default="1",
+    )
+    allow_source_view: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=False,
+        server_default="false",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

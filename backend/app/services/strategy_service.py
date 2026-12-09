@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import keyword
+import re
+import uuid
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -52,7 +55,23 @@ class StrategyService(TenantServiceBase):
         filename: str | None = None,
         source_url: str | None = None,
         source_path: str | None = None,
+        source_code: str | None = None,
+        slug: str | None = None,
+        name: str | None = None,
+        description: str | None = None,
+        is_public: bool | None = None,
+        allow_source_view: bool = False,
     ) -> dict[str, Any]:
+        if source_code is not None:
+            return await self.register_strategy_from_source(
+                source_code=source_code,
+                slug=slug or "",
+                name=name,
+                description=description,
+                is_public=is_public,
+                allow_source_view=allow_source_view,
+            )
+
         from shared.artifacts import ArtifactLocation
 
         try:
@@ -62,11 +81,218 @@ class StrategyService(TenantServiceBase):
                 location = ArtifactLocation.from_parts(source_url, source_path)
             else:
                 raise BadRequestError(
-                    "Provide either filename or both source_url and source_path.",
+                    "Provide either filename, source_url + source_path, or source_code + slug.",
                 )
         except ValueError as exc:
             raise BadRequestError(str(exc)) from exc
         return await self.register_strategy_from_location(location)
+
+    @staticmethod
+    def _normalize_custom_slug(
+        raw_slug: str,
+        *,
+        user_pk: uuid.UUID,
+        is_global: bool,
+    ) -> str:
+        stem = (raw_slug or "").strip().lower()
+        if stem.endswith(".py"):
+            stem = stem[:-3]
+        if "/" in stem or "\\" in stem or ".." in stem:
+            raise BadRequestError("Invalid strategy slug.")
+        stem = re.sub(r"[^a-z0-9_]+", "_", stem).strip("_")
+        if not stem or stem[0].isdigit() or keyword.iskeyword(stem) or not stem.isidentifier():
+            raise BadRequestError(
+                "Strategy slug must form a valid Python identifier starting with a letter."
+            )
+        if is_global:
+            if len(stem) > 64:
+                raise BadRequestError("Strategy slug must be 64 characters or fewer.")
+            return stem
+        prefix = f"u_{user_pk.hex[:8]}_"
+        if stem.startswith(prefix):
+            final = stem[:64].rstrip("_")
+        else:
+            max_stem = 64 - len(prefix)
+            final = f"{prefix}{stem[:max_stem].rstrip('_')}"
+        if not final.isidentifier():
+            raise BadRequestError("Strategy slug must be a valid Python identifier.")
+        return final
+
+    async def validate_source(
+        self,
+        *,
+        source_code: str,
+        slug: str | None = None,
+    ) -> dict[str, Any]:
+        from app.services.strategy_validator import validate_strategy_source
+
+        candidate = (slug or "").strip().lower() or "custom_strategy"
+        if candidate.endswith(".py"):
+            candidate = candidate[:-3]
+        candidate = re.sub(r"[^a-z0-9_]+", "_", candidate).strip("_") or "custom_strategy"
+        if not candidate.isidentifier() or keyword.iskeyword(candidate):
+            candidate = "custom_strategy"
+
+        result = validate_strategy_source(source_code, candidate)
+        discovered = result.discovered
+        return {
+            "valid": result.valid,
+            "errors": [issue.to_dict() for issue in result.errors],
+            "name": discovered.name if discovered else None,
+            "description": discovered.description if discovered else None,
+            "class_name": discovered.class_name if discovered else None,
+            "config_class": discovered.config_class if discovered else None,
+            "default_config": discovered.default_config if discovered else {},
+            "config_schema": discovered.config_schema if discovered else None,
+            "requires_market_data": discovered.requires_market_data if discovered else False,
+        }
+
+    @audited("strategy.register", "strategy")
+    async def register_strategy_from_source(
+        self,
+        *,
+        source_code: str,
+        slug: str,
+        name: str | None = None,
+        description: str | None = None,
+        is_public: bool | None = None,
+        allow_source_view: bool = False,
+    ) -> dict[str, Any]:
+        from app.db.models.strategy import DB_STRATEGY_SOURCE_URL
+        from app.db.models.user import UserRole
+        from app.services.strategy_validator import ensure_valid_strategy_source
+
+        if is_public is True and self._user_role != UserRole.ADMIN:
+            raise ForbiddenError("Only admins can publish public strategies.")
+        as_system = (self._user_role == UserRole.ADMIN) and (is_public is not False)
+        final_slug = self._normalize_custom_slug(
+            slug,
+            user_pk=self._user_pk,
+            is_global=as_system,
+        )
+        discovered = ensure_valid_strategy_source(source_code, final_slug)
+        resolved_name = (name or "").strip() or discovered.name
+        resolved_description = (
+            description.strip() if isinstance(description, str) and description.strip() else discovered.description
+        )
+
+        def _persist(db: Session) -> dict[str, Any]:
+            strategies = StrategyRepository(db)
+            if strategies.get_by_slug(final_slug) is not None:
+                raise ConflictError(f"Strategy slug '{final_slug}' already registered.")
+            strategy = strategies.create(
+                slug=final_slug,
+                name=resolved_name,
+                description=resolved_description,
+                module=discovered.module,
+                class_name=discovered.class_name,
+                config_class=discovered.config_class,
+                default_config=discovered.default_config,
+                config_schema=discovered.config_schema,
+                requires_market_data=discovered.requires_market_data,
+                created_by_user_id=None if as_system else self._user_pk,
+                is_global=as_system,
+                source_url=DB_STRATEGY_SOURCE_URL,
+                source_path=f"{final_slug}.py",
+                source_code=source_code,
+                allow_source_view=bool(allow_source_view),
+            )
+            return StrategyRepository.to_api_dict(strategy)
+
+        return await run_db(self._session_factory, _persist)
+
+    async def get_strategy_source(self, slug: str) -> dict[str, Any]:
+        from app.db.models.strategy import DB_STRATEGY_SOURCE_URL
+        from app.db.models.user import UserRole
+        from shared.artifacts import ArtifactLocation, ArtifactStoreError, read_text
+
+        def _load(db: Session) -> tuple[dict[str, Any], str | None, str, str]:
+            strategy = StrategyRepository(db).get_accessible_by_slug(self._user_pk, slug)
+            if strategy is None:
+                raise NotFoundError(f"Unknown or inaccessible strategy '{slug}'.")
+            is_owner = strategy.created_by_user_id == self._user_pk
+            is_admin = self._user_role == UserRole.ADMIN
+            if not (is_owner or is_admin or strategy.allow_source_view):
+                raise ForbiddenError("Source code is private for this strategy.")
+            can_edit = strategy.source_url == DB_STRATEGY_SOURCE_URL and (
+                is_owner or (strategy.is_global and is_admin)
+            )
+            meta = {
+                "slug": strategy.slug,
+                "name": strategy.name,
+                "version": strategy.version,
+                "is_global": strategy.is_global,
+                "allow_source_view": strategy.allow_source_view,
+                "source_url": strategy.source_url,
+                "can_edit": can_edit,
+            }
+            return meta, strategy.source_code, strategy.source_url, strategy.source_path
+
+        meta, db_code, source_url, source_path = await run_db(self._session_factory, _load)
+        if source_url == DB_STRATEGY_SOURCE_URL:
+            if db_code is None:
+                raise NotFoundError(f"Source code missing for strategy '{slug}'.")
+            source_code = db_code
+        else:
+            try:
+                source_code = await asyncio.to_thread(
+                    read_text,
+                    ArtifactLocation.from_parts(source_url, source_path),
+                )
+            except (ValueError, ArtifactStoreError) as exc:
+                raise NotFoundError(f"Strategy artifact unavailable: {exc}") from exc
+
+        return {**meta, "source_code": source_code}
+
+    @audited("strategy.update", "strategy")
+    async def update_strategy_source(
+        self,
+        slug: str,
+        *,
+        source_code: str,
+        name: str | None = None,
+        description: str | None = None,
+        allow_source_view: bool | None = None,
+    ) -> dict[str, Any]:
+        from app.db.models.strategy import DB_STRATEGY_SOURCE_URL
+        from app.db.models.user import UserRole
+        from app.services.strategy_validator import ensure_valid_strategy_source
+
+        discovered = ensure_valid_strategy_source(source_code, slug)
+
+        def _update(db: Session) -> dict[str, Any]:
+            repo = StrategyRepository(db)
+            strategy = repo.get_accessible_by_slug(self._user_pk, slug)
+            if strategy is None:
+                raise NotFoundError(f"Unknown or inaccessible strategy '{slug}'.")
+            is_owner = strategy.created_by_user_id == self._user_pk
+            is_admin = self._user_role == UserRole.ADMIN
+            if not (is_owner or (strategy.is_global and is_admin)):
+                raise ForbiddenError("Only the strategy owner can update this strategy.")
+            if strategy.source_url != DB_STRATEGY_SOURCE_URL:
+                raise BadRequestError("Only database-backed strategies can be updated.")
+
+            resolved_name = (name or "").strip() or discovered.name
+            resolved_desc = (
+                description.strip()
+                if isinstance(description, str) and description.strip()
+                else discovered.description
+            )
+            updated = repo.update_source(
+                strategy,
+                name=resolved_name,
+                description=resolved_desc,
+                class_name=discovered.class_name,
+                config_class=discovered.config_class,
+                default_config=discovered.default_config,
+                config_schema=discovered.config_schema,
+                requires_market_data=discovered.requires_market_data,
+                source_code=source_code,
+                allow_source_view=allow_source_view,
+            )
+            return StrategyRepository.to_api_dict(updated)
+
+        return await run_db(self._session_factory, _update)
 
     async def register_strategy_from_file(self, filename: str) -> dict[str, Any]:
         from shared.artifacts import ArtifactLocation

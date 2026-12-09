@@ -1,0 +1,15 @@
+meta {
+  name: Get Strategy Source
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/api/v1/strategies/{{strategySlug}}/source
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}

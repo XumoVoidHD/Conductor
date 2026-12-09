@@ -86,6 +86,7 @@ class BacktestJob(Base):
         default=dict,
         server_default=text("'{}'::jsonb"),
     )
+    strategy_source_code: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,

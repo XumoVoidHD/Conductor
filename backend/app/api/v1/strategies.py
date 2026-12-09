@@ -21,6 +21,10 @@ from app.schemas.strategy import StrategyGrantAccessResponse
 from app.schemas.strategy import StrategyListResponse
 from app.schemas.strategy import StrategyRegisterRequest
 from app.schemas.strategy import StrategyResponse
+from app.schemas.strategy import StrategySourceResponse
+from app.schemas.strategy import StrategyUpdateRequest
+from app.schemas.strategy import StrategyValidateRequest
+from app.schemas.strategy import StrategyValidateResponse
 from app.services.strategy_service import StrategyService
 
 router = APIRouter(
@@ -66,11 +70,10 @@ async def list_strategies(
 @router.post(
     "",
     status_code=status.HTTP_201_CREATED,
-    summary="Register a strategy artifact",
+    summary="Register a strategy artifact or source",
     description=(
-        "Provide either `filename` (local `strategies/` shorthand) or "
-        "`source_url` + `source_path` (local://, s3://, or gs://). "
-        "Full URI is source_url/source_path. ADMIN → SYSTEM/global; USER → owned."
+        "Provide `filename`, `source_url` + `source_path`, or `source_code` + `slug`. "
+        "ADMIN can register global strategies; USER registers private strategies."
     ),
     response_model=StrategyResponse,
     responses={
@@ -87,6 +90,73 @@ async def register_strategy(
         filename=payload.filename,
         source_url=payload.source_url,
         source_path=payload.source_path,
+        source_code=payload.source_code,
+        slug=payload.slug,
+        name=payload.name,
+        description=payload.description,
+        is_public=payload.is_public,
+        allow_source_view=payload.allow_source_view,
+    )
+
+
+@router.post(
+    "/validate",
+    summary="Validate strategy Python source",
+    description="Static AST security + Nautilus Strategy/StrategyConfig schema check without executing code.",
+    response_model=StrategyValidateResponse,
+)
+async def validate_strategy(
+    payload: StrategyValidateRequest,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _service(current_user, session_factory, redis_client).validate_source(
+        source_code=payload.source_code,
+        slug=payload.slug,
+    )
+
+
+@router.get(
+    "/{slug}/source",
+    summary="Read strategy Python source code",
+    response_model=StrategySourceResponse,
+)
+async def get_strategy_source(
+    slug: str,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).get_strategy_source(slug)
+
+
+@router.put(
+    "/{slug}",
+    summary="Update a database-backed strategy's source code",
+    response_model=StrategyResponse,
+)
+async def update_strategy(
+    slug: str,
+    payload: StrategyUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).update_strategy_source(
+        slug,
+        source_code=payload.source_code,
+        name=payload.name,
+        description=payload.description,
+        allow_source_view=payload.allow_source_view,
     )
 
 

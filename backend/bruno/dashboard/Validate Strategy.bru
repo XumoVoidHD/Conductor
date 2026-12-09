@@ -1,0 +1,22 @@
+meta {
+  name: Validate Strategy
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{baseUrl}}/api/v1/strategies/validate
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "slug": "custom_ema",
+    "source_code": "from nautilus_trader.config import StrategyConfig\nfrom nautilus_trader.trading.strategy import Strategy\n\nclass CustomConfig(StrategyConfig, frozen=True):\n    pass\n\nclass Custom(Strategy):\n    pass\n"
+  }
+}

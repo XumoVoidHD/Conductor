@@ -49,17 +49,14 @@ def discover_strategy_from_file(filename: str) -> DiscoveredStrategy:
     return discover_strategy_from_location(ArtifactLocation.local_strategies(filename))
 
 
-def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStrategy:
-    """
-    Materialize artifact (local / S3 / GCS) and extract Strategy + StrategyConfig.
-    """
-    slug = _normalize_slug_from_path(location.source_path)
-    try:
-        path = materialize(location)
-    except ArtifactStoreError as exc:
-        raise FileNotFoundError(str(exc)) from exc
-
-    source = path.read_text(encoding="utf-8")
+def discover_strategy_from_source(
+    source: str,
+    slug: str,
+    *,
+    source_url: str,
+    source_path: str,
+) -> DiscoveredStrategy:
+    """Extract Strategy + StrategyConfig metadata directly from Python source."""
     class_name, config_class = _find_classes_via_ast(source, slug)
     description = _module_docstring(source)
 
@@ -83,6 +80,25 @@ def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStr
         default_config=default_config,
         config_schema=config_schema,
         requires_market_data=requires_market_data,
+        source_url=source_url,
+        source_path=source_path,
+    )
+
+
+def discover_strategy_from_location(location: ArtifactLocation) -> DiscoveredStrategy:
+    """
+    Materialize artifact (local / S3 / GCS) and extract Strategy + StrategyConfig.
+    """
+    slug = _normalize_slug_from_path(location.source_path)
+    try:
+        path = materialize(location)
+    except ArtifactStoreError as exc:
+        raise FileNotFoundError(str(exc)) from exc
+
+    source = path.read_text(encoding="utf-8")
+    return discover_strategy_from_source(
+        source,
+        slug,
         source_url=location.source_url,
         source_path=location.source_path,
     )

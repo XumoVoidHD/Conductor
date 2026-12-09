@@ -65,6 +65,14 @@ class StrategyRepository:
         )
         return self._db.scalars(stmt).first()
 
+    def get_by_id(self, strategy_id: uuid.UUID) -> Strategy | None:
+        stmt = (
+            select(Strategy)
+            .options(selectinload(Strategy.created_by))
+            .where(Strategy.id == strategy_id)
+        )
+        return self._db.scalars(stmt).first()
+
     def create(
         self,
         *,
@@ -81,6 +89,8 @@ class StrategyRepository:
         source_path: str,
         is_global: bool = False,
         config_schema: dict[str, Any] | None = None,
+        source_code: str | None = None,
+        allow_source_view: bool = False,
     ) -> Strategy:
         if is_global and created_by_user_id is not None:
             raise ValueError("Global (SYSTEM) strategies must have created_by_user_id=None.")
@@ -101,8 +111,39 @@ class StrategyRepository:
             created_by_user_id=created_by_user_id,
             source_url=source_url.rstrip("/"),
             source_path=source_path.lstrip("/"),
+            source_code=source_code,
+            allow_source_view=allow_source_view,
         )
         self._db.add(strategy)
+        self._db.commit()
+        self._db.refresh(strategy)
+        return strategy
+
+    def update_source(
+        self,
+        strategy: Strategy,
+        *,
+        name: str,
+        description: str | None,
+        class_name: str,
+        config_class: str,
+        default_config: dict[str, Any],
+        config_schema: dict[str, Any] | None,
+        requires_market_data: bool,
+        source_code: str,
+        allow_source_view: bool | None = None,
+    ) -> Strategy:
+        strategy.name = name
+        strategy.description = description
+        strategy.class_name = class_name
+        strategy.config_class = config_class
+        strategy.default_config = default_config
+        strategy.config_schema = config_schema
+        strategy.requires_market_data = requires_market_data
+        strategy.source_code = source_code
+        strategy.version = (strategy.version or 1) + 1
+        if allow_source_view is not None:
+            strategy.allow_source_view = allow_source_view
         self._db.commit()
         self._db.refresh(strategy)
         return strategy
@@ -151,4 +192,7 @@ class StrategyRepository:
             "source_url": strategy.source_url,
             "source_path": strategy.source_path,
             "source_uri": strategy.source_uri,
+            "version": strategy.version,
+            "allow_source_view": strategy.allow_source_view,
+            "has_source_code": bool(strategy.source_code),
         }
