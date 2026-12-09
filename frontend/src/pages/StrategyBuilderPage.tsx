@@ -1,4 +1,7 @@
-import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import CodeMirror from "@uiw/react-codemirror";
+import { python } from "@codemirror/lang-python";
+import { oneDark } from "@codemirror/theme-one-dark";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
@@ -361,21 +364,6 @@ export function StrategyBuilderPage() {
     }
   }
 
-  function handleEditorKeyDown(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key !== "Tab") return;
-    e.preventDefault();
-    const target = e.currentTarget;
-    const start = target.selectionStart;
-    const end = target.selectionEnd;
-    const updated =
-      sourceCode.slice(0, start) + "    " + sourceCode.slice(end);
-    setSourceCode(updated);
-    setDirty(true);
-    requestAnimationFrame(() => {
-      target.selectionStart = target.selectionEnd = start + 4;
-    });
-  }
-
   function handleSendChat(e: FormEvent) {
     e.preventDefault();
     if (!activeDraftId || !chatInput.trim()) return;
@@ -677,19 +665,26 @@ export function StrategyBuilderPage() {
                     </span>
                   </div>
 
-                  <div>
-                    <Label htmlFor="strategy-source-editor" className="sr-only">
-                      Strategy Python Source
-                    </Label>
-                    <textarea
+                  <div className="overflow-hidden rounded-xl border border-white/10">
+                    <CodeMirror
                       id="strategy-source-editor"
-                      spellCheck={false}
-                      rows={20}
-                      className="w-full rounded-xl border border-white/10 bg-background/80 p-4 font-mono text-xs leading-relaxed text-foreground focus:border-accent/50 focus:outline-none"
+                      aria-label="Strategy Python Source"
                       value={sourceCode}
-                      onKeyDown={handleEditorKeyDown}
-                      onChange={(e) => {
-                        setSourceCode(e.target.value);
+                      height="460px"
+                      theme={oneDark}
+                      extensions={[python()]}
+                      basicSetup={{
+                        lineNumbers: true,
+                        highlightActiveLineGutter: true,
+                        foldGutter: true,
+                        indentOnInput: true,
+                        bracketMatching: true,
+                        closeBrackets: true,
+                        autocompletion: true,
+                      }}
+                      className="text-xs"
+                      onChange={(value) => {
+                        setSourceCode(value);
                         setDirty(true);
                       }}
                     />
