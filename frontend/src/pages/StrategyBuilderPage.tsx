@@ -390,7 +390,7 @@ export function StrategyBuilderPage() {
       />
 
       {/* Top Draft & Action Bar */}
-      <Card className="mb-5">
+      <Card className="mb-5 overflow-visible">
         <CardContent className="flex flex-wrap items-end justify-between gap-3 pt-5">
           <div className="flex flex-wrap items-end gap-3">
             <div>
@@ -471,20 +471,28 @@ export function StrategyBuilderPage() {
               </div>
 
               {isAdmin ? (
-                <div className="flex flex-col gap-1.5 pb-1">
+                <div className="flex flex-col gap-2 pb-0.5">
                   <Checkbox
                     checked={isPublic}
-                    onCheckedChange={setIsPublic}
+                    onCheckedChange={(checked) => {
+                      setIsPublic(checked);
+                      if (!checked) setAllowSourceView(false);
+                    }}
                     label="Public (all users)"
+                    tooltip="Makes this published strategy visible to all users so they can backtest and deploy it. Leave unchecked to keep it private to your account."
                   />
-                  {isPublic && (
-                    <Checkbox
-                      checked={allowSourceView}
-                      onCheckedChange={setAllowSourceView}
-                      label="Allow source view"
-                      className="text-muted-foreground"
-                    />
-                  )}
+                  <Checkbox
+                    checked={isPublic && allowSourceView}
+                    disabled={!isPublic}
+                    onCheckedChange={setAllowSourceView}
+                    label="Allow source view"
+                    tooltip={
+                      isPublic
+                        ? "Lets other users inspect and load this strategy's Python source code as a template."
+                        : "Lets other users inspect and load this strategy's Python source code as a template. Enable Public (all users) first."
+                    }
+                    className="text-muted-foreground"
+                  />
                 </div>
               ) : (
                 <Badge variant="secondary" className="mb-2">
