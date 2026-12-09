@@ -64,14 +64,12 @@ export function AppShell({
 
       <header className="sticky top-0 z-40 border-b border-white/[0.08] bg-background/40 backdrop-blur-xl">
         <div className="relative mx-auto max-w-[1400px] px-4 sm:px-6">
-          <div className="flex h-14 items-center justify-between gap-4 md:grid md:grid-cols-[1fr_auto_1fr]">
+          <div className="flex h-14 items-center justify-between gap-4">
             <div className="flex items-center justify-start">
               <Link to="/" className="brand-mark shrink-0 text-xl sm:text-2xl">
                 Con<span>ductor</span>
               </Link>
             </div>
-
-            <div className="hidden justify-center md:flex" />
 
             <div className="flex items-center justify-end gap-2 sm:gap-3">
               <Badge
@@ -139,44 +137,52 @@ export function AppShell({
               </details>
             </div>
           </div>
-
-          <div className="hidden pb-3" />
-
-          {activeSection !== null && (
-            <nav
-              className="grid grid-cols-4 items-center gap-1 border-t border-white/[0.06] py-1.5 sm:flex sm:gap-2"
-              aria-label="Sections"
-            >
-              {NAV_ITEMS.map(({ id, to, label, icon: Icon }) => (
-                <Link
-                  key={id}
-                  to={to}
-                  aria-current={activeSection === id ? "page" : undefined}
-                  className={cn(
-                    "nav-pill h-8 justify-center px-1 text-[11px] sm:shrink-0 sm:px-3.5 sm:text-xs",
-                    activeSection === id &&
-                      "bg-accent/10 text-accent border-accent/30",
-                  )}
-                >
-                  <Icon
-                    className="hidden h-3.5 w-3.5 sm:block"
-                    aria-hidden="true"
-                  />
-                  {label}
-                </Link>
-              ))}
-            </nav>
-          )}
         </div>
       </header>
 
       <main
         className={cn(
           "relative mx-auto max-w-[1400px] px-4 py-8 sm:px-6 sm:py-10",
+          activeSection !== null && "pb-24 sm:pb-28",
         )}
       >
         {children}
       </main>
+
+      {activeSection !== null && (
+        <nav
+          aria-label="Sections"
+          className="fixed bottom-5 left-1/2 z-40 max-w-[calc(100vw-1.5rem)] -translate-x-1/2"
+        >
+          <div className="flex items-center gap-1 rounded-full border border-white/[0.12] bg-background/80 p-1.5 shadow-[0_12px_40px_hsl(222_47%_2%_/_0.75),inset_0_1px_0_hsl(0_0%_100%_/_0.08)] backdrop-blur-2xl">
+            {NAV_ITEMS.map(({ id, to, label, icon: Icon }) => {
+              const isActive = activeSection === id;
+              return (
+                <Link
+                  key={id}
+                  to={to}
+                  aria-current={isActive ? "page" : undefined}
+                  className={cn(
+                    "group relative flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-2 text-[11px] font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 sm:gap-2 sm:px-4 sm:py-2 sm:text-xs",
+                    isActive
+                      ? "border-accent/35 bg-accent/15 text-accent shadow-glow-sm"
+                      : "border-transparent text-muted-foreground hover:-translate-y-0.5 hover:bg-white/[0.08] hover:text-foreground",
+                  )}
+                >
+                  <Icon
+                    className={cn(
+                      "h-3.5 w-3.5 shrink-0 transition-transform duration-200 sm:h-4 sm:w-4",
+                      !isActive && "group-hover:scale-110",
+                    )}
+                    aria-hidden="true"
+                  />
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
+          </div>
+        </nav>
+      )}
     </div>
   );
 }
