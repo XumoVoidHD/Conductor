@@ -10,13 +10,14 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export function AuthPage() {
   const { login, register } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [loginUsername, setLoginUsername] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
 
   async function onLogin(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const fd = new FormData(e.currentTarget);
     setLoading(true);
     try {
-      await login(String(fd.get("username")), String(fd.get("password")));
+      await login(loginUsername, loginPassword);
       toast.success("Welcome back");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Sign in failed");
@@ -68,6 +69,8 @@ export function AuthPage() {
                     name="username"
                     autoComplete="username"
                     placeholder="your username"
+                    value={loginUsername}
+                    onChange={(e) => setLoginUsername(e.target.value)}
                     required
                   />
                 </div>
@@ -79,6 +82,8 @@ export function AuthPage() {
                     type="password"
                     autoComplete="current-password"
                     placeholder="••••••••"
+                    value={loginPassword}
+                    onChange={(e) => setLoginPassword(e.target.value)}
                     required
                   />
                 </div>
@@ -86,6 +91,26 @@ export function AuthPage() {
                   {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
                   Sign in
                 </Button>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-muted-foreground">
+                  <div className="space-y-0.5">
+                    <p className="font-medium text-foreground/90">Demo credentials</p>
+                    <p>
+                      Username: <code className="font-mono text-accent">admin</code> · Password:{" "}
+                      <code className="font-mono text-accent">admin</code>
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => {
+                      setLoginUsername("admin");
+                      setLoginPassword("admin");
+                    }}
+                  >
+                    Fill
+                  </Button>
+                </div>
               </form>
             </TabsContent>
 
