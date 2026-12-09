@@ -114,6 +114,7 @@ class StrategySourceResponse(BaseModel):
     is_global: bool
     allow_source_view: bool
     source_url: str
+    is_readonly: bool = False
     can_edit: bool
     source_code: str
 
@@ -140,6 +141,7 @@ class StrategyResponse(BaseModel):
     source_uri: str
     version: int = 1
     allow_source_view: bool = False
+    is_readonly: bool = False
     has_source_code: bool = False
 
     model_config = {"from_attributes": True}

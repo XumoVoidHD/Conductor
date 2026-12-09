@@ -194,5 +194,6 @@ class StrategyRepository:
             "source_uri": strategy.source_uri,
             "version": strategy.version,
             "allow_source_view": strategy.allow_source_view,
+            "is_readonly": bool(strategy.is_readonly),
             "has_source_code": bool(strategy.source_code),
         }

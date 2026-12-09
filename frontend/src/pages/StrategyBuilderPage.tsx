@@ -95,6 +95,13 @@ export function StrategyBuilderPage() {
   const [renameDialogOpen, setRenameDialogOpen] = useState(false);
   const [renameValue, setRenameValue] = useState("");
   const [loadingExisting, setLoadingExisting] = useState(false);
+  const [readonlyView, setReadonlyView] = useState<{
+    slug: string;
+    name: string;
+    version: number;
+    sourceCode: string;
+    strategy: Strategy | null;
+  } | null>(null);
 
   const [btSymbol, setBtSymbol] = useState("BTCUSDT-LINEAR.BYBIT");
   const [btTimeframe, setBtTimeframe] = useState("1h");
@@ -169,7 +176,8 @@ export function StrategyBuilderPage() {
     (s) =>
       isAdmin ||
       s.created_by === user?.username ||
-      Boolean(s.allow_source_view),
+      Boolean(s.allow_source_view) ||
+      Boolean(s.is_readonly),
   );
 
   const publishedStrategy = activeDraft?.published_strategy_slug
@@ -199,6 +207,7 @@ export function StrategyBuilderPage() {
       setValidation(created.validation ?? null);
       setPreviewConfig({});
       setDirty(false);
+      setReadonlyView(null);
       setNewDialogOpen(false);
       setNewStrategyName("");
       void qc.invalidateQueries({ queryKey: ["strategy-drafts"] });
@@ -412,25 +421,49 @@ export function StrategyBuilderPage() {
   async function handleSelectExisting(selectionValue: string) {
     if (selectionValue.startsWith("draft:")) {
       const id = selectionValue.slice("draft:".length);
+      setReadonlyView(null);
       setDirty(false);
       setSelectedDraftId(id);
       return;
     }
     if (selectionValue.startsWith("strategy:")) {
       const targetSlug = selectionValue.slice("strategy:".length);
-      const existingDraft = drafts.find(
-        (d) => d.published_strategy_slug === targetSlug || d.slug === targetSlug,
+      const matchedStrategy =
+        loadableStrategies.find((s) => (s.slug ?? s.id) === targetSlug) ?? null;
+      const isReadonlyStrategy = Boolean(
+        matchedStrategy?.is_readonly ||
+          matchedStrategy?.source_url === "local://strategies",
       );
-      if (existingDraft) {
-        setDirty(false);
-        setSelectedDraftId(existingDraft.id);
-        return;
+
+      if (!isReadonlyStrategy) {
+        const existingDraft = drafts.find(
+          (d) =>
+            d.published_strategy_slug === targetSlug || d.slug === targetSlug,
+        );
+        if (existingDraft) {
+          setReadonlyView(null);
+          setDirty(false);
+          setSelectedDraftId(existingDraft.id);
+          return;
+        }
       }
+
       setLoadingExisting(true);
       try {
         const res = await api<StrategySourceResponse>(
           `/api/v1/strategies/${encodeURIComponent(targetSlug)}/source`,
         );
+        if (res.is_readonly || !res.can_edit || isReadonlyStrategy) {
+          setReadonlyView({
+            slug: res.slug,
+            name: res.name,
+            version: res.version,
+            sourceCode: res.source_code,
+            strategy: matchedStrategy,
+          });
+          setDirty(false);
+          return;
+        }
         createDraft.mutate({
           name: res.name,
           slug: res.slug,
@@ -455,18 +488,36 @@ export function StrategyBuilderPage() {
     ...loadableStrategies
       .filter(
         (s) =>
+          Boolean(s.is_readonly || s.source_url === "local://strategies") ||
           !drafts.some(
             (d) =>
               d.published_strategy_slug === (s.slug ?? s.id) ||
               d.slug === (s.slug ?? s.id),
           ),
       )
-      .map((s) => ({
-        value: `strategy:${s.slug ?? s.id}`,
-        label: s.name,
-        description: `Pre-existing · ${s.slug ?? s.id}`,
-      })),
+      .map((s) => {
+        const ro = Boolean(
+          s.is_readonly || s.source_url === "local://strategies",
+        );
+        return {
+          value: `strategy:${s.slug ?? s.id}`,
+          label: s.name,
+          description: ro
+            ? `Default · Read-only`
+            : `Pre-existing · ${s.slug ?? s.id}`,
+        };
+      }),
   ];
+
+  const isViewingReadonly = readonlyView !== null;
+  const displayedCode = isViewingReadonly ? readonlyView.sourceCode : sourceCode;
+  const displayedFilename =
+    (isViewingReadonly
+      ? readonlyView.slug
+      : slug || normalizeDraftSlug(name) || "strategy") + ".py";
+  const displayedLineCount = displayedCode
+    ? displayedCode.split("\n").length
+    : 0;
 
   function handleSendChat(e: FormEvent) {
     e.preventDefault();
@@ -479,7 +530,6 @@ export function StrategyBuilderPage() {
       ? j.strategy_slug === activeDraft.published_strategy_slug
       : false,
   );
-  const lineCount = sourceCode ? sourceCode.split("\n").length : 0;
 
   return (
     <AppShell
@@ -501,7 +551,13 @@ export function StrategyBuilderPage() {
               <SelectMenu
                 id="strategy-selector"
                 ariaLabel="Select or edit existing strategy"
-                value={activeDraftId ? `draft:${activeDraftId}` : ""}
+                value={
+                  isViewingReadonly
+                    ? `strategy:${readonlyView.slug}`
+                    : activeDraftId
+                      ? `draft:${activeDraftId}`
+                      : ""
+                }
                 disabled={existingOptions.length === 0 || loadingExisting}
                 placeholder={
                   loadingExisting
@@ -526,7 +582,7 @@ export function StrategyBuilderPage() {
               New Strategy
             </Button>
 
-            {activeDraft && (
+            {activeDraft && !isViewingReadonly && (
               <DropdownMenu.Root>
                 <DropdownMenu.Trigger asChild>
                   <Button
@@ -571,40 +627,47 @@ export function StrategyBuilderPage() {
             )}
           </div>
 
-          {/* Right: Save / Validate / Publish */}
-          {activeDraft && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant={dirty ? "secondary" : "ghost"}
-                onClick={() => saveDraft.mutate(undefined)}
-                disabled={saveDraft.isPending || !dirty}
-              >
-                <Save className="h-4 w-4" />
-                {dirty ? "Save*" : "Saved"}
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => validateCode.mutate(sourceCode)}
-                disabled={validateCode.isPending}
-              >
-                {validateCode.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <CheckCircle2 className="h-4 w-4" />
-                )}
-                Validate
-              </Button>
-              <Button
-                type="button"
-                onClick={handleOpenPublishDialog}
-                disabled={publishDraft.isPending}
-              >
-                <Rocket className="h-4 w-4" />
-                {publishedStrategy ? "Update Published" : "Publish"}
-              </Button>
-            </div>
+          {/* Right: Read-only badge OR Save / Validate / Publish */}
+          {isViewingReadonly ? (
+            <Badge variant="secondary" className="gap-1.5 px-3 py-1.5">
+              <Lock className="h-3.5 w-3.5 text-muted-foreground" />
+              Default · Read-only
+            </Badge>
+          ) : (
+            activeDraft && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant={dirty ? "secondary" : "ghost"}
+                  onClick={() => saveDraft.mutate(undefined)}
+                  disabled={saveDraft.isPending || !dirty}
+                >
+                  <Save className="h-4 w-4" />
+                  {dirty ? "Save*" : "Saved"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => validateCode.mutate(sourceCode)}
+                  disabled={validateCode.isPending}
+                >
+                  {validateCode.isPending ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <CheckCircle2 className="h-4 w-4" />
+                  )}
+                  Validate
+                </Button>
+                <Button
+                  type="button"
+                  onClick={handleOpenPublishDialog}
+                  disabled={publishDraft.isPending}
+                >
+                  <Rocket className="h-4 w-4" />
+                  {publishedStrategy ? "Update Published" : "Publish"}
+                </Button>
+              </div>
+            )
           )}
         </CardContent>
       </Card>
@@ -614,7 +677,7 @@ export function StrategyBuilderPage() {
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
           Loading drafts…
         </div>
-      ) : !activeDraft ? (
+      ) : !activeDraft && !isViewingReadonly ? (
         <Card>
           <CardHeader>
             <CardTitle>Start building a strategy</CardTitle>
@@ -664,49 +727,66 @@ export function StrategyBuilderPage() {
               </CardDescription>
             </CardHeader>
             <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-4">
-              <div className="flex-1 space-y-3 overflow-y-auto pr-1">
-                {activeDraft.messages.length === 0 ? (
-                  <p className="rounded-xl border border-dashed border-white/10 p-4 text-xs text-muted-foreground">
-                    Write strategy notes or prompts here. In the next phase, an
-                    AI assistant will read this thread and update the code on
-                    the right.
+              {isViewingReadonly ? (
+                <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/10 p-6 text-center text-xs text-muted-foreground">
+                  <Lock className="mb-2 h-5 w-5 text-muted-foreground/70" />
+                  <p className="font-medium text-foreground">
+                    Default strategy (read-only)
                   </p>
-                ) : (
-                  activeDraft.messages.map((msg) => (
-                    <div
-                      key={msg.id}
-                      className={
-                        msg.role === "user"
-                          ? "ml-6 rounded-xl border border-accent/25 bg-accent/10 p-3 text-xs"
-                          : "mr-6 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-xs text-muted-foreground"
-                      }
-                    >
-                      <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider opacity-70">
-                        {msg.role === "user" ? user?.username || "You" : "Assistant"}
-                      </div>
-                      <p className="whitespace-pre-wrap leading-relaxed">
-                        {msg.content}
+                  <p className="mt-1.5 leading-relaxed">
+                    You can inspect the Python source code on the right, but
+                    built-in strategies cannot be edited or re-published.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="flex-1 space-y-3 overflow-y-auto pr-1">
+                    {!activeDraft || activeDraft.messages.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-white/10 p-4 text-xs text-muted-foreground">
+                        Write strategy notes or prompts here. In the next phase,
+                        an AI assistant will read this thread and update the
+                        code on the right.
                       </p>
-                    </div>
-                  ))
-                )}
-              </div>
-              <form onSubmit={handleSendChat} className="flex gap-2 pt-2">
-                <Input
-                  aria-label="Draft chat message"
-                  placeholder="Add a strategy note or prompt…"
-                  value={chatInput}
-                  onChange={(e) => setChatInput(e.target.value)}
-                />
-                <Button
-                  type="submit"
-                  size="sm"
-                  disabled={sendMessage.isPending || !chatInput.trim()}
-                  aria-label="Send message"
-                >
-                  <Send className="h-4 w-4" />
-                </Button>
-              </form>
+                    ) : (
+                      activeDraft.messages.map((msg) => (
+                        <div
+                          key={msg.id}
+                          className={
+                            msg.role === "user"
+                              ? "ml-6 rounded-xl border border-accent/25 bg-accent/10 p-3 text-xs"
+                              : "mr-6 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-xs text-muted-foreground"
+                          }
+                        >
+                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider opacity-70">
+                            {msg.role === "user"
+                              ? user?.username || "You"
+                              : "Assistant"}
+                          </div>
+                          <p className="whitespace-pre-wrap leading-relaxed">
+                            {msg.content}
+                          </p>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                  <form onSubmit={handleSendChat} className="flex gap-2 pt-2">
+                    <Input
+                      aria-label="Draft chat message"
+                      placeholder="Add a strategy note or prompt…"
+                      value={chatInput}
+                      onChange={(e) => setChatInput(e.target.value)}
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      disabled={sendMessage.isPending || !chatInput.trim()}
+                      aria-label="Send message"
+                    >
+                      <Send className="h-4 w-4" />
+                    </Button>
+                  </form>
+                </>
+              )}
             </CardContent>
           </Card>
 
@@ -721,42 +801,51 @@ export function StrategyBuilderPage() {
                     <TabsTrigger value="backtest">Backtest</TabsTrigger>
                   </TabsList>
                   <div className="flex flex-wrap items-center gap-2">
-                    {validation &&
-                      (validation.valid ? (
-                        <Badge
-                          variant="running"
-                          role="status"
-                          className="gap-1.5"
-                          title={
-                            validation.class_name
-                              ? `${validation.class_name} (${validation.config_class})`
-                              : "Valid Nautilus strategy"
-                          }
-                        >
-                          <CheckCircle2
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                          Valid
-                        </Badge>
-                      ) : (
-                        <Badge
-                          variant="destructive"
-                          role="alert"
-                          className="gap-1.5"
-                        >
-                          <ShieldAlert
-                            className="h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                          Invalid
-                        </Badge>
-                      ))}
-                    {publishedStrategy && (
-                      <Badge variant="running">
-                        Published · {publishedStrategy.slug} v
-                        {publishedStrategy.version ?? 1}
+                    {isViewingReadonly ? (
+                      <Badge variant="secondary" className="gap-1.5">
+                        <Lock className="h-3 w-3" aria-hidden="true" />
+                        Read-only
                       </Badge>
+                    ) : (
+                      <>
+                        {validation &&
+                          (validation.valid ? (
+                            <Badge
+                              variant="running"
+                              role="status"
+                              className="gap-1.5"
+                              title={
+                                validation.class_name
+                                  ? `${validation.class_name} (${validation.config_class})`
+                                  : "Valid Nautilus strategy"
+                              }
+                            >
+                              <CheckCircle2
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              Valid
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="destructive"
+                              role="alert"
+                              className="gap-1.5"
+                            >
+                              <ShieldAlert
+                                className="h-3.5 w-3.5"
+                                aria-hidden="true"
+                              />
+                              Invalid
+                            </Badge>
+                          ))}
+                        {publishedStrategy && (
+                          <Badge variant="running">
+                            Published · {publishedStrategy.slug} v
+                            {publishedStrategy.version ?? 1}
+                          </Badge>
+                        )}
+                      </>
                     )}
                   </div>
                 </div>
@@ -764,10 +853,11 @@ export function StrategyBuilderPage() {
                 <TabsContent value="code" className="space-y-4">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <span className="font-mono text-xs text-muted-foreground">
-                      {(slug || normalizeDraftSlug(name) || "strategy") + ".py"}
+                      {displayedFilename}
                     </span>
                     <span className="font-mono text-xs text-muted-foreground">
-                      {lineCount} lines · {new Blob([sourceCode]).size} bytes
+                      {displayedLineCount} lines ·{" "}
+                      {new Blob([displayedCode]).size} bytes
                     </span>
                   </div>
 
@@ -775,28 +865,31 @@ export function StrategyBuilderPage() {
                     <CodeMirror
                       id="strategy-source-editor"
                       aria-label="Strategy Python Source"
-                      value={sourceCode}
+                      value={displayedCode}
                       height="460px"
                       theme={oneDark}
+                      readOnly={isViewingReadonly}
+                      editable={!isViewingReadonly}
                       extensions={[python()]}
                       basicSetup={{
                         lineNumbers: true,
-                        highlightActiveLineGutter: true,
+                        highlightActiveLineGutter: !isViewingReadonly,
                         foldGutter: true,
-                        indentOnInput: true,
+                        indentOnInput: !isViewingReadonly,
                         bracketMatching: true,
-                        closeBrackets: true,
-                        autocompletion: true,
+                        closeBrackets: !isViewingReadonly,
+                        autocompletion: !isViewingReadonly,
                       }}
                       className="text-xs"
                       onChange={(value) => {
+                        if (isViewingReadonly) return;
                         setSourceCode(value);
                         setDirty(true);
                       }}
                     />
                   </div>
 
-                  {validation && !validation.valid && (
+                  {!isViewingReadonly && validation && !validation.valid && (
                     <div
                       role="alert"
                       className="rounded-xl border border-destructive/30 bg-destructive/10 p-3 text-xs"
@@ -821,7 +914,20 @@ export function StrategyBuilderPage() {
                 </TabsContent>
 
                 <TabsContent value="config" className="space-y-4">
-                  {previewStrategy ? (
+                  {isViewingReadonly && readonlyView.strategy ? (
+                    <>
+                      <p className="text-xs text-muted-foreground">
+                        Configuration schema for built-in strategy{" "}
+                        <code className="font-mono">{readonlyView.slug}</code>{" "}
+                        (read-only preview).
+                      </p>
+                      <StrategyConfigEditor
+                        strategy={readonlyView.strategy}
+                        value={previewConfig}
+                        onChange={setPreviewConfig}
+                      />
+                    </>
+                  ) : previewStrategy ? (
                     <>
                       <p className="text-xs text-muted-foreground">
                         Auto-generated from{" "}
@@ -846,7 +952,25 @@ export function StrategyBuilderPage() {
                 </TabsContent>
 
                 <TabsContent value="backtest" className="space-y-5">
-                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                  {isViewingReadonly ? (
+                    <div className="rounded-xl border border-dashed border-white/15 p-6 text-sm text-muted-foreground">
+                      Built-in default strategies cannot be published from the
+                      Builder. Run backtests for{" "}
+                      <code className="font-mono text-foreground">
+                        {readonlyView.slug}
+                      </code>{" "}
+                      directly from the{" "}
+                      <Link
+                        to="/backtests"
+                        className="font-medium text-accent hover:underline"
+                      >
+                        Backtests
+                      </Link>{" "}
+                      page.
+                    </div>
+                  ) : (
+                    <>
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                     <div className="lg:col-span-2">
                       <Label htmlFor="builder-bt-symbol">Symbol</Label>
                       <Input
@@ -954,6 +1078,8 @@ export function StrategyBuilderPage() {
                       </div>
                     )}
                   </div>
+                    </>
+                  )}
                 </TabsContent>
               </Tabs>
             </CardContent>

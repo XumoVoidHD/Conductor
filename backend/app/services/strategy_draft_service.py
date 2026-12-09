@@ -316,7 +316,9 @@ class StrategyDraftService:
                         "id": pub.id,
                         "slug": pub.slug,
                         "is_global": pub.is_global,
-                        "can_edit": pub.source_url == "db://strategies"
+                        "is_readonly": bool(pub.is_readonly),
+                        "can_edit": (not pub.is_readonly)
+                        and pub.source_url == "db://strategies"
                         and (is_owner or (pub.is_global and is_admin)),
                     }
             return row.source_code, row.slug, row.name, pub_info

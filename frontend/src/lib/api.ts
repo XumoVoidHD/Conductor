@@ -248,6 +248,7 @@ export interface Strategy {
   source_url?: string;
   version?: number;
   allow_source_view?: boolean;
+  is_readonly?: boolean;
   has_source_code?: boolean;
 }
 
@@ -276,6 +277,7 @@ export interface StrategySourceResponse {
   is_global: boolean;
   allow_source_view: boolean;
   source_url: string;
+  is_readonly?: boolean;
   can_edit: boolean;
   source_code: string;
 }

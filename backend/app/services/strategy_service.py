@@ -212,10 +212,12 @@ class StrategyService(TenantServiceBase):
                 raise NotFoundError(f"Unknown or inaccessible strategy '{slug}'.")
             is_owner = strategy.created_by_user_id == self._user_pk
             is_admin = self._user_role == UserRole.ADMIN
-            if not (is_owner or is_admin or strategy.allow_source_view):
+            if not (is_owner or is_admin or strategy.allow_source_view or strategy.is_readonly):
                 raise ForbiddenError("Source code is private for this strategy.")
-            can_edit = strategy.source_url == DB_STRATEGY_SOURCE_URL and (
-                is_owner or (strategy.is_global and is_admin)
+            can_edit = (
+                not strategy.is_readonly
+                and strategy.source_url == DB_STRATEGY_SOURCE_URL
+                and (is_owner or (strategy.is_global and is_admin))
             )
             meta = {
                 "slug": strategy.slug,
@@ -224,6 +226,7 @@ class StrategyService(TenantServiceBase):
                 "is_global": strategy.is_global,
                 "allow_source_view": strategy.allow_source_view,
                 "source_url": strategy.source_url,
+                "is_readonly": bool(strategy.is_readonly),
                 "can_edit": can_edit,
             }
             return meta, strategy.source_code, strategy.source_url, strategy.source_path
@@ -269,6 +272,8 @@ class StrategyService(TenantServiceBase):
             is_admin = self._user_role == UserRole.ADMIN
             if not (is_owner or (strategy.is_global and is_admin)):
                 raise ForbiddenError("Only the strategy owner can update this strategy.")
+            if strategy.is_readonly:
+                raise ForbiddenError("Default/read-only strategies cannot be edited.")
             if strategy.source_url != DB_STRATEGY_SOURCE_URL:
                 raise BadRequestError("Only database-backed strategies can be updated.")
 
