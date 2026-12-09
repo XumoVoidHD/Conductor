@@ -41,6 +41,9 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
   const [deployOpen, setDeployOpen] = useState(false);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
   const [resultsNodeId, setResultsNodeId] = useState<string | null>(null);
+  const [pendingNodeActions, setPendingNodeActions] = useState<
+    Record<string, NodeAction>
+  >({});
   const [selectedProfileByStrategy, setSelectedProfileByStrategy] = useState<
     Record<string, string>
   >({});
@@ -145,6 +148,8 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     : nodes;
 
   async function handleNodeAction(action: NodeAction, nodeId: string) {
+    if (pendingNodeActions[nodeId]) return;
+    setPendingNodeActions((prev) => ({ ...prev, [nodeId]: action }));
     try {
       await nodeAction.mutateAsync({ action, node_id: nodeId });
     } catch (err) {
@@ -152,9 +157,14 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
         err instanceof ApiError &&
         (err.code === "node_gone" || err.status === 410)
       ) {
-        toast.error(err.message);
         void qc.invalidateQueries({ queryKey: ["nodes"] });
       }
+    } finally {
+      setPendingNodeActions((prev) => {
+        const next = { ...prev };
+        delete next[nodeId];
+        return next;
+      });
     }
   }
 
@@ -210,7 +220,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
             nodes={filteredNodes}
             isLoading={nodesQuery.isLoading}
             filterNode={filterNode}
-            isMutating={nodeAction.isPending}
+            pendingActions={pendingNodeActions}
             atLimit={atLimit}
             onOpenDeploy={() => setDeployOpen(true)}
             onNodeAction={(action, nodeId) =>

@@ -1,4 +1,4 @@
-import { BarChart3, FileText, Pause, Play, Plus } from "lucide-react";
+import { BarChart3, FileText, Loader2, Pause, Play, Plus } from "lucide-react";
 import { WorkerActionsMenu } from "@/components/WorkerActionsMenu";
 import {
   LoadingRows,
@@ -29,7 +29,7 @@ export interface NodesSectionProps {
   nodes: TradingNode[];
   isLoading: boolean;
   filterNode: string;
-  isMutating: boolean;
+  pendingActions: Record<string, NodeAction>;
   atLimit: boolean;
   onOpenDeploy: () => void;
   onNodeAction: (action: NodeAction, nodeId: string) => void;
@@ -41,7 +41,7 @@ export function NodesSection({
   nodes,
   isLoading,
   filterNode,
-  isMutating,
+  pendingActions,
   atLimit,
   onOpenDeploy,
   onNodeAction,
@@ -88,7 +88,10 @@ export function NodesSection({
                   {filterNode ? " match filters" : ""}
                 </TableEmpty>
               ) : (
-                nodes.map((n) => (
+                nodes.map((n) => {
+                  const pendingAction = pendingActions[n.node_id];
+                  const rowBusy = Boolean(pendingAction);
+                  return (
                   <TableRow key={n.node_id}>
                     <TableCell>
                       <code className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-accent">
@@ -111,9 +114,13 @@ export function NodesSection({
                             size="sm"
                             variant="secondary"
                             onClick={() => onNodeAction("run", n.node_id)}
-                            disabled={isMutating}
+                            disabled={rowBusy}
                           >
-                            <Play className="h-3 w-3" />
+                            {pendingAction === "run" ? (
+                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Play className="h-3 w-3" />
+                            )}
                             Run
                           </Button>
                         )}
@@ -122,9 +129,13 @@ export function NodesSection({
                             size="sm"
                             variant="outline"
                             onClick={() => onNodeAction("halt", n.node_id)}
-                            disabled={isMutating}
+                            disabled={rowBusy}
                           >
-                            <Pause className="h-3 w-3" />
+                            {pendingAction === "halt" ? (
+                              <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Pause className="h-3 w-3" />
+                            )}
                             Halt
                           </Button>
                         )}
@@ -145,13 +156,14 @@ export function NodesSection({
                           Logs
                         </Button>
                         <WorkerActionsMenu
-                          disabled={isMutating}
+                          disabled={rowBusy}
                           onAction={(action) => onNodeAction(action, n.node_id)}
                         />
                       </div>
                     </TableCell>
                   </TableRow>
-                ))
+                  );
+                })
               )}
             </TableBody>
           </Table>
