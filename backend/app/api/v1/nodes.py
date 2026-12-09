@@ -23,6 +23,7 @@ from app.schemas.node import DeployNodeRequest
 from app.schemas.node import NodeActionResponse
 from app.schemas.node import NodeDeployResponse
 from app.schemas.node import NodeListResponse
+from app.schemas.node import NodeMetricsMapResponse
 from app.schemas.node import NodeResponse
 from app.schemas.node import NodeResultsResponse
 from app.schemas.node import NodeSnapshotResponse
@@ -123,6 +124,28 @@ async def deploy_node(
         idempotency_key=idempotency_key,
         redis_client=redis_client,
     )
+
+
+@router.get(
+    "/metrics",
+    summary="List live container resource metrics for trading nodes",
+    description=(
+        "Return live Docker CPU, memory, and network usage for running trading "
+        "nodes owned by the authenticated user. Stopped or unreachable nodes "
+        "are omitted gracefully."
+    ),
+    response_model=NodeMetricsMapResponse,
+)
+async def list_nodes_metrics(
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _observe_service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).list_nodes_metrics()
 
 
 @router.get(

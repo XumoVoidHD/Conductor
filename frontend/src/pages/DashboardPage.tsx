@@ -22,7 +22,12 @@ import {
 } from "@/components/layout/app-shell";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
-import { api, ApiError, type TradesResponse } from "@/lib/api";
+import {
+  api,
+  ApiError,
+  type NodeMetricsMapResponse,
+  type TradesResponse,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { deleteWorker } from "@/lib/node-actions";
 import { fetchAllStrategies } from "@/lib/settings-data";
@@ -80,6 +85,13 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     queryKey: ["nodes", user?.id],
     queryFn: fetchAllNodes,
     refetchInterval: 10_000,
+  });
+
+  const nodeMetricsQuery = useQuery({
+    queryKey: ["node-metrics", user?.id],
+    queryFn: () => api<NodeMetricsMapResponse>("/api/v1/nodes/metrics"),
+    enabled: activeSection === "nodes",
+    refetchInterval: 5_000,
   });
 
   const backtestsQuery = useQuery({
@@ -205,7 +217,13 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
           variant="ghost"
           aria-label="Refresh workspace"
           onClick={() => {
-            for (const key of ["strategies", "nodes", "backtests", "trades"])
+            for (const key of [
+              "strategies",
+              "nodes",
+              "node-metrics",
+              "backtests",
+              "trades",
+            ])
               void qc.invalidateQueries({ queryKey: [key] });
           }}
         >
@@ -218,6 +236,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
         {activeSection === "nodes" && (
           <NodesSection
             nodes={filteredNodes}
+            nodeMetrics={nodeMetricsQuery.data?.metrics ?? {}}
             isLoading={nodesQuery.isLoading}
             filterNode={filterNode}
             pendingActions={pendingNodeActions}

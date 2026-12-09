@@ -205,3 +205,22 @@ class NodeResultsResponse(BaseModel):
     placed_orders: list[NodeResultOrder]
     fills: list[NodeResultFill]
     balances: list[NodeResultBalance]
+
+
+class NodeResourceMetrics(BaseModel):
+    node_id: str
+    cpu_percent: float
+    memory_usage_bytes: int
+    memory_limit_bytes: int
+    memory_percent: float
+    network_rx_bytes: int
+    network_tx_bytes: int
+    network_rx_bps: float | None = None
+    network_tx_bps: float | None = None
+    network_bps: float | None = None
+    captured_at: str
+
+
+class NodeMetricsMapResponse(BaseModel):
+    metrics: dict[str, NodeResourceMetrics] = Field(default_factory=dict)
+    captured_at: str

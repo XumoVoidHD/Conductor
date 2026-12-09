@@ -317,6 +317,25 @@ export interface TradingNode {
   broker_profile_id?: string | null;
 }
 
+export interface NodeResourceMetrics {
+  node_id: string;
+  cpu_percent: number;
+  memory_usage_bytes: number;
+  memory_limit_bytes: number;
+  memory_percent: number;
+  network_rx_bytes: number;
+  network_tx_bytes: number;
+  network_rx_bps: number | null;
+  network_tx_bps: number | null;
+  network_bps: number | null;
+  captured_at: string;
+}
+
+export interface NodeMetricsMapResponse {
+  metrics: Record<string, NodeResourceMetrics>;
+  captured_at: string;
+}
+
 export type BrokerAdapter = "binance" | "bybit" | "interactive_brokers";
 export type BrokerEnvironment =
   "testnet" | "mainnet" | "paper" | "live" | "demo";

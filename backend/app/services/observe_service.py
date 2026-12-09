@@ -452,6 +452,25 @@ class ObserveService(TenantServiceBase):
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }
 
+    async def list_nodes_metrics(self) -> dict[str, Any]:
+        """Fetch live Docker CPU/memory/network metrics for this user's trading nodes."""
+        from app.services.container_metrics import fetch_containers_metrics
+
+        def _load_targets(db: Session) -> list[tuple[str, str]]:
+            rows = TradingNodeRepository(db).list_active_for_user(self._user_pk)
+            targets: list[tuple[str, str]] = []
+            for row in rows:
+                container_ref = row.container_id or row.container_name or f"conductor-{row.node_id}"
+                targets.append((row.node_id, container_ref))
+            return targets
+
+        targets = await run_db(self._session_factory, _load_targets)
+        metrics = await asyncio.to_thread(fetch_containers_metrics, targets)
+        return {
+            "metrics": metrics,
+            "captured_at": datetime.now(timezone.utc).isoformat(),
+        }
+
     @staticmethod
     def _snapshot_node_row(row: Any) -> SimpleNamespace:
         return snapshot_node_row(row)

@@ -1,5 +1,6 @@
 import { BarChart3, FileText, Loader2, Pause, Play, Plus } from "lucide-react";
 import { WorkerActionsMenu } from "@/components/WorkerActionsMenu";
+import { NodeResourceMeters } from "@/components/dashboard/NodeResourceMeters";
 import {
   LoadingRows,
   StatusBadge,
@@ -23,10 +24,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { TradingNode } from "@/lib/api";
+import type { NodeResourceMetrics, TradingNode } from "@/lib/api";
 
 export interface NodesSectionProps {
   nodes: TradingNode[];
+  nodeMetrics: Record<string, NodeResourceMetrics>;
   isLoading: boolean;
   filterNode: string;
   pendingActions: Record<string, NodeAction>;
@@ -39,6 +41,7 @@ export interface NodesSectionProps {
 
 export function NodesSection({
   nodes,
+  nodeMetrics,
   isLoading,
   filterNode,
   pendingActions,
@@ -76,14 +79,15 @@ export function NodesSection({
                 <TableHead>Strategy</TableHead>
                 <TableHead>Mode</TableHead>
                 <TableHead>Status</TableHead>
+                <TableHead>Resources</TableHead>
                 <TableHead className="text-right">Actions</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {isLoading ? (
-                <LoadingRows cols={5} />
+                <LoadingRows cols={6} />
               ) : nodes.length === 0 ? (
-                <TableEmpty colSpan={5}>
+                <TableEmpty colSpan={6}>
                   No deployments
                   {filterNode ? " match filters" : ""}
                 </TableEmpty>
@@ -105,6 +109,15 @@ export function NodesSection({
                     <TableCell>
                       <StatusBadge
                         status={n.status || (n.alive ? "Ready" : "Stopped")}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <NodeResourceMeters
+                        metrics={nodeMetrics[n.node_id]}
+                        isOffline={
+                          !n.alive &&
+                          String(n.status).toLowerCase() === "stopped"
+                        }
                       />
                     </TableCell>
                     <TableCell>
