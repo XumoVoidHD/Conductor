@@ -1,15 +1,32 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, Navigate, useParams } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowDownToLine,
   ArrowLeft,
-  BarChart3,
+  ArrowRight,
+  FileCode2,
   FileSpreadsheet,
+  Info,
   ListOrdered,
   Loader2,
+  Sparkles,
 } from "lucide-react";
+import {
+  UnderwaterDrawdownCard,
+  WorstDrawdownsCard,
+} from "@/components/backtests/DrawdownSection";
+import { EquityPerformanceCard } from "@/components/backtests/EquityPerformanceCard";
+import { MetricsBreakdownTab } from "@/components/backtests/MetricsBreakdownTab";
+import { MonthlyHeatmapCard } from "@/components/backtests/MonthlyHeatmapCard";
+import { RawQuantStatsDialog } from "@/components/backtests/RawQuantStatsDialog";
+import {
+  PeriodReturnsCard,
+  ReturnDistributionCard,
+} from "@/components/backtests/ReturnsAnalysisSection";
+import { RollingMetricsCard } from "@/components/backtests/RollingMetricsCard";
+import { TradesAnalysisTab } from "@/components/backtests/TradesAnalysisTab";
 import { AppShell } from "@/components/layout/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -20,15 +37,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableEmpty,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   api,
@@ -36,62 +44,26 @@ import {
   type BacktestTrade,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import {
+  buildMetricCategories,
+  computeEoyReturns,
+  computeMonthlyHeatmap,
+  computePeriodReturns,
+  computeReturnDistribution,
+  computeTradeAnalytics,
+  computeWorstDrawdowns,
+  downsampleEquityCurve,
+  finiteNum,
+  formatNumber,
+  formatShortDate,
+  formatSignedCurrency,
+  formatSignedPercent,
+  formatUtcTimestamp,
+} from "@/lib/backtest-analytics";
+import { parseQuantStatsHtml } from "@/lib/quantstats-parser";
 import { cn } from "@/lib/utils";
 
-function num(value: unknown): number | null {
-  return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function formatDateRangeDate(iso?: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toISOString().slice(0, 10);
-}
-
-function formatUtcTimestamp(iso?: string | null): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toISOString().replace("T", " ").slice(0, 19);
-}
-
-function formatDuration(seconds: number | null): string {
-  if (seconds == null || !Number.isFinite(seconds)) return "—";
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  const mins = Math.floor(seconds / 60);
-  if (mins < 60) return `${mins}m`;
-  const hours = Math.floor(mins / 60);
-  const remMins = mins % 60;
-  if (hours < 24) return remMins > 0 ? `${hours}h ${remMins}m` : `${hours}h`;
-  const days = Math.floor(hours / 24);
-  const remHours = hours % 24;
-  return remHours > 0 ? `${days}d ${remHours}h` : `${days}d`;
-}
-
-function formatNumber(value: number | null, maxDecimals = 4): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  return value.toLocaleString(undefined, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: maxDecimals,
-  });
-}
-
-function formatSignedCurrency(value: number | null, currency: string): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  const sign = value > 0 ? "+" : value < 0 ? "-" : "";
-  const formatted = Math.abs(value).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 4,
-  });
-  return `${sign}${formatted} ${currency}`.trim();
-}
-
-function formatSignedPercent(value: number | null, decimals = 2): string {
-  if (value == null || !Number.isFinite(value)) return "—";
-  const sign = value > 0 ? "+" : "";
-  return `${sign}${value.toFixed(decimals)}%`;
-}
+type ResultsTab = "overview" | "risk" | "metrics" | "trades";
 
 function StatusBadge({ status }: { status?: string }) {
   const normalized = String(status || "").toLowerCase();
@@ -172,24 +144,32 @@ function exportTradesCsv(trades: BacktestTrade[], filename: string) {
       .map(csvCell)
       .join(","),
   );
-  downloadBlob([headers.join(","), ...rows].join("\n"), filename, "text/csv;charset=utf-8");
+  downloadBlob(
+    [headers.join(","), ...rows].join("\n"),
+    filename,
+    "text/csv;charset=utf-8",
+  );
 }
 
 export function BacktestResultsPage() {
   const { id } = useParams<{ id: string }>();
   const jobId = id?.trim() ?? "";
   const { user, logout } = useAuth();
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const resizeObserverRef = useRef<ResizeObserver | null>(null);
-  const [iframeHeight, setIframeHeight] = useState(1400);
+
+  const [activeTab, setActiveTab] = useState<ResultsTab>("overview");
+  const [rawDialogOpen, setRawDialogOpen] = useState(false);
 
   useEffect(() => {
-    setIframeHeight(1400);
+    setActiveTab("overview");
+    setRawDialogOpen(false);
   }, [jobId]);
 
   const reportQuery = useQuery({
     queryKey: ["backtest-report", user?.id, jobId],
-    queryFn: () => api<BacktestReportResponse>(`/api/v1/backtests/${encodeURIComponent(jobId)}/report`),
+    queryFn: () =>
+      api<BacktestReportResponse>(
+        `/api/v1/backtests/${encodeURIComponent(jobId)}/report`,
+      ),
     enabled: Boolean(jobId),
     refetchInterval: (query) => {
       const status = query.state.data?.job?.status?.toLowerCase();
@@ -212,95 +192,168 @@ export function BacktestResultsPage() {
     };
   }, [job]);
 
-  const syncIframeHeight = useCallback(() => {
-    const iframe = iframeRef.current;
-    const doc = iframe?.contentDocument;
-    if (!doc) return;
-    const bodyHeight = doc.body?.scrollHeight ?? 0;
-    const rootHeight = doc.documentElement?.scrollHeight ?? 0;
-    const measured = Math.max(900, bodyHeight, rootHeight);
-    setIframeHeight(measured + 24);
-  }, []);
-
-  useEffect(() => {
-    resizeObserverRef.current?.disconnect();
-    resizeObserverRef.current = null;
-    const iframe = iframeRef.current;
-    const doc = iframe?.contentDocument;
-    if (!doc || !data?.quantstats_html) return;
-
-    syncIframeHeight();
-    if (typeof ResizeObserver !== "undefined") {
-      const observer = new ResizeObserver(() => syncIframeHeight());
-      if (doc.body) observer.observe(doc.body);
-      if (doc.documentElement) observer.observe(doc.documentElement);
-      resizeObserverRef.current = observer;
-    }
-    return () => {
-      resizeObserverRef.current?.disconnect();
-      resizeObserverRef.current = null;
-    };
-  }, [data?.quantstats_html, syncIframeHeight]);
-
   const metrics = data?.metrics ?? {};
   const summary = job?.result_summary ?? {};
   const trades = data?.trades ?? [];
   const fills = data?.fills ?? [];
   const equityCurve = data?.equity_curve ?? [];
 
-  const currency = String(metrics.currency ?? summary.currency ?? "USDT");
-  const initialBalance = num(metrics.initial_balance) ?? job?.initial_balance ?? 0;
-  const endingEquity =
-    num(metrics.ending_equity) ??
-    num(summary.ending_equity) ??
-    num(summary.ending_balance) ??
-    initialBalance;
-  const netPnl = num(metrics.net_pnl) ?? num(summary.balance_change) ?? endingEquity - initialBalance;
-  const returnPct =
-    num(metrics.return_pct) ??
-    num(summary.return_pct) ??
-    (initialBalance > 0 ? (netPnl / initialBalance) * 100 : 0);
-  const sharpe = num(metrics.sharpe) ?? num(summary.sharpe);
-  const sortino = num(metrics.sortino);
-  const maxDrawdownRatio = num(metrics.max_drawdown) ?? num(summary.max_drawdown);
-  const maxDrawdownPct = maxDrawdownRatio != null ? maxDrawdownRatio * 100 : null;
-  const profitFactor = num(metrics.profit_factor);
-  const barsProcessed = num(metrics.bars_processed) ?? num(summary.bars_processed);
-  const periodsPerYear = num(metrics.periods_per_year);
+  const parsedSheet = useMemo(
+    () => parseQuantStatsHtml(data?.quantstats_html),
+    [data?.quantstats_html],
+  );
 
-  const tradeStats = useMemo(() => {
-    const closed = trades.filter((t) => t.status === "CLOSED");
-    const winners =
-      num(metrics.winning_trades) ??
-      closed.filter((t) => (t.realized_pnl ?? 0) > 0).length;
-    const losers =
-      num(metrics.losing_trades) ??
-      closed.filter((t) => (t.realized_pnl ?? 0) < 0).length;
-    const winRateRatio =
-      num(metrics.trade_win_rate) ??
-      (closed.length > 0 ? winners / closed.length : null);
-    const totalCommissions =
-      num(metrics.total_commissions) ??
-      trades.reduce((acc, t) => acc + (t.commissions || 0), 0);
-    const netRealizedPnl = closed.reduce((acc, t) => acc + (t.realized_pnl ?? 0), 0);
-    return {
-      total: trades.length,
-      closed: closed.length,
-      winners,
-      losers,
-      winRatePct: winRateRatio != null ? winRateRatio * 100 : null,
-      totalCommissions,
-      netRealizedPnl,
-    };
-  }, [metrics, trades]);
+  const chartPoints = useMemo(
+    () => downsampleEquityCurve(equityCurve, 450),
+    [equityCurve],
+  );
+  const periodReturns = useMemo(
+    () => computePeriodReturns(equityCurve),
+    [equityCurve],
+  );
+  const distribution = useMemo(
+    () => computeReturnDistribution(periodReturns.points, 20),
+    [periodReturns.points],
+  );
+  const monthlyHeatmap = useMemo(
+    () => computeMonthlyHeatmap(equityCurve),
+    [equityCurve],
+  );
+  const eoyReturns = useMemo(
+    () => computeEoyReturns(parsedSheet, equityCurve),
+    [parsedSheet, equityCurve],
+  );
+  const worstDrawdowns = useMemo(
+    () => computeWorstDrawdowns(parsedSheet, equityCurve),
+    [parsedSheet, equityCurve],
+  );
+  const tradeStats = useMemo(
+    () => computeTradeAnalytics(trades, fills, metrics),
+    [trades, fills, metrics],
+  );
+
+  const currency = String(metrics.currency ?? summary.currency ?? "USDT");
+  const metricCategories = useMemo(
+    () => buildMetricCategories(parsedSheet, metrics, tradeStats, currency),
+    [parsedSheet, metrics, tradeStats, currency],
+  );
+
+  const totalCategoryMetrics = useMemo(
+    () => metricCategories.reduce((acc, g) => acc + g.items.length, 0),
+    [metricCategories],
+  );
+
+  const initialBalance =
+    finiteNum(metrics.initial_balance) ?? job?.initial_balance ?? 0;
+  const endingEquity =
+    finiteNum(metrics.ending_equity) ??
+    finiteNum(summary.ending_equity) ??
+    finiteNum(summary.ending_balance) ??
+    initialBalance;
+  const netPnl =
+    finiteNum(metrics.net_pnl) ??
+    finiteNum(summary.balance_change) ??
+    endingEquity - initialBalance;
+  const returnPct =
+    finiteNum(metrics.return_pct) ??
+    finiteNum(summary.return_pct) ??
+    parsedSheet?.metricsByKey.cumulative_return?.numericValue ??
+    (initialBalance > 0 ? (netPnl / initialBalance) * 100 : 0);
+
+  const sheetMetricNum = (key: string): number | null => {
+    const row = parsedSheet?.metricsByKey[key];
+    return row && !row.isMissing ? row.numericValue : null;
+  };
+  const pctMetric = (sheetKey: string, ratioValue: unknown): number | null => {
+    const fromSheet = sheetMetricNum(sheetKey);
+    if (fromSheet !== null) return fromSheet;
+    const r = finiteNum(ratioValue);
+    return r !== null ? r * 100 : null;
+  };
+
+  const cagrPct = pctMetric("cagr", metrics.cagr);
+  const sharpe = finiteNum(metrics.sharpe) ?? finiteNum(summary.sharpe) ?? sheetMetricNum("sharpe");
+  const sortino = finiteNum(metrics.sortino) ?? sheetMetricNum("sortino");
+  const calmar = finiteNum(metrics.calmar) ?? sheetMetricNum("calmar");
+  const maxDrawdownPct =
+    pctMetric("max_drawdown", metrics.max_drawdown ?? summary.max_drawdown);
+  const avgDrawdownPct = sheetMetricNum("avg_drawdown");
+  const longestDdDays = sheetMetricNum("longest_dd_days");
+  const recoveryFactor = sheetMetricNum("recovery_factor");
+  const volatilityPct = pctMetric("volatility_ann", metrics.volatility);
+  const exposurePct = pctMetric("time_in_market", metrics.exposure);
+  const profitFactor =
+    finiteNum(metrics.profit_factor) ??
+    sheetMetricNum("profit_factor") ??
+    tradeStats.profitFactor;
+  const skew = sheetMetricNum("skew");
+  const kurtosis = sheetMetricNum("kurtosis");
+  const dailyVarPct = sheetMetricNum("daily_value_at_risk");
+  const cvarPct = sheetMetricNum("expected_shortfall_cvar");
+  const periodsPerYear =
+    finiteNum(metrics.periods_per_year) ?? parsedSheet?.periodsPerYear ?? null;
+
+  const highlightItems = useMemo(() => {
+    const preferredKeys = [
+      "cagr",
+      "prob_sharpe_ratio",
+      "smart_sharpe",
+      "omega",
+      "calmar",
+      "ulcer_index",
+      "recovery_factor",
+      "kelly_criterion",
+      "daily_value_at_risk",
+      "expected_shortfall_cvar",
+      "tail_ratio",
+      "best_day",
+      "worst_day",
+      "win_days",
+    ];
+    const flatByKey = new Map<
+      string,
+      { key: string; label: string; value: string; tone: "positive" | "negative" | "neutral" }
+    >();
+    for (const cat of metricCategories) {
+      for (const item of cat.items) {
+        if (!flatByKey.has(item.key)) {
+          flatByKey.set(item.key, item);
+        }
+      }
+    }
+    const picks: Array<{
+      key: string;
+      label: string;
+      value: string;
+      tone: "positive" | "negative" | "neutral";
+    }> = [];
+    for (const k of preferredKeys) {
+      const item = flatByKey.get(k);
+      if (item) picks.push(item);
+    }
+    return picks.slice(0, 12);
+  }, [metricCategories]);
 
   const baseFilePrefix = job
     ? `${job.strategy_slug || "backtest"}_${job.symbol}_${job.timeframe}`
     : `backtest_${jobId}`;
 
+  const handleDownloadHtml = () => {
+    if (!data?.quantstats_html) return;
+    downloadBlob(
+      data.quantstats_html,
+      `${baseFilePrefix}_quantstats.html`,
+      "text/html;charset=utf-8",
+    );
+  };
+
   if (!jobId) {
     return <Navigate to="/backtests" replace />;
   }
+
+  const totalWinsLosses = tradeStats.winners + tradeStats.losers;
+  const winBarPct =
+    totalWinsLosses > 0 ? (tradeStats.winners / totalWinsLosses) * 100 : 0;
 
   return (
     <AppShell username={user?.username} redisOk={true} onLogout={logout}>
@@ -324,6 +377,11 @@ export function BacktestResultsPage() {
                 </code>
                 <Badge variant="secondary">{job.timeframe}</Badge>
                 <StatusBadge status={job.status} />
+                {parsedSheet?.quantstatsVersion && (
+                  <Badge variant="ready">
+                    QuantStats v{parsedSheet.quantstatsVersion}
+                  </Badge>
+                )}
               </div>
             ) : (
               <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
@@ -332,9 +390,11 @@ export function BacktestResultsPage() {
             )}
             {job && (
               <p className="text-xs text-muted-foreground tabular-nums">
-                {formatDateRangeDate(job.start_date)} → {formatDateRangeDate(job.end_date)} · Initial Balance:{" "}
+                {formatShortDate(job.start_date)} → {formatShortDate(job.end_date)} · Initial Balance:{" "}
                 {formatNumber(job.initial_balance, 2)} {currency}
-                {job.completed_at ? ` · Completed ${formatUtcTimestamp(job.completed_at)} UTC` : ""}
+                {job.completed_at
+                  ? ` · Completed ${formatUtcTimestamp(job.completed_at)} UTC`
+                  : ""}
               </p>
             )}
           </div>
@@ -345,11 +405,19 @@ export function BacktestResultsPage() {
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() =>
-                  document.getElementById("all-trades")?.scrollIntoView({ behavior: "smooth" })
-                }
+                onClick={() => {
+                  setActiveTab("trades");
+                  requestAnimationFrame(() => {
+                    document
+                      .getElementById("results-tabs")
+                      ?.scrollIntoView({ behavior: "smooth" });
+                  });
+                }}
               >
-                <ListOrdered className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
+                <ListOrdered
+                  className="h-3.5 w-3.5 text-accent"
+                  aria-hidden="true"
+                />
                 Trades ({trades.length})
               </Button>
             )}
@@ -358,7 +426,9 @@ export function BacktestResultsPage() {
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => exportTradesCsv(trades, `${baseFilePrefix}_trades.csv`)}
+                onClick={() =>
+                  exportTradesCsv(trades, `${baseFilePrefix}_trades.csv`)
+                }
               >
                 <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
                 Export Trades CSV
@@ -367,15 +437,20 @@ export function BacktestResultsPage() {
             {data?.quantstats_html && (
               <Button
                 type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => setRawDialogOpen(true)}
+              >
+                <FileCode2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Raw Sheet
+              </Button>
+            )}
+            {data?.quantstats_html && (
+              <Button
+                type="button"
                 variant="default"
                 size="sm"
-                onClick={() =>
-                  downloadBlob(
-                    data.quantstats_html!,
-                    `${baseFilePrefix}_quantstats.html`,
-                    "text/html;charset=utf-8",
-                  )
-                }
+                onClick={handleDownloadHtml}
               >
                 <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
                 Download HTML
@@ -387,33 +462,54 @@ export function BacktestResultsPage() {
         {reportQuery.isLoading ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center gap-3 py-16">
-              <Loader2 className="h-8 w-8 animate-spin text-accent" aria-label="Loading backtest report" />
-              <p className="text-sm text-muted-foreground">Loading backtest report and trades…</p>
+              <Loader2
+                className="h-8 w-8 animate-spin text-accent"
+                aria-label="Loading backtest report"
+              />
+              <p className="text-sm text-muted-foreground">
+                Loading backtest report, QuantStats metrics, and trades…
+              </p>
             </CardContent>
           </Card>
         ) : reportQuery.isError ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center gap-4 py-14 text-center">
-              <AlertTriangle className="h-8 w-8 text-destructive" aria-hidden="true" />
+              <AlertTriangle
+                className="h-8 w-8 text-destructive"
+                aria-hidden="true"
+              />
               <div className="space-y-1">
-                <p className="text-base font-semibold text-foreground">Unable to load backtest report</p>
-                <p className="text-sm text-muted-foreground">{reportQuery.error.message}</p>
+                <p className="text-base font-semibold text-foreground">
+                  Unable to load backtest report
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {reportQuery.error.message}
+                </p>
               </div>
-              <Link to="/backtests" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+              <Link
+                to="/backtests"
+                className={buttonVariants({ variant: "secondary", size: "sm" })}
+              >
                 <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
                 Return to Backtests
               </Link>
             </CardContent>
           </Card>
-        ) : job && (job.status.toLowerCase() === "queued" || job.status.toLowerCase() === "running") ? (
+        ) : job &&
+          (job.status.toLowerCase() === "queued" ||
+            job.status.toLowerCase() === "running") ? (
           <Card>
             <CardContent className="flex flex-col items-center justify-center gap-3 py-16 text-center">
-              <Loader2 className="h-8 w-8 animate-spin text-accent" aria-hidden="true" />
+              <Loader2
+                className="h-8 w-8 animate-spin text-accent"
+                aria-hidden="true"
+              />
               <p className="text-base font-medium text-foreground">
                 Backtest is {job.status.toLowerCase()}…
               </p>
               <p className="text-sm text-muted-foreground">
-                This page refreshes automatically and will display the QuantStats tearsheet and trades when complete.
+                This page refreshes automatically and will display interactive
+                QuantStats charts, metrics, and trades when complete.
               </p>
             </CardContent>
           </Card>
@@ -421,7 +517,9 @@ export function BacktestResultsPage() {
           <Card>
             <CardHeader>
               <CardTitle className="text-destructive">Backtest Failed</CardTitle>
-              <CardDescription>The historical simulation exited with an error.</CardDescription>
+              <CardDescription>
+                The historical simulation exited with an error.
+              </CardDescription>
             </CardHeader>
             <CardContent>
               <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
@@ -431,19 +529,46 @@ export function BacktestResultsPage() {
           </Card>
         ) : (
           <>
+            {(data?.report_error || !data?.has_report) && (
+              <div className="flex items-start gap-3 rounded-xl border border-amber-400/25 bg-amber-400/10 px-4 py-3 text-xs text-amber-200">
+                <Info
+                  className="mt-0.5 h-4 w-4 shrink-0 text-amber-300"
+                  aria-hidden="true"
+                />
+                <div className="space-y-0.5">
+                  <p className="font-semibold text-amber-100">
+                    {data?.report_error
+                      ? "Partial QuantStats tearsheet"
+                      : "Legacy backtest summary"}
+                  </p>
+                  <p className="text-amber-200/80">
+                    {data?.report_error ||
+                      "This backtest completed before full QuantStats tearsheets were persisted. Available metrics and summary figures are shown below."}
+                  </p>
+                </div>
+              </div>
+            )}
+
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
               <div className="stat-glass">
-                <p className="field-label">Net PnL & Return</p>
+                <p className="field-label">Total Return & Net PnL</p>
                 <p
                   className={cn(
                     "mt-2 text-lg font-semibold tabular-nums",
-                    netPnl > 0 ? "text-success" : netPnl < 0 ? "text-destructive" : "text-foreground",
+                    returnPct > 0
+                      ? "text-success"
+                      : returnPct < 0
+                        ? "text-destructive"
+                        : "text-foreground",
                   )}
                 >
-                  {formatSignedCurrency(netPnl, currency)}
+                  {formatSignedPercent(returnPct, 2)}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                  {formatSignedPercent(returnPct)}
+                  {formatSignedCurrency(netPnl, currency)}
+                  {cagrPct !== null
+                    ? ` · CAGR ${formatSignedPercent(cagrPct, 1)}`
+                    : ""}
                 </p>
               </div>
 
@@ -453,17 +578,28 @@ export function BacktestResultsPage() {
                   {formatNumber(endingEquity, 2)} {currency}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                  Start: {formatNumber(initialBalance, 2)} {currency}
+                  Start: {formatNumber(initialBalance, 2)} · Fees:{" "}
+                  {formatNumber(tradeStats.totalCommissions, 2)}
                 </p>
               </div>
 
               <div className="stat-glass">
                 <p className="field-label">Sharpe Ratio</p>
-                <p className="mt-2 text-lg font-semibold text-foreground tabular-nums">
+                <p
+                  className={cn(
+                    "mt-2 text-lg font-semibold tabular-nums",
+                    sharpe != null && sharpe > 0
+                      ? "text-success"
+                      : sharpe != null && sharpe < 0
+                        ? "text-destructive"
+                        : "text-foreground",
+                  )}
+                >
                   {sharpe != null ? sharpe.toFixed(2) : "—"}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                  Sortino: {sortino != null ? sortino.toFixed(2) : "—"}
+                  Sortino: {sortino != null ? sortino.toFixed(2) : "—"} ·
+                  Calmar: {calmar != null ? calmar.toFixed(2) : "—"}
                 </p>
               </div>
 
@@ -472,302 +608,252 @@ export function BacktestResultsPage() {
                 <p
                   className={cn(
                     "mt-2 text-lg font-semibold tabular-nums",
-                    maxDrawdownPct != null && maxDrawdownPct < 0 ? "text-destructive" : "text-foreground",
+                    maxDrawdownPct != null && maxDrawdownPct < 0
+                      ? "text-destructive"
+                      : "text-foreground",
                   )}
                 >
-                  {maxDrawdownPct != null ? `${maxDrawdownPct.toFixed(2)}%` : "—"}
+                  {maxDrawdownPct != null
+                    ? `${maxDrawdownPct.toFixed(2)}%`
+                    : "—"}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                  Bars: {barsProcessed != null ? barsProcessed.toLocaleString() : "—"}
+                  Longest: {longestDdDays != null ? `${longestDdDays}d` : "—"}{" "}
+                  · Rec:{" "}
+                  {recoveryFactor != null ? recoveryFactor.toFixed(2) : "—"}
                 </p>
               </div>
 
               <div className="stat-glass">
                 <p className="field-label">Trades & Win Rate</p>
                 <p className="mt-2 text-lg font-semibold text-foreground tabular-nums">
-                  {tradeStats.total} {tradeStats.total === 1 ? "trade" : "trades"}
+                  {tradeStats.totalTrades}{" "}
+                  {tradeStats.totalTrades === 1 ? "trade" : "trades"}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground tabular-nums">
                   {tradeStats.winRatePct != null
-                    ? `${tradeStats.winRatePct.toFixed(1)}% win rate (${tradeStats.winners}W / ${tradeStats.losers}L)`
+                    ? `${tradeStats.winRatePct.toFixed(1)}% (${tradeStats.winners}W / ${tradeStats.losers}L)`
                     : "No closed trades"}
                 </p>
+                {totalWinsLosses > 0 && (
+                  <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                    <div
+                      className="bg-success/85"
+                      style={{ width: `${winBarPct}%` }}
+                    />
+                    <div
+                      className="bg-destructive/85"
+                      style={{ width: `${100 - winBarPct}%` }}
+                    />
+                  </div>
+                )}
               </div>
 
               <div className="stat-glass">
-                <p className="field-label">Profit Factor & Fees</p>
+                <p className="field-label">Profit Factor & Vol</p>
                 <p className="mt-2 text-lg font-semibold text-foreground tabular-nums">
                   {profitFactor != null ? profitFactor.toFixed(2) : "—"}
                 </p>
                 <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                  Fees: {formatNumber(tradeStats.totalCommissions, 4)} {currency}
+                  Vol: {volatilityPct != null ? `${volatilityPct.toFixed(1)}%` : "—"}{" "}
+                  · Time:{" "}
+                  {exposurePct != null ? `${exposurePct.toFixed(0)}%` : "—"}
                 </p>
               </div>
             </div>
 
-            <Card>
-              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <BarChart3 className="h-4 w-4 text-accent" aria-hidden="true" />
-                    <CardTitle>QuantStats Performance Report</CardTitle>
-                  </div>
-                  <CardDescription className="mt-1">
-                    {equityCurve.length > 0
-                      ? `Generated from ${equityCurve.length.toLocaleString()} mark-to-market equity ticks${periodsPerYear ? ` (${periodsPerYear.toLocaleString()} periods/year)` : ""}.`
-                      : "Full tearsheet generated from bar-level equity ticks."}
-                  </CardDescription>
+            <Tabs
+              id="results-tabs"
+              value={activeTab}
+              onValueChange={(v) => setActiveTab(v as ResultsTab)}
+            >
+              <TabsList className="flex-wrap h-auto">
+                <TabsTrigger value="overview">Overview</TabsTrigger>
+                <TabsTrigger value="risk">Risk & Returns</TabsTrigger>
+                <TabsTrigger value="metrics">
+                  All Metrics ({totalCategoryMetrics})
+                </TabsTrigger>
+                <TabsTrigger value="trades">
+                  Trades & Fills ({trades.length})
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="overview" className="space-y-6">
+                <EquityPerformanceCard
+                  equityCurve={equityCurve}
+                  worstDrawdowns={worstDrawdowns}
+                  currency={currency}
+                  initialBalance={initialBalance}
+                  endingEquity={endingEquity}
+                  netPnl={netPnl}
+                  returnPct={returnPct}
+                  periodsPerYear={periodsPerYear}
+                />
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <UnderwaterDrawdownCard
+                    chartPoints={chartPoints}
+                    maxDrawdownPct={maxDrawdownPct}
+                    avgDrawdownPct={avgDrawdownPct}
+                    longestDdDays={longestDdDays}
+                  />
+
+                  <Card>
+                    <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Sparkles
+                            className="h-4 w-4 text-accent"
+                            aria-hidden="true"
+                          />
+                          <CardTitle>Key Tearsheet Highlights</CardTitle>
+                        </div>
+                        <CardDescription>
+                          Snapshot of QuantStats risk, expectancy, and tail
+                          metrics.
+                        </CardDescription>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => setActiveTab("metrics")}
+                      >
+                        View all {totalCategoryMetrics}
+                        <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                      </Button>
+                    </CardHeader>
+                    <CardContent>
+                      {highlightItems.length === 0 ? (
+                        <div className="flex h-[250px] items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-6 text-center text-xs text-muted-foreground">
+                          No detailed tearsheet highlights are available for this run yet.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                          {highlightItems.map((item) => (
+                            <div
+                              key={item.key}
+                              className="rounded-lg border border-white/[0.07] bg-white/[0.03] px-3 py-2.5"
+                            >
+                              <p
+                                className="truncate text-[11px] font-medium text-muted-foreground"
+                                title={item.label}
+                              >
+                                {item.label}
+                              </p>
+                              <p
+                                className={cn(
+                                  "mt-1 font-mono text-sm font-semibold tabular-nums",
+                                  item.tone === "positive" && "text-success",
+                                  item.tone === "negative" && "text-destructive",
+                                  item.tone === "neutral" && "text-foreground",
+                                )}
+                              >
+                                {item.value}
+                              </p>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </CardContent>
+                  </Card>
                 </div>
-                {data?.quantstats_html && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() =>
-                      downloadBlob(
-                        data.quantstats_html!,
-                        `${baseFilePrefix}_quantstats.html`,
-                        "text/html;charset=utf-8",
-                      )
-                    }
-                  >
-                    <ArrowDownToLine className="h-3.5 w-3.5" aria-hidden="true" />
-                    Download HTML
-                  </Button>
-                )}
-              </CardHeader>
-              <CardContent>
-                {data?.quantstats_html ? (
-                  <div className="overflow-hidden rounded-xl border border-white/15 bg-white shadow-glass">
-                    <iframe
-                      ref={iframeRef}
-                      title="QuantStats Backtest Report"
-                      srcDoc={data.quantstats_html}
-                      sandbox="allow-same-origin"
-                      className="block w-full border-0 bg-white"
-                      style={{ height: `${iframeHeight}px` }}
-                      onLoad={syncIframeHeight}
-                    />
-                  </div>
-                ) : (
-                  <div className="rounded-xl border border-white/10 bg-white/[0.03] p-5 text-sm text-muted-foreground">
-                    {data?.report_error ||
-                      "This backtest completed before QuantStats reports were stored. Submit a new backtest run to generate the full QuantStats tearsheet."}
-                  </div>
-                )}
-              </CardContent>
-            </Card>
 
-            <Card id="all-trades">
-              <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-4">
-                <div className="space-y-2">
-                  <CardTitle>All Trades</CardTitle>
-                  <div className="flex flex-wrap gap-2 text-xs tabular-nums">
-                    <Badge variant="secondary">Total: {tradeStats.total}</Badge>
-                    <Badge variant="running">Winners: {tradeStats.winners}</Badge>
-                    <Badge variant="destructive">Losers: {tradeStats.losers}</Badge>
-                    <Badge variant="secondary">
-                      Win Rate:{" "}
-                      {tradeStats.winRatePct != null ? `${tradeStats.winRatePct.toFixed(1)}%` : "—"}
-                    </Badge>
-                    <Badge variant="secondary">
-                      Realized PnL: {formatSignedCurrency(tradeStats.netRealizedPnl, currency)}
-                    </Badge>
-                    <Badge variant="secondary">
-                      Fees: {formatNumber(tradeStats.totalCommissions, 4)} {currency}
-                    </Badge>
-                  </div>
+                <MonthlyHeatmapCard
+                  heatmap={monthlyHeatmap}
+                  eoyReturns={eoyReturns}
+                />
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <PeriodReturnsCard periodReturns={periodReturns} />
+                  <ReturnDistributionCard
+                    distribution={distribution}
+                    granularity={periodReturns.granularity}
+                    skew={skew}
+                    kurtosis={kurtosis}
+                    dailyVarPct={dailyVarPct}
+                    cvarPct={cvarPct}
+                  />
                 </div>
-                {trades.length > 0 && (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => exportTradesCsv(trades, `${baseFilePrefix}_trades.csv`)}
-                  >
-                    <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />
-                    Export CSV
-                  </Button>
-                )}
-              </CardHeader>
-              <CardContent>
-                <Tabs key={jobId} defaultValue="trades">
-                  <TabsList>
-                    <TabsTrigger value="trades">Trades ({trades.length})</TabsTrigger>
-                    <TabsTrigger value="fills">Order Fills ({fills.length})</TabsTrigger>
-                  </TabsList>
 
-                  <TabsContent value="trades">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>#</TableHead>
-                          <TableHead>Side</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead>Opened (UTC)</TableHead>
-                          <TableHead>Closed (UTC)</TableHead>
-                          <TableHead>Duration</TableHead>
-                          <TableHead>Qty</TableHead>
-                          <TableHead>Entry Price</TableHead>
-                          <TableHead>Exit Price</TableHead>
-                          <TableHead>Commissions</TableHead>
-                          <TableHead>Realized PnL</TableHead>
-                          <TableHead>Return %</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {trades.length === 0 ? (
-                          <TableEmpty colSpan={12}>
-                            No trades were executed during this backtest.
-                          </TableEmpty>
-                        ) : (
-                          trades.map((trade, index) => {
-                            const isLong = trade.side.toUpperCase() === "LONG";
-                            const isShort = trade.side.toUpperCase() === "SHORT";
-                            const pnl = trade.realized_pnl;
-                            const retPct =
-                              trade.realized_return != null ? trade.realized_return * 100 : null;
-                            return (
-                              <TableRow key={trade.position_id ?? `trade-${index}`}>
-                                <TableCell className="tabular-nums text-muted-foreground">
-                                  {index + 1}
-                                </TableCell>
-                                <TableCell>
-                                  <span
-                                    className={cn(
-                                      "font-semibold",
-                                      isLong && "text-success",
-                                      isShort && "text-destructive",
-                                    )}
-                                  >
-                                    {trade.side}
-                                  </span>
-                                </TableCell>
-                                <TableCell>
-                                  <Badge variant={trade.status === "CLOSED" ? "secondary" : "pending"}>
-                                    {trade.status}
-                                  </Badge>
-                                </TableCell>
-                                <TableCell className="data-cell whitespace-nowrap tabular-nums">
-                                  {formatUtcTimestamp(trade.opened_at)}
-                                </TableCell>
-                                <TableCell className="data-cell whitespace-nowrap tabular-nums">
-                                  {formatUtcTimestamp(trade.closed_at)}
-                                </TableCell>
-                                <TableCell className="tabular-nums">
-                                  {formatDuration(trade.duration_seconds)}
-                                </TableCell>
-                                <TableCell className="data-cell tabular-nums">
-                                  {formatNumber(trade.quantity, 6)}
-                                </TableCell>
-                                <TableCell className="data-cell tabular-nums">
-                                  {formatNumber(trade.avg_px_open, 4)}
-                                </TableCell>
-                                <TableCell className="data-cell tabular-nums">
-                                  {formatNumber(trade.avg_px_close, 4)}
-                                </TableCell>
-                                <TableCell className="data-cell tabular-nums">
-                                  {formatNumber(trade.commissions, 4)}
-                                </TableCell>
-                                <TableCell
-                                  className={cn(
-                                    "data-cell font-medium tabular-nums whitespace-nowrap",
-                                    pnl != null && pnl > 0 && "text-success",
-                                    pnl != null && pnl < 0 && "text-destructive",
-                                  )}
-                                >
-                                  {formatSignedCurrency(pnl, currency)}
-                                </TableCell>
-                                <TableCell
-                                  className={cn(
-                                    "data-cell font-medium tabular-nums whitespace-nowrap",
-                                    retPct != null && retPct > 0 && "text-success",
-                                    retPct != null && retPct < 0 && "text-destructive",
-                                  )}
-                                >
-                                  {formatSignedPercent(retPct, 3)}
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })
-                        )}
-                      </TableBody>
-                    </Table>
-                  </TabsContent>
+                <WorstDrawdownsCard episodes={worstDrawdowns} maxRows={5} />
+              </TabsContent>
 
-                  <TabsContent value="fills">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>#</TableHead>
-                          <TableHead>Time (UTC)</TableHead>
-                          <TableHead>Order ID</TableHead>
-                          <TableHead>Side</TableHead>
-                          <TableHead>Type</TableHead>
-                          <TableHead>Filled Qty</TableHead>
-                          <TableHead>Avg Price</TableHead>
-                          <TableHead>Commission</TableHead>
-                          <TableHead>Liquidity</TableHead>
-                          <TableHead>Status</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {fills.length === 0 ? (
-                          <TableEmpty colSpan={10}>
-                            No order fills were recorded during this backtest.
-                          </TableEmpty>
-                        ) : (
-                          fills.map((fill, index) => {
-                            const side = String(fill.side || "").toUpperCase();
-                            return (
-                              <TableRow key={fill.client_order_id ?? `fill-${index}`}>
-                                <TableCell className="tabular-nums text-muted-foreground">
-                                  {index + 1}
-                                </TableCell>
-                                <TableCell className="data-cell whitespace-nowrap tabular-nums">
-                                  {formatUtcTimestamp(fill.timestamp)}
-                                </TableCell>
-                                <TableCell className="data-cell whitespace-nowrap">
-                                  {fill.client_order_id || fill.venue_order_id || "—"}
-                                </TableCell>
-                                <TableCell>
-                                  <span
-                                    className={cn(
-                                      "font-semibold",
-                                      side === "BUY" && "text-success",
-                                      side === "SELL" && "text-destructive",
-                                    )}
-                                  >
-                                    {fill.side || "—"}
-                                  </span>
-                                </TableCell>
-                                <TableCell>{fill.order_type || "—"}</TableCell>
-                                <TableCell className="data-cell tabular-nums">
-                                  {formatNumber(fill.filled_qty ?? fill.quantity, 6)}
-                                </TableCell>
-                                <TableCell className="data-cell tabular-nums">
-                                  {formatNumber(fill.avg_px, 4)}
-                                </TableCell>
-                                <TableCell className="data-cell tabular-nums">
-                                  {formatNumber(fill.commissions, 4)}
-                                </TableCell>
-                                <TableCell>{fill.liquidity_side || "—"}</TableCell>
-                                <TableCell>
-                                  <Badge variant="secondary">{fill.status || "—"}</Badge>
-                                </TableCell>
-                              </TableRow>
-                            );
-                          })
-                        )}
-                      </TableBody>
-                    </Table>
-                  </TabsContent>
-                </Tabs>
-              </CardContent>
-            </Card>
+              <TabsContent value="risk" className="space-y-6">
+                <RollingMetricsCard
+                  equityCurve={equityCurve}
+                  periodsPerYear={periodsPerYear}
+                />
+
+                <div className="grid gap-6 lg:grid-cols-2">
+                  <PeriodReturnsCard periodReturns={periodReturns} />
+                  <ReturnDistributionCard
+                    distribution={distribution}
+                    granularity={periodReturns.granularity}
+                    skew={skew}
+                    kurtosis={kurtosis}
+                    dailyVarPct={dailyVarPct}
+                    cvarPct={cvarPct}
+                  />
+                </div>
+
+                <UnderwaterDrawdownCard
+                  chartPoints={chartPoints}
+                  maxDrawdownPct={maxDrawdownPct}
+                  avgDrawdownPct={avgDrawdownPct}
+                  longestDdDays={longestDdDays}
+                />
+
+                <WorstDrawdownsCard
+                  episodes={worstDrawdowns}
+                  title="Worst 10 Drawdowns"
+                />
+
+                <MonthlyHeatmapCard
+                  heatmap={monthlyHeatmap}
+                  eoyReturns={eoyReturns}
+                />
+              </TabsContent>
+
+              <TabsContent value="metrics">
+                <MetricsBreakdownTab
+                  categories={metricCategories}
+                  jobConfig={job?.config}
+                  parsedMeta={
+                    parsedSheet
+                      ? {
+                          periodsPerYear: parsedSheet.periodsPerYear,
+                          riskFreeRate: parsedSheet.riskFreeRate,
+                          quantstatsVersion: parsedSheet.quantstatsVersion,
+                        }
+                      : undefined
+                  }
+                />
+              </TabsContent>
+
+              <TabsContent value="trades">
+                <TradesAnalysisTab
+                  jobId={jobId}
+                  trades={trades}
+                  fills={fills}
+                  analytics={tradeStats}
+                  currency={currency}
+                  onExportCsv={() =>
+                    exportTradesCsv(trades, `${baseFilePrefix}_trades.csv`)
+                  }
+                />
+              </TabsContent>
+            </Tabs>
           </>
         )}
       </div>
+
+      <RawQuantStatsDialog
+        open={rawDialogOpen}
+        onOpenChange={setRawDialogOpen}
+        quantstatsHtml={data?.quantstats_html ?? null}
+        onDownloadHtml={handleDownloadHtml}
+      />
     </AppShell>
   );
 }
