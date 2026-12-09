@@ -368,6 +368,18 @@ def run_backtest_with_report(
     symbol = payload["symbol"]
     instruments = catalog.instruments()
     matches = [i for i in instruments if symbol in {str(i.id), str(i.raw_symbol)}]
+    if not matches:
+        base_sym = (
+            symbol.split(".", 1)[0]
+            .removesuffix("-LINEAR")
+            .removesuffix("-PERP")
+            .upper()
+        )
+        matches = [
+            i
+            for i in instruments
+            if base_sym in {str(i.raw_symbol).upper(), str(i.id).split(".", 1)[0].upper()}
+        ]
     if len(matches) != 1:
         raise ValueError(f"Expected one catalog instrument for {symbol}; found {len(matches)}. Use its full Nautilus instrument ID.")
     instrument = matches[0]

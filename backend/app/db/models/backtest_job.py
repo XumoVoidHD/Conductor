@@ -57,8 +57,8 @@ class BacktestJob(Base):
     symbol: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
-        default="BTCUSDT-LINEAR.BYBIT",
-        server_default="BTCUSDT-LINEAR.BYBIT",
+        default="BTCUSDT.EXTERNAL",
+        server_default="BTCUSDT.EXTERNAL",
     )
     timeframe: Mapped[str] = mapped_column(
         String(32),

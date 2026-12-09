@@ -109,10 +109,10 @@ const TIMEFRAME_BAR_SPECS: Record<string, string> = {
 
 export function normalizeBacktestInstrumentId(symbol: string): string {
   const cleaned = symbol.trim().toUpperCase();
-  if (!cleaned) return "BTCUSDT-LINEAR.BYBIT";
+  if (!cleaned) return "BTCUSDT.EXTERNAL";
   if (cleaned.includes(".")) return cleaned;
-  if (cleaned.endsWith("-LINEAR")) return `${cleaned}.BYBIT`;
-  return `${cleaned}-LINEAR.BYBIT`;
+  const base = cleaned.replace(/-(LINEAR|PERP)$/i, "");
+  return `${base}.EXTERNAL`;
 }
 
 export function buildBacktestBarType(

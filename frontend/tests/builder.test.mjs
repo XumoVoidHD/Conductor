@@ -137,18 +137,18 @@ test("withBacktestMarketDefaults auto-fills empty instrument_id and bar_type wit
   };
 
   const filled = withBacktestMarketDefaults(strat, {}, "BTCUSDT", "15m");
-  assert.equal(filled.instrument_id, "BTCUSDT-LINEAR.BYBIT");
+  assert.equal(filled.instrument_id, "BTCUSDT.EXTERNAL");
   assert.equal(
     filled.bar_type,
-    "BTCUSDT-LINEAR.BYBIT-15-MINUTE-LAST-EXTERNAL",
+    "BTCUSDT.EXTERNAL-15-MINUTE-LAST-EXTERNAL",
   );
 
   const preserved = withBacktestMarketDefaults(
     strat,
-    { instrument_id: "ETHUSDT-LINEAR.BYBIT" },
+    { instrument_id: "ETHUSDT.EXTERNAL" },
     "BTCUSDT",
     "1h",
   );
-  assert.equal(preserved.instrument_id, "ETHUSDT-LINEAR.BYBIT");
-  assert.equal(preserved.bar_type, "BTCUSDT-LINEAR.BYBIT-1-HOUR-LAST-EXTERNAL");
+  assert.equal(preserved.instrument_id, "ETHUSDT.EXTERNAL");
+  assert.equal(preserved.bar_type, "BTCUSDT.EXTERNAL-1-HOUR-LAST-EXTERNAL");
 });

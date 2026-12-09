@@ -24,10 +24,10 @@ def _ensure_utc(dt: datetime) -> datetime:
 class BacktestCreateRequest(BaseModel):
     strategy_id: str = Field(..., min_length=1, max_length=128, examples=["running_ping"])
     symbol: str = Field(
-        default="BTCUSDT-LINEAR.BYBIT",
+        default="BTCUSDT.EXTERNAL",
         min_length=1,
         max_length=64,
-        examples=["BTCUSDT-LINEAR.BYBIT"],
+        examples=["BTCUSDT.EXTERNAL"],
     )
     timeframe: str = Field(default="1h", min_length=1, max_length=32, examples=["1h"])
     start_date: datetime

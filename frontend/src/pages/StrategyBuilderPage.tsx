@@ -104,7 +104,7 @@ export function StrategyBuilderPage() {
     strategy: Strategy | null;
   } | null>(null);
 
-  const [btSymbol, setBtSymbol] = useState("BTCUSDT-LINEAR.BYBIT");
+  const [btSymbol, setBtSymbol] = useState("BTCUSDT.EXTERNAL");
   const [btTimeframe, setBtTimeframe] = useState("1h");
   const [btStartDate, setBtStartDate] = useState(
     () => defaultBacktestRange().start,
@@ -377,7 +377,7 @@ export function StrategyBuilderPage() {
       }
       const payload: BacktestCreateRequest = {
         strategy_id: targetSlug,
-        symbol: btSymbol.trim().toUpperCase() || "BTCUSDT-LINEAR.BYBIT",
+        symbol: btSymbol.trim().toUpperCase() || "BTCUSDT.EXTERNAL",
         timeframe: btTimeframe,
         start_date: startDate.toISOString(),
         end_date: endDate.toISOString(),
