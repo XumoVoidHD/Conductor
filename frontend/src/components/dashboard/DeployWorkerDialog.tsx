@@ -164,7 +164,7 @@ export function DeployWorkerDialog({
             runError:
               runErr instanceof Error
                 ? runErr.message
-                : "Deployed worker, but failed to start strategy.",
+                : "Created deployment, but failed to start strategy.",
           };
         }
       }
@@ -322,7 +322,7 @@ export function DeployWorkerDialog({
     <Dialog open={open} onOpenChange={(next) => !deploy.isPending && onOpenChange(next)}>
       <DialogContent className="max-w-xl grid-rows-[auto_minmax(0,1fr)]">
         <DialogHeader>
-          <DialogTitle>Deploy worker</DialogTitle>
+          <DialogTitle>New deployment</DialogTitle>
           <DialogDescription>
             Select a strategy, review its configuration, and choose a {mode}{" "}
             broker profile.
@@ -489,7 +489,7 @@ export function DeployWorkerDialog({
                   variant="secondary"
                   disabled={!canDeploy}
                   title={
-                    atLimit ? "Delete a worker to free a slot" : undefined
+                    atLimit ? "Delete a deployment to free a slot" : undefined
                   }
                   onClick={(e) =>
                     submitDeploy(e.currentTarget.closest("[role=dialog]"), false)
@@ -510,7 +510,7 @@ export function DeployWorkerDialog({
                   size="sm"
                   disabled={!canDeploy}
                   title={
-                    atLimit ? "Delete a worker to free a slot" : undefined
+                    atLimit ? "Delete a deployment to free a slot" : undefined
                   }
                   onClick={(e) =>
                     submitDeploy(e.currentTarget.closest("[role=dialog]"), true)

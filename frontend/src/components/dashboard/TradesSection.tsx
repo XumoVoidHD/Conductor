@@ -96,7 +96,7 @@ export function TradesSection({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Worker</TableHead>
+                    <TableHead>Deployment</TableHead>
                     <TableHead>Strategy</TableHead>
                     <TableHead>Instrument</TableHead>
                     <TableHead>Side</TableHead>
@@ -145,7 +145,7 @@ export function TradesSection({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Worker</TableHead>
+                    <TableHead>Deployment</TableHead>
                     <TableHead>Instrument</TableHead>
                     <TableHead>Side</TableHead>
                     <TableHead>Type</TableHead>
@@ -192,7 +192,7 @@ export function TradesSection({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Worker</TableHead>
+                    <TableHead>Deployment</TableHead>
                     <TableHead>Instrument</TableHead>
                     <TableHead>Side</TableHead>
                     <TableHead>Filled</TableHead>

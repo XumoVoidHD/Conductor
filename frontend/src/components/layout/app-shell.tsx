@@ -33,7 +33,7 @@ export function getDashboardSection(pathname: string): DashboardSection | null {
 }
 
 const NAV_ITEMS = [
-  { id: "nodes", to: "/", label: "Workers", icon: Server },
+  { id: "nodes", to: "/", label: "Deployments", icon: Server },
   { id: "backtests", to: "/backtests", label: "Backtests", icon: History },
   { id: "trades", to: "/trades", label: "Activity", icon: TrendingUp },
 ] as const;

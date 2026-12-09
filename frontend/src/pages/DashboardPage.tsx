@@ -179,19 +179,19 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
           {" "}
           <p className="text-sm text-muted-foreground">
             {activeSection === "nodes"
-              ? `${quotaUsed} / ${quotaMax} worker slots used`
+              ? `${quotaUsed} / ${quotaMax} deployment slots used`
               : ""}
             {atLimit && activeSection === "nodes"
-              ? " · Delete a worker to free a slot"
+              ? " · Delete a deployment to free a slot"
               : ""}
           </p>
           {(activeSection === "nodes" || activeSection === "trades") && (
             <Select
               value={filterNode}
               onChange={(e) => handleFilterNodeChange(e.target.value)}
-              aria-label="Filter by worker"
+              aria-label="Filter by deployment"
             >
-              <option value="">All workers</option>
+              <option value="">All deployments</option>
               {nodes.map((n) => (
                 <option key={n.node_id} value={n.node_id}>
                   {n.node_id}

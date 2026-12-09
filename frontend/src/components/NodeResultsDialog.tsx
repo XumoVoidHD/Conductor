@@ -185,7 +185,7 @@ export function NodeResultsDialog({
                     ) : null}
                   </span>
                 ) : (
-                  "Select a worker"
+                  "Select a deployment"
                 )}
               </DialogDescription>
             </div>

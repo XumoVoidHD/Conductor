@@ -53,7 +53,7 @@ export function NodesSection({
       <Card>
         <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-heading text-xl font-semibold">Workers</h1>
+            <h1 className="font-heading text-xl font-semibold">Deployments</h1>
             <CardDescription>
               Deploy and manage running or stopped strategies.
             </CardDescription>
@@ -62,7 +62,7 @@ export function NodesSection({
             size="sm"
             disabled={atLimit}
             onClick={onOpenDeploy}
-            title={atLimit ? "Delete a worker to free a slot" : undefined}
+            title={atLimit ? "Delete a deployment to free a slot" : undefined}
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
             Deploy
@@ -72,7 +72,7 @@ export function NodesSection({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Worker</TableHead>
+                <TableHead>Deployment</TableHead>
                 <TableHead>Strategy</TableHead>
                 <TableHead>Mode</TableHead>
                 <TableHead>Status</TableHead>
@@ -84,7 +84,7 @@ export function NodesSection({
                 <LoadingRows cols={5} />
               ) : nodes.length === 0 ? (
                 <TableEmpty colSpan={5}>
-                  No nodes
+                  No deployments
                   {filterNode ? " match filters" : ""}
                 </TableEmpty>
               ) : (
