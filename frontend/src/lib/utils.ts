@@ -20,11 +20,14 @@ export function sideTone(side?: string): "buy" | "sell" | "neutral" {
   return "neutral";
 }
 
-export function statusTone(status?: string): "running" | "ready" | "pending" | "stopped" {
+export function statusTone(
+  status?: string,
+): "running" | "ready" | "pending" | "stopped" | "destructive" {
   const s = String(status || "").toLowerCase();
   if (s === "running") return "running";
   if (s === "ready") return "ready";
-  if (["starting", "stopping", "restarting", "initializing", "deleting"].includes(s)) {
+  if (s === "deleting") return "destructive";
+  if (["starting", "stopping", "restarting", "initializing"].includes(s)) {
     return "pending";
   }
   return "stopped";

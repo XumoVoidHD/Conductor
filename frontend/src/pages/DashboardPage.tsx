@@ -140,8 +140,8 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     onSuccess: (_, { action }) => {
       toast.success(action.charAt(0).toUpperCase() + action.slice(1));
     },
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: ["nodes"] });
+    onSettled: async () => {
+      await qc.invalidateQueries({ queryKey: ["nodes"] });
       void qc.invalidateQueries({ queryKey: ["trades"] });
       void qc.invalidateQueries({ queryKey: ["strategies"] });
     },

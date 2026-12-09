@@ -108,7 +108,11 @@ export function NodesSection({
                     </TableCell>
                     <TableCell>
                       <StatusBadge
-                        status={n.status || (n.alive ? "Ready" : "Stopped")}
+                        status={
+                          pendingAction === "delete"
+                            ? "Deleting"
+                            : n.status || (n.alive ? "Ready" : "Stopped")
+                        }
                       />
                     </TableCell>
                     <TableCell>

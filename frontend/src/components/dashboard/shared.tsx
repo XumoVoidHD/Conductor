@@ -34,11 +34,7 @@ export function SideCell({ side }: { side?: string }) {
 
 export function StatusBadge({ status }: { status?: string }) {
   const tone = statusTone(status);
-  return (
-    <Badge variant={tone === "stopped" ? "stopped" : tone}>
-      {status || "—"}
-    </Badge>
-  );
+  return <Badge variant={tone}>{status || "—"}</Badge>;
 }
 
 export function TradingModeBadge({ mode }: { mode?: string }) {
