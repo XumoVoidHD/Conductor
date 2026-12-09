@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { api, API_BASE } from "@/lib/api";
+import {
+  classifyLogLine,
+  logLineClassName,
+  stripAnsi,
+  type LogLine,
+} from "@/lib/log-format";
 import { wsBaseUrl } from "@/lib/utils";
 import {
   Dialog,
@@ -17,7 +23,7 @@ interface LogDialogProps {
 }
 
 export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
-  const [lines, setLines] = useState<string[]>([]);
+  const [lines, setLines] = useState<LogLine[]>([]);
   const [status, setStatus] = useState("Connecting…");
   const bodyRef = useRef<HTMLPreElement>(null);
   const socketRef = useRef<WebSocket | null>(null);
@@ -55,21 +61,32 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
             const payload = JSON.parse(event.data as string) as {
               type?: string;
               line?: string;
+              level?: string;
               error?: string;
             };
             if (payload.error) {
-              setLines((prev) => [...prev.slice(-499), `Error: ${payload.error}`]);
+              const text = stripAnsi(`Error: ${payload.error}`);
+              setLines((prev) => [...prev.slice(-499), { text, kind: "error" }]);
               return;
             }
             if (payload.type === "connected") {
-              setLines((prev) => [...prev.slice(-499), `Streaming logs for ${nodeId}`]);
+              setLines((prev) => [
+                ...prev.slice(-499),
+                { text: `Streaming logs for ${nodeId}`, kind: "system" },
+              ]);
               return;
             }
             if (payload.type === "log" && payload.line) {
-              setLines((prev) => [...prev.slice(-499), payload.line!]);
+              const text = stripAnsi(payload.line);
+              const kind = classifyLogLine(text, payload.level);
+              setLines((prev) => [...prev.slice(-499), { text, kind }]);
             }
           } catch {
-            setLines((prev) => [...prev.slice(-499), String(event.data)]);
+            const text = stripAnsi(String(event.data));
+            setLines((prev) => [
+              ...prev.slice(-499),
+              { text, kind: classifyLogLine(text) },
+            ]);
           }
         };
         ws.onerror = () => {
@@ -80,7 +97,10 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
             socketRef.current = null;
           }
           if (cancelled) return;
-          setLines((prev) => [...prev.slice(-499), "— stream closed —"]);
+          setLines((prev) => [
+            ...prev.slice(-499),
+            { text: "— stream closed —", kind: "system" },
+          ]);
           setStatus("Closed");
         };
       } catch (err) {
@@ -90,7 +110,10 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
               ? err.message
               : "Failed to authorize log stream";
           setStatus(message);
-          setLines((prev) => [...prev.slice(-499), `Error: ${message}`]);
+          setLines((prev) => [
+            ...prev.slice(-499),
+            { text: `Error: ${message}`, kind: "error" },
+          ]);
         }
       }
     })();
@@ -123,18 +146,38 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
               </span>
             ) : null}
           </DialogTitle>
-          <DialogDescription>
-            {nodeId ? (
-              <>
-                <code className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-xs text-accent">
-                  {nodeId}
-                </code>
-                <span className="mx-2 text-white/20">·</span>
-                {status}
-              </>
-            ) : (
-              "Select a node"
-            )}
+          <DialogDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {nodeId ? (
+                <>
+                  <code className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-xs text-accent">
+                    {nodeId}
+                  </code>
+                  <span className="mx-2 text-white/20">·</span>
+                  {status}
+                </>
+              ) : (
+                "Select a node"
+              )}
+            </span>
+            <span className="flex items-center gap-3 text-[11px] font-mono">
+              <span className="inline-flex items-center gap-1 text-emerald-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" aria-hidden="true" />
+                Buy
+              </span>
+              <span className="inline-flex items-center gap-1 text-rose-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-400" aria-hidden="true" />
+                Sell
+              </span>
+              <span className="inline-flex items-center gap-1 text-amber-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-amber-400" aria-hidden="true" />
+                Warn
+              </span>
+              <span className="inline-flex items-center gap-1 text-red-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-red-400" aria-hidden="true" />
+                Error
+              </span>
+            </span>
           </DialogDescription>
         </DialogHeader>
         <pre
@@ -142,7 +185,14 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
           className="max-h-[60vh] overflow-auto border-t border-white/[0.08] bg-black/30 px-6 py-5 font-mono text-[11px] leading-relaxed text-foreground/85 backdrop-blur-sm"
         >
           {lines.length ? (
-            lines.join("\n")
+            lines.map((entry, idx) => (
+              <div
+                key={idx}
+                className={`whitespace-pre-wrap break-words px-1.5 py-0.5 rounded-sm ${logLineClassName(entry.kind)}`}
+              >
+                {entry.text}
+              </div>
+            ))
           ) : status === "Authorizing log stream…" || status === "Loading container logs…" ? (
             <span className="inline-flex items-center gap-2 text-muted-foreground">
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
