@@ -224,14 +224,14 @@ export function BacktestsSection({
   return (
     <SectionAnchor id="backtests">
       <Card>
-        <CardHeader>
+        <CardHeader className="border-b-0 pb-5">
           <div>
             <div className="flex items-center gap-2">
               <FlaskConical
                 className="h-4 w-4 text-accent"
                 aria-hidden="true"
               />
-              <h1 className="font-heading text-xl font-semibold">Backtests</h1>
+              <h1 className="page-heading">Backtests</h1>
             </div>
             <CardDescription>
               Queue historical strategy runs. Execution and performance results
@@ -239,11 +239,11 @@ export function BacktestsSection({
             </CardDescription>
           </div>
         </CardHeader>
-        <CardContent className="space-y-6">
+        <CardContent className="space-y-6 pt-0">
           <form
             noValidate
             onSubmit={handleRunBacktestForm}
-            className="grid items-end gap-4 rounded-xl border border-border bg-muted/40 p-5 sm:grid-cols-2 lg:grid-cols-6"
+            className="grid items-end gap-4 rounded-lg border border-border/70 bg-background/40 p-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6"
           >
             <div className="flex flex-col">
               <Label htmlFor="bt-strategy">Strategy</Label>
@@ -331,7 +331,7 @@ export function BacktestsSection({
                 Run
               </Button>
             </div>
-            <div className="sm:col-span-2 lg:col-span-6">
+            <div className="sm:col-span-2 xl:col-span-3 2xl:col-span-6">
               {selectedBtStrategy && (
                 <DeploymentConfig
                   key={effectiveBtStrategyId}

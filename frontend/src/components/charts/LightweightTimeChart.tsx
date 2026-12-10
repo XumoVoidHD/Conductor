@@ -253,7 +253,7 @@ export function LightweightTimeChart<T>({
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
         textColor: CHART_COLORS.axis,
-        fontFamily: "JetBrains Mono, ui-monospace, monospace",
+        fontFamily: "Geist, system-ui, sans-serif",
         fontSize: 11,
         attributionLogo: false,
       },
@@ -587,7 +587,7 @@ export function LightweightTimeChart<T>({
           type="button"
           onClick={handleResetZoom}
           title="Reset zoom (or double-click chart)"
-          className="absolute top-2 left-2 z-20 inline-flex items-center gap-1 rounded-md border border-border bg-slate-950/85 px-2 py-1 text-[11px] font-medium text-foreground shadow-md  transition-colors hover:border-border hover:bg-slate-900 cursor-pointer"
+          className="absolute top-2 left-2 z-20 inline-flex items-center gap-1 rounded-md border border-border bg-slate-950/85 px-2 py-1 text-[11px] font-medium text-foreground shadow-md transition-colors hover:border-border hover:bg-slate-900 cursor-pointer"
         >
           <RotateCcw className="h-3 w-3" aria-hidden="true" />
           Reset zoom

@@ -175,7 +175,7 @@ export function ResizeNodeDialog({
           ) : (
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                <span className="text-xs font-medium text-muted-foreground">
                   Quick presets
                 </span>
                 <div className="flex items-center gap-1.5">

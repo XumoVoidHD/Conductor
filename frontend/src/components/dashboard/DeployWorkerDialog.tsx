@@ -347,7 +347,7 @@ export function DeployWorkerDialog({
               <div className="mt-3 flex items-center justify-between gap-3">
                 <Label className="mb-0">Environment</Label>
                 <div
-                  className="inline-flex rounded-full border border-border bg-muted/40 p-1 "
+                  className="inline-flex rounded-full border border-border bg-muted/40 p-1"
                   role="tablist"
                   aria-label="Trading mode"
                 >

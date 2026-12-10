@@ -182,7 +182,7 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
         </DialogHeader>
         <pre
           ref={bodyRef}
-          className="max-h-[60vh] overflow-auto border-t border-border bg-black/30 px-6 py-5 font-mono text-[11px] leading-relaxed text-foreground/85 "
+          className="max-h-[60vh] overflow-auto border-t border-border bg-black/30 px-6 py-5 font-mono text-[11px] leading-relaxed text-foreground/85"
         >
           {lines.length ? (
             lines.map((entry, idx) => (

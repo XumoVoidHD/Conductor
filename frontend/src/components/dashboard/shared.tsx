@@ -1,4 +1,3 @@
-import { Loader2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { TableCell, TableRow } from "@/components/ui/table";
 import {
@@ -113,14 +112,17 @@ export function BacktestStatusBadge({ status }: { status?: string }) {
 
 export function LoadingRows({ cols }: { cols: number }) {
   return (
-    <TableRow>
-      <TableCell colSpan={cols} className="h-24 text-center">
-        <Loader2
-          className="mx-auto h-5 w-5 animate-spin text-muted-foreground"
-          aria-label="Loading"
-        />
-      </TableCell>
-    </TableRow>
+    <>
+      {Array.from({ length: 3 }, (_, row) => (
+        <TableRow key={row} aria-label={row === 0 ? "Loading data" : undefined}>
+          {Array.from({ length: cols }, (_, col) => (
+            <TableCell key={col}>
+              <span className="block h-3 w-3/4 min-w-10 animate-pulse rounded bg-muted" aria-hidden="true" />
+            </TableCell>
+          ))}
+        </TableRow>
+      ))}
+    </>
   );
 }
 

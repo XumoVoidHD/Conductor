@@ -101,7 +101,7 @@ export function KillSwitchDialog({
 
         <div className="space-y-4 overflow-y-auto px-6 py-5">
           <div className="space-y-2">
-            <span className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            <span className="text-xs font-medium text-muted-foreground">
               Scope
             </span>
             <div className="flex items-center gap-1.5">
@@ -146,7 +146,7 @@ export function KillSwitchDialog({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs text-muted-foreground">
-              <span className="font-medium uppercase tracking-wider">
+              <span className="font-medium">
                 Targeted deployments ({affectedNodes.length})
               </span>
               {affectedNodes.some((n) => n.open_positions > 0 || n.open_orders > 0) && (

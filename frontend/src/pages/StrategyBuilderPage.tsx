@@ -548,7 +548,7 @@ export function StrategyBuilderPage() {
     >
       <PageIntro
         title="Strategy Builder"
-        description="Draft, validate, backtest, and publish custom Nautilus strategies directly into your local Strategy Vault."
+        description="Draft, validate, backtest, and publish custom Nautilus strategies into your Strategy Vault."
       />
 
       {/* Single-Row Workspace Bar */}
@@ -556,7 +556,7 @@ export function StrategyBuilderPage() {
         <CardContent className="flex flex-wrap items-center justify-between gap-3 py-3.5">
           {/* Left: Select / edit pre-existing strategy + Create new strategy */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="w-72">
+            <div className="w-full min-w-0 sm:w-72">
               <SelectMenu
                 id="strategy-selector"
                 ariaLabel="Select or edit existing strategy"
@@ -609,7 +609,7 @@ export function StrategyBuilderPage() {
                   <DropdownMenu.Content
                     align="start"
                     sideOffset={6}
-                    className="z-50 min-w-44 rounded-xl border border-border bg-surface-elevated p-1.5 text-foreground shadow-2xl "
+                    className="z-50 min-w-44 rounded-xl border border-border bg-surface-elevated p-1.5 text-foreground shadow-2xl"
                   >
                     <DropdownMenu.Item
                       onSelect={() => {
@@ -708,7 +708,7 @@ export function StrategyBuilderPage() {
               New Strategy
             </Button>
             {existingOptions.length > 0 && (
-              <div className="w-72">
+              <div className="w-full min-w-0 sm:w-72">
                 <SelectMenu
                   value=""
                   placeholder="Or edit pre-existing strategy…"
@@ -720,14 +720,14 @@ export function StrategyBuilderPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
+        <div className="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)] 2xl:grid-cols-[320px_minmax(0,1fr)]">
           {/* Left Pane: Stub Chat Window (No AI) */}
-          <Card className="flex h-[680px] flex-col">
+          <Card className="flex h-[440px] min-w-0 flex-col xl:sticky xl:top-24 xl:h-[680px]">
             <CardHeader className="border-b border-border pb-3">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <MessageSquare className="h-4 w-4 text-accent" />
-                  Strategy Chat
+                  Strategy chat
                 </CardTitle>
                 <Badge variant="secondary">Stub · No AI yet</Badge>
               </div>
@@ -801,7 +801,7 @@ export function StrategyBuilderPage() {
           </Card>
 
           {/* Right Pane: Code Editor | Config Preview | Backtest */}
-          <Card className="min-h-[680px]">
+          <Card className="code-workspace min-w-0 xl:min-h-[680px]">
             <CardContent className="pt-5">
               <Tabs defaultValue="code">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -873,6 +873,7 @@ export function StrategyBuilderPage() {
 
                   <div className="overflow-hidden rounded-xl border border-border">
                     <CodeMirror
+                    aria-label="Strategy Python source code"
                       id="strategy-source-editor"
                       aria-label="Strategy Python Source"
                       value={displayedCode}
@@ -985,7 +986,7 @@ export function StrategyBuilderPage() {
                     </div>
                   ) : (
                     <>
-                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                      <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-5">
                     <div className="lg:col-span-2">
                       <Label htmlFor="builder-bt-symbol">Symbol</Label>
                       <Input

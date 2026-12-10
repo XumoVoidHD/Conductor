@@ -71,7 +71,7 @@ export function SelectMenu({
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="z-[60] max-h-64 w-[var(--radix-dropdown-menu-trigger-width)] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto rounded-xl border border-border bg-surface-elevated p-1.5 text-foreground shadow-2xl "
+          className="z-[60] max-h-64 w-[var(--radix-dropdown-menu-trigger-width)] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto rounded-xl border border-border bg-surface-elevated p-1.5 text-foreground shadow-2xl"
         >
           {options.length === 0 ? (
             <div className="px-3 py-2 text-xs text-muted-foreground">

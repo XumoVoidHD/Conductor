@@ -179,7 +179,7 @@ export function TradesSection({
       <Card>
         <CardHeader className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="font-heading text-xl font-semibold">{title}</h2>
+            <h2 className="page-heading">{title}</h2>
             <CardDescription>{description}</CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">

@@ -46,8 +46,8 @@ function heatCellStyle(
   return {
     backgroundColor:
       value > 0
-        ? `rgba(34, 197, 94, ${alpha.toFixed(3)})`
-        : `rgba(239, 68, 68, ${alpha.toFixed(3)})`,
+        ? `rgba(115, 207, 174, ${alpha.toFixed(3)})`
+        : `rgba(236, 138, 148, ${alpha.toFixed(3)})`,
   };
 }
 

@@ -3,24 +3,24 @@ import { BarChart3 } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 export const CHART_COLORS = {
-  emerald: "#22c55e",
-  emeraldBright: "#4ade80",
-  emeraldSoft: "rgba(34, 197, 94, 0.22)",
-  crimson: "#f87171",
-  crimsonDeep: "#ef4444",
-  crimsonSoft: "rgba(239, 68, 68, 0.22)",
-  cyan: "#38bdf8",
-  amber: "#f59e0b",
-  violet: "#a78bfa",
+  emerald: "#73cfae",
+  emeraldBright: "#9fe0c7",
+  emeraldSoft: "rgba(115, 207, 174, 0.15)",
+  crimson: "#ec8a94",
+  crimsonDeep: "#d86a77",
+  crimsonSoft: "rgba(236, 138, 148, 0.15)",
+  cyan: "#91adf0",
+  amber: "#dfba78",
+  violet: "#b9a0d9",
   grid: "rgba(255, 255, 255, 0.06)",
-  axis: "rgba(255, 255, 255, 0.52)",
+  axis: "#99a4b6",
   reference: "rgba(255, 255, 255, 0.22)",
 } as const;
 
 export const AXIS_TICK_STYLE = {
   fill: CHART_COLORS.axis,
   fontSize: 11,
-  fontFamily: "JetBrains Mono, ui-monospace, monospace",
+  fontFamily: "Geist, system-ui, sans-serif",
 };
 
 export interface TooltipRow {
@@ -38,7 +38,7 @@ interface ChartTooltipBoxProps {
 export function ChartTooltipBox({ title, rows }: ChartTooltipBoxProps) {
   if (rows.length === 0) return null;
   return (
-    <div className="min-w-[180px] rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-xs shadow-xl ">
+    <div className="min-w-[180px] rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-xs shadow-xl">
       {title && (
         <p className="mb-1.5 border-b border-border pb-1 font-mono text-[11px] font-medium text-muted-foreground">
           {title}
@@ -104,7 +104,7 @@ export function SegmentedControl<T extends string>({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5 ",
+        "segmented-control",
         className,
       )}
     >
@@ -119,10 +119,10 @@ export function SegmentedControl<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(opt.value)}
             className={cn(
-              "rounded-md px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
+              "segmented-item cursor-pointer",
               active
-                ? "bg-muted/40 text-foreground shadow-sm border border-border"
-                : "text-muted-foreground hover:text-foreground border border-transparent",
+                ? "bg-muted text-foreground"
+                : "text-muted-foreground",
             )}
           >
             {opt.label}
@@ -149,7 +149,7 @@ export function ChartEmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/40 px-6 text-center",
+        "flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border/70 bg-background/30 px-6 text-center",
         heightClassName,
       )}
     >

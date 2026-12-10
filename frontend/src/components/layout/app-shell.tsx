@@ -62,10 +62,11 @@ interface AppShellProps {
   username?: string;
   redisOk?: boolean;
   children: ReactNode;
+  actions?: ReactNode;
   onLogout: () => void;
 }
 
-export function AppShell({ username, redisOk, children, onLogout }: AppShellProps) {
+export function AppShell({ username, redisOk, children, actions, onLogout }: AppShellProps) {
   const { pathname } = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const normalizedPath = pathname.replace(/\/+$/, "") || "/";
@@ -148,10 +149,13 @@ export function AppShell({ username, redisOk, children, onLogout }: AppShellProp
               <span className="truncate text-[13px] font-medium">{currentLabel}</span>
               {pathname.startsWith("/backtests/") && <><ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground/60" aria-hidden="true" /><span className="truncate text-xs text-muted-foreground">Results</span></>}
             </div>
+            <div className="flex shrink-0 items-center gap-3">
+            {actions}
             <button type="button" onClick={() => void pingQuery.refetch()} className="flex shrink-0 cursor-pointer items-center gap-2 rounded-md py-1" title={isOffline ? "Backend unreachable. Click to retry." : `Backend latency: ${latency ?? "measuring"} ms${isDegraded ? "; Redis degraded" : ""}. Click to retry.`} aria-label={`Backend ${pingLabel.toLowerCase()}. Click to retry.`}>
               <Badge variant={pingVariant} className="gap-1.5 border-transparent bg-transparent px-1"><span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />{pingLabel}</Badge>
               {!isOffline && latency != null && <span className="hidden border-l border-border pl-2 text-xs tabular-nums text-muted-foreground sm:inline">{latency} ms</span>}
             </button>
+            </div>
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className="mx-auto min-w-0 max-w-[1680px] px-4 py-6 outline-none sm:px-7 sm:py-8 lg:px-8 lg:py-9">{children}</main>

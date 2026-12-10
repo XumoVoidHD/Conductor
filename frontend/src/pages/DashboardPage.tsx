@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
-import { RefreshCw } from "lucide-react";
+import { AlertCircle, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { KillSwitchDialog } from "@/components/KillSwitchDialog";
 import { LogDialog } from "@/components/LogDialog";
@@ -215,40 +215,14 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     }
   }
 
+  const visibleQuery = activeSection === "overview" ? overviewQuery : activeSection === "backtests" ? backtestsQuery : activeSection === "trades" ? tradesQuery : nodesQuery;
+
   return (
     <AppShell
       username={user?.username}
       redisOk={statusQuery.data?.redis_ok}
       onLogout={logout}
-    >
-      <div className="mb-4 flex items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {" "}
-          <p className="text-sm text-muted-foreground">
-            {activeSection === "nodes"
-              ? `${quotaUsed} / ${quotaMax} deployment slots used`
-              : ""}
-            {atLimit && activeSection === "nodes"
-              ? " · Delete a deployment to free a slot"
-              : ""}
-          </p>
-          {(activeSection === "nodes" || activeSection === "trades") && (
-            <div className="w-48">
-              <SelectMenu
-                value={filterNode}
-                onValueChange={handleFilterNodeChange}
-                ariaLabel="Filter by deployment"
-                options={[
-                  { value: "", label: "All deployments" },
-                  ...nodes.map((n) => ({
-                    value: n.node_id,
-                    label: n.node_id,
-                  })),
-                ]}
-              />
-            </div>
-          )}
-        </div>
+      actions={
         <Button
           size="sm"
           variant="ghost"
@@ -268,10 +242,34 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
           <RefreshCw className="h-3.5 w-3.5" />
           Refresh
         </Button>
-      </div>
+      }
+    >
+      {activeSection === "nodes" && (
+        <div className="page-toolbar">
+          <p className="text-xs text-muted-foreground">{quotaUsed} / {quotaMax} deployment slots used{atLimit ? " · Delete a deployment to free a slot" : ""}</p>
+          <div className="w-full sm:w-56">
+            <SelectMenu value={filterNode} onValueChange={handleFilterNodeChange} ariaLabel="Filter by deployment" options={[{ value: "", label: "All deployments" }, ...nodes.map((n) => ({ value: n.node_id, label: n.node_id }))]} />
+          </div>
+        </div>
+      )}
 
-      <div className="space-y-10">
-        {activeSection === "overview" && (
+      {visibleQuery.isError && (
+        <div role="alert" className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/25 bg-destructive/5 p-4">
+          <div className="flex min-w-0 items-start gap-3"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" /><div><p className="text-sm font-medium">Workspace data could not be refreshed</p><p className="mt-1 text-xs text-muted-foreground">{visibleQuery.error.message}</p></div></div>
+          <Button variant="outline" size="sm" onClick={() => void visibleQuery.refetch()}>Try again</Button>
+        </div>
+      )}
+
+      <div className="space-y-7">
+        {activeSection === "overview" && overviewQuery.isLoading && (
+          <div role="status" aria-label="Loading account overview" className="space-y-6">
+            <span className="sr-only">Loading account overview…</span>
+            <div className="h-16 w-2/3 animate-pulse rounded-lg bg-muted/40" />
+            <div className="metric-strip">{Array.from({ length: 4 }, (_, i) => <div key={i} className="h-32 animate-pulse"><div className="h-3 w-24 rounded bg-muted" /><div className="mt-5 h-7 w-32 rounded bg-muted" /></div>)}</div>
+            <div className="h-80 animate-pulse rounded-xl border border-border bg-card" />
+          </div>
+        )}
+        {activeSection === "overview" && !overviewQuery.isLoading && (
           <OverviewSection
             overview={overviewQuery.data}
             mode={overviewMode}

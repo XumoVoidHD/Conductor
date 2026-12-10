@@ -10,7 +10,7 @@ import {
 import { AccountEquityCard } from "@/components/dashboard/AccountEquityCard";
 import { OverviewAttributionGrid } from "@/components/dashboard/OverviewAttributionGrid";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { SegmentedControl } from "@/components/backtests/ChartPrimitives";
 import type {
   AccountOverviewResponse,
   OverviewMode,
@@ -70,47 +70,25 @@ export function OverviewSection({
       {/* Top header + Mode selector + Kill Switch */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="font-heading text-2xl font-bold tracking-tight">
-            <span>Account Overview</span>
+          <h1 className="page-heading">
+            <span>Account overview</span>
           </h1>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="page-description">
             Live account equity, running strategies, and emergency fleet
             controls across all connected brokers.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div
-            role="group"
-            aria-label="Filter overview by trading mode"
-            className="inline-flex items-center gap-0.5 rounded-xl border border-border bg-muted/40 p-1"
-          >
-            {(
-              [
-                ["all", "All"],
-                ["paper", "Paper"],
-                ["live", "Live"],
-              ] as const
-            ).map(([m, label]) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => onChangeMode(m)}
-                className={cn(
-                  "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer",
-                  mode === m
-                    ? "bg-accent/20 text-accent border border-accent/35"
-                    : "text-muted-foreground hover:text-foreground border border-transparent",
-                )}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            options={[{ value: "all", label: "All accounts" }, { value: "paper", label: "Paper" }, { value: "live", label: "Live" }]}
+            value={mode}
+            onChange={onChangeMode}
+            ariaLabel="Filter overview by trading mode"
+          />
 
           <Button
             size="sm"
-            variant="outline"
             disabled={atLimit}
             onClick={onOpenDeploy}
             title={atLimit ? "Delete a deployment to free a slot" : undefined}
@@ -124,7 +102,6 @@ export function OverviewSection({
             variant="destructive"
             disabled={activeForKillSwitch === 0}
             onClick={onOpenKillSwitch}
-            className=""
           >
             <OctagonAlert className="h-3.5 w-3.5" aria-hidden="true" />
             Kill Switch ({activeForKillSwitch})
@@ -133,15 +110,15 @@ export function OverviewSection({
       </div>
 
       {/* 4 KPI cards */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="metric-strip">
         {/* Account Equity */}
-        <Card className="p-5">
+        <div>
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
             <span>Account Equity</span>
-            <Wallet className="h-4 w-4 text-accent" aria-hidden="true" />
+            <Wallet className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="font-heading text-2xl font-bold tabular-nums text-foreground">
+            <span className="text-[26px] font-semibold tabular-nums text-foreground">
               {formatNumber(equity, 2)}
             </span>
             <span className="font-mono text-xs text-muted-foreground">
@@ -163,10 +140,10 @@ export function OverviewSection({
               {formatSignedPercent(summary?.equity_change_pct ?? 0)}
             </span>
           </div>
-        </Card>
+        </div>
 
         {/* Total PnL */}
-        <Card className="p-5">
+        <div>
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
             <span>Total PnL</span>
             {totalPnl >= 0 ? (
@@ -181,7 +158,7 @@ export function OverviewSection({
           <div className="mt-2.5">
             <span
               className={cn(
-                "font-heading text-2xl font-bold tabular-nums",
+                "text-[26px] font-semibold tabular-nums",
                 totalPnl > 0
                   ? "text-success"
                   : totalPnl < 0
@@ -196,16 +173,16 @@ export function OverviewSection({
             <span>Real: {formatSignedCurrency(realizedPnl, currency)}</span>
             <span>Unreal: {formatSignedCurrency(unrealizedPnl, currency)}</span>
           </div>
-        </Card>
+        </div>
 
         {/* Running Fleet */}
-        <Card className="p-5">
+        <div>
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
             <span>Running Fleet</span>
-            <Server className="h-4 w-4 text-sky-400" aria-hidden="true" />
+            <Server className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           </div>
           <div className="mt-2.5 flex items-baseline gap-2">
-            <span className="font-heading text-2xl font-bold tabular-nums text-foreground">
+            <span className="text-[26px] font-semibold tabular-nums text-foreground">
               {runningCount}
             </span>
             <span className="text-xs text-muted-foreground">
@@ -215,7 +192,7 @@ export function OverviewSection({
           <div className="mt-2.5 space-y-1.5">
             <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
               <div
-                className="h-full rounded-full bg-accent transition-all"
+                className="h-full rounded-full bg-accent/70 transition-[width]"
                 style={{ width: `${quotaPct}%` }}
               />
             </div>
@@ -224,16 +201,16 @@ export function OverviewSection({
               <span>{stoppedCount} stopped</span>
             </div>
           </div>
-        </Card>
+        </div>
 
         {/* Performance & Risk */}
-        <Card className="p-5">
+        <div>
           <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
             <span>Performance &amp; Risk</span>
-            <ShieldCheck className="h-4 w-4 text-amber-400" aria-hidden="true" />
+            <ShieldCheck className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
           </div>
           <div className="mt-2.5 flex items-baseline gap-3">
-            <span className="font-heading text-2xl font-bold tabular-nums text-foreground">
+            <span className="text-[26px] font-semibold tabular-nums text-foreground">
               {summary?.win_rate_pct != null
                 ? `${summary.win_rate_pct.toFixed(1)}%`
                 : "—"}
@@ -254,7 +231,7 @@ export function OverviewSection({
               {formatNumber(commissions, 2)}
             </span>
           </div>
-        </Card>
+        </div>
       </div>
 
       {/* Equity Curve */}

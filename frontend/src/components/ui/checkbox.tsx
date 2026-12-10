@@ -96,7 +96,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
           <div
             id={tooltipId}
             role="tooltip"
-            className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-2 w-64 translate-y-1 rounded-lg border border-border bg-background/95 px-3 py-2 text-xs font-normal leading-relaxed text-foreground opacity-0 shadow-xl  transition-all duration-150 group-hover/cb:visible group-hover/cb:translate-y-0 group-hover/cb:opacity-100 group-focus-within/cb:visible group-focus-within/cb:translate-y-0 group-focus-within/cb:opacity-100"
+            className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-2 w-64 translate-y-1 rounded-lg border border-border bg-background/95 px-3 py-2 text-xs font-normal leading-relaxed text-foreground opacity-0 shadow-xl transition-all duration-150 group-hover/cb:visible group-hover/cb:translate-y-0 group-hover/cb:opacity-100 group-focus-within/cb:visible group-focus-within/cb:translate-y-0 group-focus-within/cb:opacity-100"
           >
             {tooltip}
           </div>

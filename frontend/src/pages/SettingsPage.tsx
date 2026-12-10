@@ -278,10 +278,10 @@ export function SettingsPage() {
       onLogout={logout}
     >
       <PageIntro
-        title="Settings"
+        title={section === "brokers" ? "Broker vault" : section === "strategies" ? "Strategy presets" : "Account settings"}
         description="Manage your account, reusable strategy configurations and private broker connections."
       />
-      <nav aria-label="Settings" className="mb-6 flex flex-wrap gap-2">
+      <nav aria-label="Settings" className="mb-7 flex flex-wrap gap-1 border-b border-border/60 pb-4">
         {[
           ["user", "User settings"],
           ["strategies", "Strategies"],
@@ -291,14 +291,11 @@ export function SettingsPage() {
             key={id}
             to={`/settings/${id}`}
             aria-current={section === id ? "page" : undefined}
-            className={`nav-pill px-4 py-2 ${section === id ? "border-accent text-accent" : ""}`}
+            className="nav-pill"
           >
             {label}
           </Link>
         ))}
-        <Link to="/" className="nav-pill px-4 py-2">
-          ← Dashboard
-        </Link>
       </nav>
       {section === "brokers" ? (
         <BrokerVault />
@@ -309,8 +306,8 @@ export function SettingsPage() {
           <CardHeader>
             <CardTitle>User settings</CardTitle>
           </CardHeader>
-          <CardContent className="space-y-5">
-            <dl className="grid gap-4 sm:grid-cols-2">
+          <CardContent className="space-y-6">
+            <dl className="grid gap-px overflow-hidden rounded-lg border border-border/70 bg-border/60 sm:grid-cols-2">
               {[
                 ["Username", user?.username],
                 ["Email", user?.email],
@@ -323,9 +320,9 @@ export function SettingsPage() {
                     : `Up to ${user?.trading_nodes}`,
                 ],
               ].map(([label, value]) => (
-                <div key={label}>
+                <div key={label} className="min-w-0 bg-card px-5 py-4">
                   <dt className="text-xs text-muted-foreground">{label}</dt>
-                  <dd className="mt-1 font-medium">{value}</dd>
+                  <dd className="mt-1.5 break-words text-sm font-medium">{value}</dd>
                 </div>
               ))}
             </dl>

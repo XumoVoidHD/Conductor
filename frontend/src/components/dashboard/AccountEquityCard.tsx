@@ -42,7 +42,7 @@ const RANGE_OPTIONS: ReadonlyArray<{ value: OverviewRange; label: string }> = [
   { value: "24h", label: "24H" },
   { value: "7d", label: "7D" },
   { value: "30d", label: "30D" },
-  { value: "all", label: "ALL" },
+  { value: "all", label: "All" },
 ];
 
 const VIEW_OPTIONS: ReadonlyArray<{ value: ChartView; label: string }> = [
@@ -141,7 +141,7 @@ export function AccountEquityCard({
                 aria-hidden="true"
               />
             )}
-            <CardTitle>Account Equity Curve</CardTitle>
+            <CardTitle>Account equity</CardTitle>
             <span
               className={cn(
                 "rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums",
@@ -155,10 +155,8 @@ export function AccountEquityCard({
             </span>
           </div>
           <CardDescription>
-            Deduplicated account equity across connected broker profiles ({range.toUpperCase()}) · Current{" "}
-            <span className="font-mono text-foreground">
-              {formatNumber(equity, 2)} {currency}
-            </span>
+            Account equity across connected brokers. Current{" "}
+            <span className="tabular-nums text-foreground">{formatNumber(equity, 2)} {currency}</span>
           </CardDescription>
         </div>
 
@@ -178,7 +176,7 @@ export function AccountEquityCard({
         </div>
       </CardHeader>
 
-      <CardContent className="space-y-5 pt-0">
+      <CardContent className="space-y-5 pt-5">
         {equityCurve.length === 0 ? (
           <ChartEmptyState
             title="No equity snapshots yet"
@@ -246,7 +244,7 @@ export function AccountEquityCard({
 
         {accounts.length > 0 && (
           <div className="border-t border-border pt-4">
-            <div className="mb-2.5 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="mb-2.5 flex items-center gap-2 text-xs font-medium text-muted-foreground">
               <Wallet className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
               Connected broker accounts ({accounts.length})
             </div>

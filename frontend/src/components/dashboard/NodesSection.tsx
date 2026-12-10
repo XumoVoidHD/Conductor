@@ -1,4 +1,4 @@
-import { BarChart3, FileText, Loader2, Pause, Play, Plus } from "lucide-react";
+import { BarChart3, FileText, Loader2, Pause, Play, Plus, Server } from "lucide-react";
 import { WorkerActionsMenu } from "@/components/WorkerActionsMenu";
 import { NodeResourceMeters } from "@/components/dashboard/NodeResourceMeters";
 import {
@@ -56,9 +56,9 @@ export function NodesSection({
   return (
     <SectionAnchor id="nodes">
       <Card>
-        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3">
+        <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 border-b-0 pb-6">
           <div>
-            <h1 className="font-heading text-xl font-semibold">Deployments</h1>
+            <h1 className="page-heading">Deployments</h1>
             <CardDescription>
               Deploy and manage running or stopped strategies.
             </CardDescription>
@@ -90,8 +90,10 @@ export function NodesSection({
                 <LoadingRows cols={6} />
               ) : nodes.length === 0 ? (
                 <TableEmpty colSpan={6}>
-                  No deployments
-                  {filterNode ? " match filters" : ""}
+                  <span className="empty-state-icon mx-auto mb-3"><Server className="h-5 w-5" aria-hidden="true" /></span>
+                  <span className="block font-medium text-foreground">{filterNode ? "No matching deployments" : "Your fleet starts here"}</span>
+                  <span className="mt-1 block text-xs">{filterNode ? "Choose another deployment to see its status." : "Deploy a strategy to monitor its status, resources, and results."}</span>
+                  {!filterNode && <Button size="sm" className="mt-4" onClick={onOpenDeploy} disabled={atLimit}><Plus className="h-3.5 w-3.5" aria-hidden="true" />Deploy strategy</Button>}
                 </TableEmpty>
               ) : (
                 nodes.map((n) => {
@@ -100,7 +102,7 @@ export function NodesSection({
                   return (
                   <TableRow key={n.node_id}>
                     <TableCell>
-                      <code className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-accent">
+                      <code className="break-all font-mono text-xs text-foreground">
                         {n.node_id}
                       </code>
                     </TableCell>

@@ -358,7 +358,7 @@ export function BacktestResultsPage() {
   return (
     <AppShell username={user?.username} redisOk={true} onLogout={logout}>
       <div className="space-y-6">
-        <div className="glass flex flex-wrap items-center justify-between gap-4 px-6 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border/60 pb-6">
           <div className="space-y-2">
             <Link
               to="/backtests"
@@ -369,7 +369,7 @@ export function BacktestResultsPage() {
             </Link>
             {job ? (
               <div className="flex flex-wrap items-center gap-3">
-                <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
+                <h1 className="page-heading text-foreground">
                   {job.strategy_name || job.strategy_slug}
                 </h1>
                 <code className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs font-medium text-foreground">
@@ -384,7 +384,7 @@ export function BacktestResultsPage() {
                 )}
               </div>
             ) : (
-              <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
+              <h1 className="page-heading text-foreground">
                 Backtest Results
               </h1>
             )}
@@ -549,7 +549,7 @@ export function BacktestResultsPage() {
               </div>
             )}
 
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-6">
               <div className="stat-glass">
                 <p className="field-label">Total Return & Net PnL</p>
                 <p
