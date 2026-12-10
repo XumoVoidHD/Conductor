@@ -787,7 +787,8 @@ export function StrategyBuilderPage() {
                     />
                     <Button
                       type="submit"
-                      size="sm"
+                      size="icon"
+                      className="h-11 w-11 shrink-0"
                       disabled={sendMessage.isPending || !chatInput.trim()}
                       aria-label="Send message"
                     >
