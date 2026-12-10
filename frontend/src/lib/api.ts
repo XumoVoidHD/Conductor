@@ -858,3 +858,127 @@ export interface NodeResourcesResponse {
   pids_limit: number;
   limits: NodeResourceLimits;
 }
+
+export type OverviewMode = "all" | "paper" | "live";
+export type OverviewRange = "1h" | "24h" | "7d" | "30d" | "all";
+
+export interface AccountEquityPoint {
+  timestamp: string;
+  equity: number;
+  balance: number;
+  realized_pnl: number;
+  unrealized_pnl: number;
+  return_pct: number;
+  drawdown_pct: number;
+  open_positions: number;
+  running_nodes: number;
+}
+
+export interface AccountBrokerBalance {
+  currency: string;
+  total: number;
+  free: number;
+  locked: number;
+}
+
+export interface AccountBrokerBreakdown {
+  account_key: string;
+  label: string;
+  broker_adapter: string;
+  trading_mode: string;
+  account_id: string | null;
+  currency: string;
+  balance: number;
+  unrealized_pnl: number;
+  equity: number;
+  open_positions: number;
+  node_count: number;
+  balances: AccountBrokerBalance[];
+}
+
+export interface OverviewNodeSummary {
+  node_id: string;
+  strategy_slug: string;
+  strategy_name: string;
+  broker_adapter: string;
+  trading_mode: string;
+  status: string;
+  reachable: boolean;
+  snapshot_source: string;
+  instrument_id: string | null;
+  currency: string;
+  open_positions: number;
+  open_orders: number;
+  total_fills: number;
+  realized_pnl: number;
+  unrealized_pnl: number;
+  total_pnl: number;
+  win_rate_pct: number | null;
+  created_at: string | null;
+}
+
+export interface AccountOverviewSummary {
+  currency: string;
+  equity: number;
+  balance: number;
+  realized_pnl: number;
+  unrealized_pnl: number;
+  total_pnl: number;
+  total_commissions: number;
+  equity_change: number;
+  equity_change_pct: number;
+  max_drawdown_pct: number;
+  open_positions: number;
+  open_orders: number;
+  closed_trades: number;
+  winning_trades: number;
+  losing_trades: number;
+  win_rate_pct: number | null;
+  profit_factor: number | null;
+  total_fills: number;
+  total_nodes: number;
+  running_nodes: number;
+  ready_nodes: number;
+  stopped_nodes: number;
+  reachable_nodes: number;
+  max_trading_nodes: number;
+}
+
+export interface AccountOverviewResponse {
+  mode: OverviewMode;
+  range: OverviewRange;
+  summary: AccountOverviewSummary;
+  equity_curve: AccountEquityPoint[];
+  accounts: AccountBrokerBreakdown[];
+  nodes: OverviewNodeSummary[];
+  captured_at: string;
+}
+
+export interface KillSwitchRequest {
+  mode: OverviewMode;
+  close_positions: boolean;
+  stop_containers: boolean;
+}
+
+export interface KillSwitchNodeResult {
+  node_id: string;
+  strategy_name: string;
+  trading_mode: string;
+  previous_status: string;
+  new_status: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface KillSwitchResponse {
+  status: string;
+  message: string;
+  mode: string;
+  close_positions: boolean;
+  stop_containers: boolean;
+  targeted_count: number;
+  succeeded_count: number;
+  failed_count: number;
+  results: KillSwitchNodeResult[];
+  executed_at: string;
+}

@@ -4,6 +4,7 @@ import {
   Activity,
   Code2,
   History,
+  LayoutDashboard,
   LogOut,
   UserRound,
   Server,
@@ -14,14 +15,20 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-export type DashboardSection = "nodes" | "backtests" | "trades" | "builder";
+export type DashboardSection =
+  | "overview"
+  | "nodes"
+  | "backtests"
+  | "trades"
+  | "builder";
 
 export function getDashboardSection(pathname: string): DashboardSection | null {
   const normalized = pathname.replace(/\/+$/, "") || "/";
   switch (normalized) {
     case "/":
-    case "/strategies":
     case "/overview":
+      return "overview";
+    case "/strategies":
     case "/nodes":
       return "nodes";
     case "/backtests":
@@ -36,7 +43,8 @@ export function getDashboardSection(pathname: string): DashboardSection | null {
 }
 
 const NAV_ITEMS = [
-  { id: "nodes", to: "/", label: "Deployments", icon: Server },
+  { id: "overview", to: "/", label: "Overview", icon: LayoutDashboard },
+  { id: "nodes", to: "/nodes", label: "Deployments", icon: Server },
   { id: "builder", to: "/builder", label: "Builder", icon: Code2 },
   { id: "backtests", to: "/backtests", label: "Backtests", icon: History },
   { id: "trades", to: "/trades", label: "Activity", icon: TrendingUp },
