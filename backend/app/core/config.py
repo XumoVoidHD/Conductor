@@ -148,6 +148,16 @@ class Settings(BaseSettings):
         alias="TRADING_NODE_MAX_PIDS_LIMIT",
     )
 
+    # Account equity curve sampling & retention
+    equity_sample_interval_sec: int = Field(
+        default=60,
+        alias="EQUITY_SAMPLE_INTERVAL_SEC",
+    )
+    equity_snapshot_retention_days: int = Field(
+        default=90,
+        alias="EQUITY_SNAPSHOT_RETENTION_DAYS",
+    )
+
     def bybit_credentials(self) -> tuple[str, str]:
         env = self.bybit_environment.lower()
         if env == "testnet":

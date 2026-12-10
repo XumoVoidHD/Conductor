@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
+from datetime import timedelta
 from datetime import timezone
 from types import SimpleNamespace
 from typing import Any
@@ -12,6 +13,8 @@ from sqlalchemy.orm import Session
 from app.core.database import run_db
 from app.core.errors import BadGatewayError
 from app.core.errors import NotFoundError
+from app.repositories.broker_profile_repository import BrokerProfileRepository
+from app.repositories.equity_snapshot_repository import EquitySnapshotRepository
 from app.repositories.trading_node_repository import TradingNodeRepository
 from app.services.node_snapshot_helpers import filter_node_items
 from app.services.node_snapshot_helpers import node_control_endpoint
@@ -519,6 +522,159 @@ class ObserveService(TenantServiceBase):
         return {
             "metrics": metrics,
             "captured_at": datetime.now(timezone.utc).isoformat(),
+        }
+
+    async def get_account_overview(
+        self,
+        *,
+        mode: str = "all",
+        time_range: str = "24h",
+    ) -> dict[str, Any]:
+        """Return deduplicated account-wide KPIs, running nodes, and equity curve."""
+        from app.services.account_overview import aggregate_account_state
+        from app.services.account_overview import build_equity_curve
+        from app.services.equity_sampler import _fetch_node_entry
+
+        norm_mode = (mode or "all").strip().lower()
+        if norm_mode not in {"all", "paper", "live"}:
+            norm_mode = "all"
+
+        norm_range = (time_range or "24h").strip().lower()
+        range_deltas = {
+            "1h": timedelta(hours=1),
+            "24h": timedelta(hours=24),
+            "7d": timedelta(days=7),
+            "30d": timedelta(days=30),
+        }
+        now = datetime.now(timezone.utc)
+        since = (now - range_deltas[norm_range]) if norm_range in range_deltas else None
+        if norm_range not in range_deltas and norm_range != "all":
+            norm_range = "24h"
+            since = now - timedelta(hours=24)
+
+        def _load_user_scope(db: Session) -> tuple[list[SimpleNamespace], dict[str, str]]:
+            rows = TradingNodeRepository(db).list_active_for_user(self._user_pk)
+            profiles = BrokerProfileRepository(db).list_for_user(self._user_pk)
+            labels = {str(p.id): p.label for p in profiles}
+            return [self._snapshot_node_row(r) for r in rows], labels
+
+        all_snaps, broker_labels = await run_db(self._session_factory, _load_user_scope)
+        filtered_snaps = [
+            s
+            for s in all_snaps
+            if norm_mode == "all" or str(s.trading_mode or "live").lower() == norm_mode
+        ]
+
+        entries = await asyncio.gather(
+            *[
+                _fetch_node_entry(self._session_factory, snap, timeout_sec=4.0)
+                for snap in filtered_snaps
+            ],
+        )
+        agg = aggregate_account_state(entries, broker_labels=broker_labels)
+
+        # Opportunistically record a snapshot per active mode if the latest point is stale.
+        if entries:
+            by_mode: dict[str, list[tuple[Any, dict[str, Any], bool]]] = {}
+            for entry in entries:
+                mk = str(entry[0].trading_mode or "live").lower()
+                by_mode.setdefault(mk, []).append(entry)
+
+            sample_interval = max(15, int(self._settings.equity_sample_interval_sec))
+
+            def _maybe_record(db: Session) -> None:
+                repo = EquitySnapshotRepository(db)
+                for mk, mode_entries in by_mode.items():
+                    latest = repo.get_latest(self._user_pk, mk)
+                    if latest is not None:
+                        latest_ts = latest.captured_at
+                        if latest_ts.tzinfo is None:
+                            latest_ts = latest_ts.replace(tzinfo=timezone.utc)
+                        if (now - latest_ts).total_seconds() < sample_interval:
+                            continue
+                    mode_agg = (
+                        agg
+                        if len(by_mode) == 1 and norm_mode == mk
+                        else aggregate_account_state(mode_entries, broker_labels=broker_labels)
+                    )
+                    repo.record(
+                        user_id=self._user_pk,
+                        trading_mode=mk,
+                        currency=mode_agg["currency"],
+                        equity=mode_agg["equity"],
+                        balance=mode_agg["balance"],
+                        realized_pnl=mode_agg["realized_pnl"],
+                        unrealized_pnl=mode_agg["unrealized_pnl"],
+                        open_positions=mode_agg["open_positions"],
+                        running_nodes=mode_agg["running_nodes"],
+                        total_nodes=mode_agg["total_nodes"],
+                        breakdown={"accounts": mode_agg["accounts"]},
+                        captured_at=now,
+                    )
+
+            await run_db(self._session_factory, _maybe_record)
+
+        history_rows = await run_db(
+            self._session_factory,
+            lambda db: EquitySnapshotRepository(db).list_series(
+                self._user_pk,
+                trading_mode=norm_mode,
+                since=since,
+            ),
+        )
+
+        live_point = (
+            {
+                "timestamp": now.isoformat(),
+                "equity": agg["equity"],
+                "balance": agg["balance"],
+                "realized_pnl": agg["realized_pnl"],
+                "unrealized_pnl": agg["unrealized_pnl"],
+                "open_positions": agg["open_positions"],
+                "running_nodes": agg["running_nodes"],
+            }
+            if entries
+            else None
+        )
+        curve_points, curve_metrics = build_equity_curve(
+            history_rows,
+            live_point=live_point,
+            mode=norm_mode,
+        )
+
+        return {
+            "mode": norm_mode,
+            "range": norm_range,
+            "summary": {
+                "currency": agg["currency"],
+                "equity": agg["equity"],
+                "balance": agg["balance"],
+                "realized_pnl": agg["realized_pnl"],
+                "unrealized_pnl": agg["unrealized_pnl"],
+                "total_pnl": agg["total_pnl"],
+                "total_commissions": agg["total_commissions"],
+                "equity_change": curve_metrics["equity_change"],
+                "equity_change_pct": curve_metrics["equity_change_pct"],
+                "max_drawdown_pct": curve_metrics["max_drawdown_pct"],
+                "open_positions": agg["open_positions"],
+                "open_orders": agg["open_orders"],
+                "closed_trades": agg["closed_trades"],
+                "winning_trades": agg["winning_trades"],
+                "losing_trades": agg["losing_trades"],
+                "win_rate_pct": agg["win_rate_pct"],
+                "profit_factor": agg["profit_factor"],
+                "total_fills": agg["total_fills"],
+                "total_nodes": agg["total_nodes"],
+                "running_nodes": agg["running_nodes"],
+                "ready_nodes": agg["ready_nodes"],
+                "stopped_nodes": agg["stopped_nodes"],
+                "reachable_nodes": agg["reachable_nodes"],
+                "max_trading_nodes": self._max_trading_nodes,
+            },
+            "equity_curve": curve_points,
+            "accounts": agg["accounts"],
+            "nodes": agg["nodes"],
+            "captured_at": now.isoformat(),
         }
 
     @staticmethod

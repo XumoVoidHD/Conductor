@@ -724,6 +724,136 @@ class NodeService(TenantServiceBase):
             "limits": limits,
         }
 
+    @audited("node.kill_switch", "account")
+    async def kill_switch(
+        self,
+        *,
+        mode: str = "all",
+        close_positions: bool = True,
+        stop_containers: bool = False,
+    ) -> dict[str, Any]:
+        """Immediately halt all matching strategies (and optionally flatten/stop nodes)."""
+        import asyncio
+        from datetime import datetime
+        from datetime import timezone
+
+        norm_mode = (mode or "all").strip().lower()
+
+        def _load_targets(db: Session) -> list[SimpleNamespace]:
+            rows = TradingNodeRepository(db).list_active_for_user(self._user_pk)
+            return [
+                self._snapshot_node_row(r)
+                for r in rows
+                if norm_mode == "all"
+                or str(getattr(r, "trading_mode", None) or "live").lower() == norm_mode
+            ]
+
+        candidates = await run_db(self._session_factory, _load_targets)
+        targets = [
+            s
+            for s in candidates
+            if str(s.status or "").lower() != "stopped"
+        ]
+
+        async def _halt_one(snap: SimpleNamespace) -> dict[str, Any]:
+            prev_status = str(snap.status or "Unknown")
+            try:
+                event = await self._dispatch_node_command(
+                    "kill_switch",
+                    snap.node_id,
+                    payload={
+                        "close_positions": close_positions,
+                        "stop_container": stop_containers,
+                    },
+                )
+            except NodeGoneError as exc:
+                return {
+                    "node_id": snap.node_id,
+                    "strategy_name": snap.strategy_name,
+                    "trading_mode": snap.trading_mode,
+                    "previous_status": prev_status,
+                    "new_status": "Deleted",
+                    "ok": True,
+                    "message": str(exc),
+                }
+            except Exception as exc:  # noqa: BLE001
+                return {
+                    "node_id": snap.node_id,
+                    "strategy_name": snap.strategy_name,
+                    "trading_mode": snap.trading_mode,
+                    "previous_status": prev_status,
+                    "new_status": prev_status,
+                    "ok": False,
+                    "message": str(exc),
+                }
+
+            data = event.get("data") or {}
+            new_status = str(
+                data.get("status") or ("Stopped" if stop_containers else "Ready")
+            )
+
+            if not stop_containers:
+                from app.services.node_control_client import fetch_node_snapshot
+
+                host, port = self._node_control_endpoint(snap)
+                try:
+                    live_snap = await fetch_node_snapshot(host, port, timeout_sec=3.0)
+                    await self._persist_last_snapshot(snap.node_id, live_snap)
+                except (ConnectionError, RuntimeError, TimeoutError):
+                    pass
+
+            await run_db(
+                self._session_factory,
+                lambda db: TradingNodeRepository(db).update_status(
+                    snap.node_id,
+                    status=new_status,
+                    control_host=data.get("control_host"),
+                    control_port=data.get("control_port"),
+                    container_id=data.get("container_id"),
+                ),
+            )
+            return {
+                "node_id": snap.node_id,
+                "strategy_name": snap.strategy_name,
+                "trading_mode": snap.trading_mode,
+                "previous_status": prev_status,
+                "new_status": new_status,
+                "ok": True,
+                "message": str(event.get("message") or "kill switch executed"),
+            }
+
+        results = list(await asyncio.gather(*(_halt_one(s) for s in targets)))
+        succeeded = sum(1 for r in results if r["ok"])
+        failed = len(results) - succeeded
+
+        if targets:
+            try:
+                from app.services.equity_sampler import sample_user_equity
+
+                await sample_user_equity(self._session_factory, self._user_pk, timeout_sec=3.0)
+            except Exception:  # noqa: BLE001
+                logger.warning("Post-kill-switch equity sample failed", exc_info=True)
+
+        if not results:
+            msg = f"No active strategies matched mode '{norm_mode}'."
+        elif failed == 0:
+            msg = f"Kill switch executed across {succeeded} node(s)."
+        else:
+            msg = f"Kill switch finished: {succeeded} succeeded, {failed} failed."
+
+        return {
+            "status": "ok" if failed == 0 else "partial_error",
+            "message": msg,
+            "mode": norm_mode,
+            "close_positions": close_positions,
+            "stop_containers": stop_containers,
+            "targeted_count": len(results),
+            "succeeded_count": succeeded,
+            "failed_count": failed,
+            "results": results,
+            "executed_at": datetime.now(timezone.utc).isoformat(),
+        }
+
     @staticmethod
     def _snapshot_node_row(row: Any) -> SimpleNamespace:
         return snapshot_node_row(row)

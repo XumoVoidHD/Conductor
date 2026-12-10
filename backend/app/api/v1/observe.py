@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from typing import Any
+from typing import Literal
 
 import redis.asyncio as aioredis
 from fastapi import APIRouter
@@ -15,6 +16,7 @@ from app.core.deps import get_current_user
 from app.core.deps import get_session_factory
 from app.db.models.user import User
 from app.schemas.common import DashboardStatusResponse
+from app.schemas.observe import AccountOverviewResponse
 from app.schemas.observe import TradeOverviewResponse
 from app.schemas.observe import TraderListResponse
 from app.services.node_service import NodeService
@@ -124,3 +126,30 @@ async def list_trades(
         side=side,
         status_filter=status_filter,
     )
+
+
+@router.get(
+    "/overview",
+    summary="Account-wide overview, KPIs, and equity curve",
+    description=(
+        "Aggregate deduplicated balances, positions, PnL, running strategy fleet, "
+        "and durable historical equity curve across all trading nodes owned by "
+        "the authenticated user."
+    ),
+    response_model=AccountOverviewResponse,
+)
+async def get_account_overview(
+    mode: Literal["all", "paper", "live"] = Query(default="all"),
+    time_range: Literal["1h", "24h", "7d", "30d", "all"] = Query(
+        default="24h",
+        alias="range",
+    ),
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).get_account_overview(mode=mode, time_range=time_range)

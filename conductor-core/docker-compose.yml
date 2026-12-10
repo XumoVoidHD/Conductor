@@ -130,6 +130,33 @@ services:
       backend:
         condition: service_healthy
 
+  equity-sampler:
+    image: conductor-backend:latest
+    container_name: conductor-equity-sampler
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "app.services.equity_sampler"]
+    env_file:
+      - path: ../.env
+        required: false
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: ${POSTGRES_USER:-conductor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-conductor}
+      POSTGRES_DB: ${POSTGRES_DB:-conductor}
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      LOG_FORMAT: ${LOG_FORMAT:-text}
+      EQUITY_SAMPLE_INTERVAL_SEC: ${EQUITY_SAMPLE_INTERVAL_SEC:-60}
+      EQUITY_SNAPSHOT_RETENTION_DAYS: ${EQUITY_SNAPSHOT_RETENTION_DAYS:-90}
+    networks:
+      - conductor-net
+    labels:
+      - "conductor.stack=core"
+      - "conductor.role=equity-sampler"
+    depends_on:
+      backend:
+        condition: service_healthy
+
   conductor:
     build:
       context: ..

@@ -20,6 +20,8 @@ from app.schemas.common import ErrorEnvelope
 from app.schemas.common import NODE_ACTION_ERROR_RESPONSES
 from app.schemas.common import NODE_DEPLOY_ERROR_RESPONSES
 from app.schemas.node import DeployNodeRequest
+from app.schemas.node import KillSwitchRequest
+from app.schemas.node import KillSwitchResponse
 from app.schemas.node import NodeActionResponse
 from app.schemas.node import NodeDeployResponse
 from app.schemas.node import NodeListResponse
@@ -148,6 +150,33 @@ async def list_nodes_metrics(
         session_factory,
         redis_client,
     ).list_nodes_metrics()
+
+
+@router.post(
+    "/kill-switch",
+    summary="Emergency kill switch — close/halt all strategies immediately",
+    description=(
+        "Concurrently cancels open orders, closes open positions (unless "
+        "close_positions=false), and halts all strategies owned by the "
+        "authenticated user matching the selected trading mode."
+    ),
+    response_model=KillSwitchResponse,
+)
+async def kill_switch_nodes(
+    payload: KillSwitchRequest,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).kill_switch(
+        mode=payload.mode,
+        close_positions=payload.close_positions,
+        stop_containers=payload.stop_containers,
+    )
 
 
 @router.get(

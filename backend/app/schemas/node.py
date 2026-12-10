@@ -250,3 +250,32 @@ class ResizeNodeRequest(BaseModel):
     cpu_cores: float = Field(..., gt=0, examples=[1.0])
     memory_mb: int = Field(..., gt=0, examples=[1024])
     pids_limit: int = Field(..., gt=0, examples=[256])
+
+
+class KillSwitchRequest(BaseModel):
+    mode: Literal["all", "paper", "live"] = "all"
+    close_positions: bool = True
+    stop_containers: bool = False
+
+
+class KillSwitchNodeResult(BaseModel):
+    node_id: str
+    strategy_name: str
+    trading_mode: str
+    previous_status: str
+    new_status: str
+    ok: bool
+    message: str
+
+
+class KillSwitchResponse(BaseModel):
+    status: str = "ok"
+    message: str
+    mode: str
+    close_positions: bool
+    stop_containers: bool
+    targeted_count: int
+    succeeded_count: int
+    failed_count: int
+    results: list[KillSwitchNodeResult] = Field(default_factory=list)
+    executed_at: str
