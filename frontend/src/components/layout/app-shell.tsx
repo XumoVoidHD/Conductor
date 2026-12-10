@@ -8,7 +8,6 @@ import {
   LogOut,
   UserRound,
   Server,
-  TrendingUp,
 } from "lucide-react";
 import { AmbientBackground } from "@/components/layout/ambient-background";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +46,6 @@ const NAV_ITEMS = [
   { id: "nodes", to: "/nodes", label: "Deployments", icon: Server },
   { id: "builder", to: "/builder", label: "Builder", icon: Code2 },
   { id: "backtests", to: "/backtests", label: "Backtests", icon: History },
-  { id: "trades", to: "/trades", label: "Activity", icon: TrendingUp },
 ] as const;
 
 interface AppShellProps {
@@ -111,22 +109,18 @@ export function AppShell({
                     {username}
                   </p>
                   {[
-                    ["user", "User settings"],
-                    ["strategies", "Strategies"],
-                    ["brokers", "Broker Vault"],
-                  ].map(([id, label]) => (
+                    ["/settings/user", "User settings"],
+                    ["/settings/strategies", "Strategies"],
+                    ["/settings/brokers", "Broker Vault"],
+                    ["/trades", "Activity"],
+                  ].map(([to, label]) => (
                     <Link
-                      key={id}
-                      to={`/settings/${id}`}
-                      aria-current={
-                        normalizedPath === `/settings/${id}`
-                          ? "page"
-                          : undefined
-                      }
+                      key={to}
+                      to={to}
+                      aria-current={normalizedPath === to ? "page" : undefined}
                       className={cn(
                         "block rounded-lg px-3 py-2 text-sm hover:bg-white/10",
-                        normalizedPath === `/settings/${id}` &&
-                          "bg-white/10 text-accent",
+                        normalizedPath === to && "bg-white/10 text-accent",
                       )}
                       onClick={(e) =>
                         e.currentTarget
