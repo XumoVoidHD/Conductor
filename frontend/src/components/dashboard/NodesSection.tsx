@@ -74,7 +74,7 @@ export function NodesSection({
           </Button>
         </CardHeader>
         <CardContent className="pt-0">
-          <Table className="min-w-[1080px]">
+          <Table className={nodes.length > 0 ? "min-w-[1080px]" : "table-fixed [&_thead]:hidden"}>
             <TableHeader>
               <TableRow>
                 <TableHead>Deployment</TableHead>

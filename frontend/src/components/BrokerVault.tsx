@@ -676,7 +676,7 @@ export function BrokerVault() {
             </form>
           )}
 
-          <Table className="min-w-[960px]">
+          <Table className={brokerProfiles.length > 0 ? "min-w-[960px]" : "table-fixed [&_thead]:hidden"}>
             <TableHeader>
               <TableRow>
                 <TableHead>Label</TableHead>

@@ -352,7 +352,7 @@ export function BacktestsSection({
             </div>
           </form>
 
-          <Table className="min-w-[940px]">
+          <Table className={backtestJobs.length > 0 ? "min-w-[940px]" : "table-fixed [&_thead]:hidden"}>
             <TableHeader>
               <TableRow>
                 <TableHead>Strategy</TableHead>

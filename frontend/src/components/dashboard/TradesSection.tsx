@@ -272,7 +272,7 @@ export function TradesSection({
             </TabsList>
 
             <TabsContent value="positions">
-              <Table className="min-w-[920px]">
+              <Table className={positions.length > 0 ? "min-w-[920px]" : "table-fixed [&_thead]:hidden"}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
@@ -327,7 +327,7 @@ export function TradesSection({
             </TabsContent>
 
             <TabsContent value="orders">
-              <Table className="min-w-[920px]">
+              <Table className={orders.length > 0 ? "min-w-[920px]" : "table-fixed [&_thead]:hidden"}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
@@ -382,7 +382,7 @@ export function TradesSection({
             </TabsContent>
 
             <TabsContent value="past_orders">
-              <Table className="min-w-[920px]">
+              <Table className={pastOrders.length > 0 ? "min-w-[920px]" : "table-fixed [&_thead]:hidden"}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
@@ -435,7 +435,7 @@ export function TradesSection({
             </TabsContent>
 
             <TabsContent value="closed_positions">
-              <Table className="min-w-[920px]">
+              <Table className={closedPositions.length > 0 ? "min-w-[920px]" : "table-fixed [&_thead]:hidden"}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
@@ -490,7 +490,7 @@ export function TradesSection({
             </TabsContent>
 
             <TabsContent value="fills">
-              <Table className="min-w-[920px]">
+              <Table className={fills.length > 0 ? "min-w-[920px]" : "table-fixed [&_thead]:hidden"}>
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
