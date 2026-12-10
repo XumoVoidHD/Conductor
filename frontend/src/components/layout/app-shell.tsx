@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "react-router-dom";
 import {
   Activity,
@@ -64,6 +65,57 @@ export function AppShell({
   const { pathname } = useLocation();
   const normalizedPath = pathname.replace(/\/+$/, "") || "/";
   const activeSection = getDashboardSection(normalizedPath);
+
+  const pingQuery = useQuery({
+    queryKey: ["backend-ping"],
+    queryFn: async () => {
+      const start = performance.now();
+      const res = await fetch("/api/v1/health/live", {
+        method: "GET",
+        cache: "no-store",
+      });
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
+      await res.text();
+      return Math.max(1, Math.round(performance.now() - start));
+    },
+    refetchInterval: 5000,
+    refetchIntervalInBackground: false,
+    retry: false,
+  });
+
+  const latencyMs = pingQuery.data;
+  const isOffline = pingQuery.isError;
+  const isDegraded = !isOffline && redisOk === false;
+
+  const pingVariant = isOffline
+    ? "destructive"
+    : isDegraded
+      ? "pending"
+      : latencyMs == null
+        ? "secondary"
+        : latencyMs < 150
+          ? "running"
+          : latencyMs < 400
+            ? "pending"
+            : "destructive";
+
+  const pingLabel = isOffline
+    ? "Offline"
+    : latencyMs == null
+      ? "— ms"
+      : isDegraded
+        ? `${latencyMs} ms · Degraded`
+        : `${latencyMs} ms`;
+
+  const pingTitle = isOffline
+    ? "Backend unreachable — click to retry"
+    : isDegraded
+      ? `Backend latency: ${latencyMs} ms (Redis degraded) — click to ping`
+      : latencyMs != null
+        ? `Backend round-trip latency: ${latencyMs} ms — click to ping`
+        : "Measuring backend latency…";
   return (
     <div className="relative min-h-screen">
       <AmbientBackground />
@@ -78,13 +130,20 @@ export function AppShell({
             </div>
 
             <div className="flex items-center justify-end gap-2 sm:gap-3">
-              <Badge
-                variant={redisOk ? "running" : "destructive"}
-                className="hidden sm:inline-flex"
+              <button
+                type="button"
+                onClick={() => void pingQuery.refetch()}
+                title={pingTitle}
+                className="hidden cursor-pointer sm:inline-flex"
               >
-                <Activity className="mr-1.5 h-3 w-3" aria-hidden="true" />
-                {redisOk ? "Online" : "Offline"}
-              </Badge>
+                <Badge
+                  variant={pingVariant}
+                  className="font-mono tabular-nums"
+                >
+                  <Activity className="mr-1.5 h-3 w-3" aria-hidden="true" />
+                  {pingLabel}
+                </Badge>
+              </button>
               <details
                 className="relative"
                 onKeyDown={(e) => {
