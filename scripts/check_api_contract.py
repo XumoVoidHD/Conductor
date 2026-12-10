@@ -22,6 +22,8 @@ def check():
         ('/api/v1/auth/ws-ticket', 'post'): ('201', 'WsTicketResponse', 'auth'),
         ('/api/v1/nodes', 'post'): ('201', 'NodeDeployResponse', 'nodes'),
         ('/api/v1/nodes', 'get'): ('200', 'NodeListResponse', 'nodes'),
+        ('/api/v1/nodes/kill-switch', 'post'): ('200', 'KillSwitchResponse', 'nodes'),
+        ('/api/v1/overview', 'get'): ('200', 'AccountOverviewResponse', 'observe'),
         ('/api/v1/nodes/{node_id}', 'get'): ('200', 'NodeResponse', 'nodes'),
         ('/api/v1/nodes/{node_id}/resources', 'get'): ('200', 'NodeResourcesResponse', 'nodes'),
         ('/api/v1/nodes/{node_id}/resources', 'patch'): ('200', 'NodeResourcesResponse', 'nodes'),

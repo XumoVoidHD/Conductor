@@ -1,0 +1,23 @@
+meta {
+  name: Kill Switch
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{baseUrl}}/api/v1/nodes/kill-switch
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "mode": "all",
+    "close_positions": true,
+    "stop_containers": false
+  }
+}

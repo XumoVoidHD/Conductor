@@ -1,0 +1,15 @@
+meta {
+  name: Account Overview
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/api/v1/overview?mode=all&range=24h
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
