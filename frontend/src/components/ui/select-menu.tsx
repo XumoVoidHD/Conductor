@@ -37,7 +37,7 @@ export function SelectMenu({
   const selected = options.find((opt) => opt.value === value);
 
   return (
-    <DropdownMenuPrimitive.Root>
+    <DropdownMenuPrimitive.Root modal={false}>
       <DropdownMenuPrimitive.Trigger asChild disabled={disabled}>
         <button
           id={id}

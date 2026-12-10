@@ -1,0 +1,38 @@
+# Local reverse-proxy override for coolify-proxy (Traefik)
+# Usage:
+#   docker compose -f conductor-core/docker-compose.yml -f conductor-core/docker-compose.proxy.yml up -d frontend
+
+services:
+  frontend:
+    networks:
+      - conductor-net
+      - coolify
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=coolify"
+      - "traefik.http.services.conductor-frontend.loadbalancer.server.port=5500"
+      - "traefik.http.middlewares.conductor-https-redirect.redirectscheme.scheme=https"
+
+      # Preview domain (sslip.io) - gets its own TLS cert immediately
+      - "traefik.http.routers.conductor-preview-http.rule=Host(`conductor.141.148.222.54.sslip.io`)"
+      - "traefik.http.routers.conductor-preview-http.entrypoints=http"
+      - "traefik.http.routers.conductor-preview-http.middlewares=conductor-https-redirect"
+      - "traefik.http.routers.conductor-preview-https.rule=Host(`conductor.141.148.222.54.sslip.io`)"
+      - "traefik.http.routers.conductor-preview-https.entrypoints=https"
+      - "traefik.http.routers.conductor-preview-https.tls=true"
+      - "traefik.http.routers.conductor-preview-https.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.conductor-preview-https.service=conductor-frontend"
+
+      # Primary domain (is-a.dev) - auto-provisions TLS once DNS points here
+      - "traefik.http.routers.conductor-isadev-http.rule=Host(`conductor.is-a.dev`)"
+      - "traefik.http.routers.conductor-isadev-http.entrypoints=http"
+      - "traefik.http.routers.conductor-isadev-http.middlewares=conductor-https-redirect"
+      - "traefik.http.routers.conductor-isadev-https.rule=Host(`conductor.is-a.dev`)"
+      - "traefik.http.routers.conductor-isadev-https.entrypoints=https"
+      - "traefik.http.routers.conductor-isadev-https.tls=true"
+      - "traefik.http.routers.conductor-isadev-https.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.conductor-isadev-https.service=conductor-frontend"
+
+networks:
+  coolify:
+    external: true
