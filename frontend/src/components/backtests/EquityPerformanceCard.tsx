@@ -109,7 +109,7 @@ export function EquityPerformanceCard({
             id: `${ep.started}-${ep.recovered}-${bands.length}`,
             startTime: startSec,
             endTime: endSec,
-            color: "rgba(239, 68, 68, 0.11)",
+            color: "rgba(236, 138, 148, 0.11)",
           });
         }
       }

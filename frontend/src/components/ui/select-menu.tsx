@@ -47,7 +47,7 @@ export function SelectMenu({
           aria-invalid={ariaInvalid || undefined}
           aria-describedby={ariaDescribedBy}
           className={cn(
-            "group glass-input flex h-10 w-full items-center justify-between gap-2 px-3.5 text-left text-sm transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer data-[state=open]:border-accent/40 data-[state=open]:bg-muted/40",
+            "group glass-input flex h-10 w-full items-center justify-between gap-2 px-3.5 text-left text-sm transition-colors hover:border-muted-foreground/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer data-[state=open]:border-accent/40 data-[state=open]:bg-muted/40",
             className,
           )}
         >

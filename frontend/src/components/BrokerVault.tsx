@@ -676,7 +676,7 @@ export function BrokerVault() {
             </form>
           )}
 
-          <Table>
+          <Table className="min-w-[960px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Label</TableHead>

@@ -55,8 +55,8 @@ export function PeriodReturnsCard({ periodReturns }: PeriodReturnsCardProps) {
       getValue: (pt) => pt.returnPct,
       getColor: (_pt, value) =>
         value >= 0
-          ? "rgba(34, 197, 94, 0.85)"
-          : "rgba(239, 68, 68, 0.85)",
+          ? "rgba(115, 207, 174, 0.85)"
+          : "rgba(236, 138, 148, 0.85)",
       base: 0,
     }),
     [points],

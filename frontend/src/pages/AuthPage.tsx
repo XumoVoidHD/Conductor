@@ -1,5 +1,11 @@
 import { useState } from "react";
-import { Activity, AudioLines, Code2, FlaskConical, Loader2 } from "lucide-react";
+import {
+  Activity,
+  AudioLines,
+  Code2,
+  FlaskConical,
+  Loader2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth-context";
 import { Button } from "@/components/ui/button";
@@ -31,7 +37,11 @@ export function AuthPage() {
     const fd = new FormData(e.currentTarget);
     setLoading(true);
     try {
-      await register(String(fd.get("username")), String(fd.get("email")), String(fd.get("password")));
+      await register(
+        String(fd.get("username")),
+        String(fd.get("email")),
+        String(fd.get("password")),
+      );
       toast.success("Account created — sign in with your credentials");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Registration failed");
@@ -44,33 +54,72 @@ export function AuthPage() {
     <div className="grid min-h-dvh lg:grid-cols-2">
       <aside className="relative hidden flex-col justify-between border-r border-border/60 bg-surface p-12 lg:flex xl:p-16">
         <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-foreground"><AudioLines className="h-5 w-5" aria-hidden="true" /></span>
+          <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+            <AudioLines className="h-5 w-5" aria-hidden="true" />
+          </span>
           <span className="brand-mark text-xl">Conductor</span>
         </div>
         <div className="max-w-md py-16">
-          <h1 className="text-[44px] font-medium leading-[1.15] tracking-[-0.035em] xl:text-[52px]">Your strategies.<br />One workspace.</h1>
-          <p className="mt-6 max-w-sm text-base leading-relaxed text-muted-foreground">Build, test, and operate your trading strategies with a clear view of every deployment.</p>
+          <h1 className="text-[44px] font-medium leading-[1.15] tracking-[-0.035em] xl:text-[52px]">
+            Your strategies.
+            <br />
+            One workspace.
+          </h1>
+          <p className="mt-6 max-w-sm text-base leading-relaxed text-muted-foreground">
+            Build, test, and operate your trading strategies with a clear view
+            of every deployment.
+          </p>
           <div className="mt-12 space-y-6">
             {[
-              { icon: Code2, title: "Build with precision", text: "Draft and validate Nautilus strategies." },
-              { icon: FlaskConical, title: "Test before you deploy", text: "Backtest against historical market data." },
-              { icon: Activity, title: "Stay in control", text: "Monitor your fleet, account equity, and trades." },
+              {
+                icon: Code2,
+                title: "Build with precision",
+                text: "Draft and validate Nautilus strategies.",
+              },
+              {
+                icon: FlaskConical,
+                title: "Test before you deploy",
+                text: "Backtest against historical market data.",
+              },
+              {
+                icon: Activity,
+                title: "Stay in control",
+                text: "Monitor your fleet, account equity, and trades.",
+              },
             ].map(({ icon: Icon, title, text }) => (
               <div key={title} className="flex items-start gap-4">
-                <Icon className="mt-0.5 h-5 w-5 shrink-0 text-accent/80" strokeWidth={1.5} aria-hidden="true" />
-                <div><p className="text-sm font-medium">{title}</p><p className="mt-1 text-sm text-muted-foreground">{text}</p></div>
+                <Icon
+                  className="mt-0.5 h-5 w-5 shrink-0 text-accent/80"
+                  strokeWidth={1.5}
+                  aria-hidden="true"
+                />
+                <div>
+                  <p className="text-sm font-medium">{title}</p>
+                  <p className="mt-1 text-sm text-muted-foreground">{text}</p>
+                </div>
               </div>
             ))}
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">Strategy execution powered by Nautilus Trader</p>
+        <p className="text-xs text-muted-foreground">
+          Strategy execution powered by Nautilus Trader
+        </p>
       </aside>
       <main className="flex min-w-0 flex-col items-center justify-center px-5 py-12 sm:px-10">
         <div className="w-full max-w-[380px]">
-          <div className="mb-12 flex items-center gap-2.5 lg:hidden"><AudioLines className="h-6 w-6 text-accent" aria-hidden="true" /><span className="brand-mark">Conductor</span></div>
+          <div className="mb-12 flex items-center gap-2.5 lg:hidden">
+            <AudioLines className="h-6 w-6 text-accent" aria-hidden="true" />
+            <span className="brand-mark">Conductor</span>
+          </div>
           <div className="mb-8">
-            <h2 className="page-heading">{authTab === "login" ? "Welcome back" : "Create your account"}</h2>
-            <p className="page-description">{authTab === "login" ? "Sign in to your trading workspace." : "Get started with your Conductor workspace."}</p>
+            <h2 className="page-heading">
+              {authTab === "login" ? "Welcome back" : "Create your account"}
+            </h2>
+            <p className="page-description">
+              {authTab === "login"
+                ? "Sign in to your trading workspace."
+                : "Get started with your Conductor workspace."}
+            </p>
           </div>
           <Tabs defaultValue="login" onValueChange={setAuthTab}>
             <TabsList className="mb-6 w-full">
@@ -109,15 +158,29 @@ export function AuthPage() {
                     required
                   />
                 </div>
-                <Button type="submit" className="w-full" size="lg" disabled={loading}>
-                  {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                <Button
+                  type="submit"
+                  className="w-full"
+                  size="lg"
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <Loader2
+                      className="h-4 w-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : null}
                   {loading ? "Signing in…" : "Sign in"}
                 </Button>
                 <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground">
                   <div className="space-y-0.5">
-                    <p className="font-medium text-foreground/90">Demo credentials</p>
+                    <p className="font-medium text-foreground/90">
+                      Demo credentials
+                    </p>
                     <p>
-                      Username: <code className="font-mono text-accent">admin</code> · Password:{" "}
+                      Username:{" "}
+                      <code className="font-mono text-accent">admin</code> ·
+                      Password:{" "}
                       <code className="font-mono text-accent">admin</code>
                     </p>
                   </div>
@@ -140,11 +203,22 @@ export function AuthPage() {
               <form onSubmit={onRegister} className="space-y-5">
                 <div>
                   <Label htmlFor="reg-username">Username</Label>
-                  <Input id="reg-username" name="username" autoComplete="username" required />
+                  <Input
+                    id="reg-username"
+                    name="username"
+                    autoComplete="username"
+                    required
+                  />
                 </div>
                 <div>
                   <Label htmlFor="reg-email">Email</Label>
-                  <Input id="reg-email" name="email" type="email" autoComplete="email" required />
+                  <Input
+                    id="reg-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                  />
                 </div>
                 <div>
                   <Label htmlFor="reg-password">Password</Label>
@@ -156,8 +230,18 @@ export function AuthPage() {
                     required
                   />
                 </div>
-                <Button type="submit" className="w-full" size="lg" disabled={loading}>
-                  {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+                <Button
+                  type="submit"
+                  className="w-full"
+                  size="lg"
+                  disabled={loading}
+                >
+                  {loading ? (
+                    <Loader2
+                      className="h-4 w-4 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : null}
                   {loading ? "Creating account…" : "Create account"}
                 </Button>
               </form>

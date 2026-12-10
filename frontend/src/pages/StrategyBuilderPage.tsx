@@ -722,7 +722,7 @@ export function StrategyBuilderPage() {
       ) : (
         <div className="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)] 2xl:grid-cols-[320px_minmax(0,1fr)]">
           {/* Left Pane: Stub Chat Window (No AI) */}
-          <Card className="flex h-[440px] min-w-0 flex-col xl:sticky xl:top-24 xl:h-[680px]">
+          <Card className="order-2 flex h-[360px] min-w-0 flex-col xl:sticky xl:top-24 xl:order-1 xl:h-[680px]">
             <CardHeader className="border-b border-border pb-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-base">
@@ -801,7 +801,7 @@ export function StrategyBuilderPage() {
           </Card>
 
           {/* Right Pane: Code Editor | Config Preview | Backtest */}
-          <Card className="code-workspace min-w-0 xl:min-h-[680px]">
+          <Card className="code-workspace order-1 min-w-0 xl:order-2 xl:min-h-[680px]">
             <CardContent className="pt-5">
               <Tabs defaultValue="code">
                 <div className="flex flex-wrap items-center justify-between gap-3">
@@ -873,9 +873,13 @@ export function StrategyBuilderPage() {
 
                   <div className="overflow-hidden rounded-xl border border-border">
                     <CodeMirror
-                    aria-label="Strategy Python source code"
+                      onCreateEditor={(view) => {
+                        view.contentDOM.setAttribute("aria-label", "Strategy Python source code");
+                        view.scrollDOM.tabIndex = 0;
+                        view.scrollDOM.setAttribute("role", "region");
+                        view.scrollDOM.setAttribute("aria-label", "Scrollable strategy source");
+                      }}
                       id="strategy-source-editor"
-                      aria-label="Strategy Python Source"
                       value={displayedCode}
                       height="460px"
                       theme={oneDark}

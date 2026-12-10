@@ -352,7 +352,7 @@ export function BacktestsSection({
             </div>
           </form>
 
-          <Table>
+          <Table className="min-w-[940px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Strategy</TableHead>

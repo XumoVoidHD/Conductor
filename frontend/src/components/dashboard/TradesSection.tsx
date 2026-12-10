@@ -57,6 +57,7 @@ export interface TradesSectionProps {
   tradesOffset: number;
   onChangeTradesOffset: (nextOffset: number) => void;
   title?: string;
+  headingLevel?: "h1" | "h2";
   description?: string;
 }
 
@@ -73,6 +74,7 @@ export function TradesSection({
   tradesOffset,
   onChangeTradesOffset,
   title = "Trading activity",
+  headingLevel: Heading = "h1",
   description = "Live open positions, open orders, past orders, closed positions, and fills across running trading nodes.",
 }: TradesSectionProps) {
   const [activeTab, setActiveTab] = useState<TradesTab>("positions");
@@ -179,7 +181,7 @@ export function TradesSection({
       <Card>
         <CardHeader className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <h2 className="page-heading">{title}</h2>
+            <Heading className="page-heading">{title}</Heading>
             <CardDescription>{description}</CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -270,7 +272,7 @@ export function TradesSection({
             </TabsList>
 
             <TabsContent value="positions">
-              <Table>
+              <Table className="min-w-[920px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
@@ -325,7 +327,7 @@ export function TradesSection({
             </TabsContent>
 
             <TabsContent value="orders">
-              <Table>
+              <Table className="min-w-[920px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
@@ -380,7 +382,7 @@ export function TradesSection({
             </TabsContent>
 
             <TabsContent value="past_orders">
-              <Table>
+              <Table className="min-w-[920px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
@@ -433,7 +435,7 @@ export function TradesSection({
             </TabsContent>
 
             <TabsContent value="closed_positions">
-              <Table>
+              <Table className="min-w-[920px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>
@@ -488,7 +490,7 @@ export function TradesSection({
             </TabsContent>
 
             <TabsContent value="fills">
-              <Table>
+              <Table className="min-w-[920px]">
                 <TableHeader>
                   <TableRow>
                     <TableHead>Node</TableHead>

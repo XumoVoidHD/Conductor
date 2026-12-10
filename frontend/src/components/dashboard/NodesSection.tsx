@@ -74,7 +74,7 @@ export function NodesSection({
           </Button>
         </CardHeader>
         <CardContent className="pt-0">
-          <Table>
+          <Table className="min-w-[1080px]">
             <TableHeader>
               <TableRow>
                 <TableHead>Deployment</TableHead>

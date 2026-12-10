@@ -347,8 +347,8 @@ export function DeployWorkerDialog({
               <div className="mt-3 flex items-center justify-between gap-3">
                 <Label className="mb-0">Environment</Label>
                 <div
-                  className="inline-flex rounded-full border border-border bg-muted/40 p-1"
-                  role="tablist"
+                  className="segmented-control"
+                  role="group"
                   aria-label="Trading mode"
                 >
                   {(
@@ -360,15 +360,14 @@ export function DeployWorkerDialog({
                     <button
                       key={item.id}
                       type="button"
-                      role="tab"
-                      aria-selected={mode === item.id}
+                      aria-pressed={mode === item.id}
                       onClick={() => onChangeMode(item.id)}
                       className={cn(
-                        "min-w-[5rem] rounded-full px-3.5 py-1.5 text-xs font-medium transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
+                        "min-w-[5rem] rounded-md px-3.5 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
                         mode === item.id
                           ? item.id === "live"
-                            ? "bg-amber-400 text-zinc-950 "
-                            : "bg-accent text-accent-foreground "
+                            ? "bg-destructive/15 text-destructive"
+                            : "bg-accent/15 text-accent"
                           : "text-muted-foreground hover:text-foreground",
                       )}
                     >

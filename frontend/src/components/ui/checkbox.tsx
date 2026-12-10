@@ -68,7 +68,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
                 "peer-focus-visible:ring-2 peer-focus-visible:ring-accent/50 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
                 isChecked
                   ? "border-accent bg-accent text-accent-foreground "
-                  : "border-border bg-muted/40 text-transparent   group-hover:border-border group-hover:bg-muted/40",
+                  : "border-border bg-muted/40 text-transparent   group-hover:border-muted-foreground/60 group-hover:bg-muted/60",
               )}
             >
               <Check

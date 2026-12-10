@@ -145,7 +145,7 @@ export function KillSwitchDialog({
           </div>
 
           <div className="space-y-2">
-            <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <span className="font-medium">
                 Targeted deployments ({affectedNodes.length})
               </span>
@@ -169,17 +169,17 @@ export function KillSwitchDialog({
                 {affectedNodes.map((n) => (
                   <div
                     key={n.node_id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
+                    className="flex flex-col items-start justify-between gap-2 rounded-lg sm:flex-row sm:items-center border border-border bg-muted/40 px-3 py-2 text-xs"
                   >
-                    <div className="flex min-w-0 items-center gap-2">
-                      <code className="shrink-0 font-mono text-[11px] text-accent">
+                    <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
+                      <code className="max-w-full break-all font-mono text-[11px] text-accent">
                         {n.node_id}
                       </code>
                       <span className="truncate font-medium text-foreground">
                         {n.strategy_name || n.strategy_slug}
                       </span>
                     </div>
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       {(n.open_positions > 0 || n.open_orders > 0) && (
                         <span className="font-mono text-[11px] text-amber-300">
                           {n.open_positions} pos · {n.open_orders} ord

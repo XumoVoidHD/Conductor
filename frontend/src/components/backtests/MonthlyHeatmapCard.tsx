@@ -42,7 +42,7 @@ function heatCellStyle(
 ): React.CSSProperties | undefined {
   if (value === null || Math.abs(value) < 1e-9) return undefined;
   const scale = maxAbs > 0 ? Math.min(1, Math.abs(value) / maxAbs) : 0.5;
-  const alpha = 0.1 + scale * 0.34;
+  const alpha = 0.08 + scale * 0.16;
   return {
     backgroundColor:
       value > 0
@@ -95,7 +95,7 @@ export function MonthlyHeatmapCard({
             description="At least 2 equity points with valid UTC timestamps are required to build the calendar heatmap."
           />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-border bg-muted/40">
+          <div tabIndex={0} role="region" aria-label="Monthly returns table" className="overflow-x-auto rounded-xl border border-border bg-muted/40">
             <table className="w-full min-w-[760px] border-collapse text-xs tabular-nums">
               <thead>
                 <tr className="border-b border-border bg-muted/40 text-[11px] font-medium text-muted-foreground">
@@ -126,7 +126,7 @@ export function MonthlyHeatmapCard({
                           className={cn(
                             "flex h-8 items-center justify-center rounded-md border border-border px-1.5 font-mono text-[11px] font-medium transition-all hover:border-border",
                             val === null
-                              ? "bg-transparent border-transparent text-muted-foreground/35"
+                              ? "bg-transparent border-transparent text-muted-foreground"
                               : val > 0
                                 ? "text-success"
                                 : val < 0
@@ -144,7 +144,7 @@ export function MonthlyHeatmapCard({
                         className={cn(
                           "flex h-8 items-center justify-end rounded-md border border-border px-2.5 font-mono text-xs font-semibold",
                           row.ytdPct === null
-                            ? "text-muted-foreground/40"
+                            ? "text-muted-foreground"
                             : row.ytdPct > 0
                               ? "text-success"
                               : row.ytdPct < 0
