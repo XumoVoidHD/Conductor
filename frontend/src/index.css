@@ -75,6 +75,42 @@
     background: hsl(var(--accent) / 0.25);
     color: hsl(var(--foreground));
   }
+
+  /* Custom OLED-dark + emerald scrollbar matching the glass UI */
+  *::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-color: hsl(var(--accent) / 0.24);
+    background-clip: content-box;
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--accent) / 0.55);
+  }
+
+  *::-webkit-scrollbar-thumb:active {
+    background-color: hsl(var(--accent) / 0.8);
+  }
+
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: hsl(var(--accent) / 0.35) transparent;
+    }
+  }
 }
 
 @layer components {
