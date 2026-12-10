@@ -1,15 +1,11 @@
-import { useId, useMemo, useState } from "react";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { useMemo, useState } from "react";
 import { Activity, ChevronDown, ChevronUp, ShieldAlert } from "lucide-react";
+import {
+  LightweightTimeChart,
+  parseToUnixSeconds,
+  type ChartReferenceLine,
+  type LightweightPrimarySeriesSpec,
+} from "@/components/charts/LightweightTimeChart";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -34,7 +30,6 @@ import type {
 } from "@/lib/backtest-analytics";
 import { cn } from "@/lib/utils";
 import {
-  AXIS_TICK_STYLE,
   CHART_COLORS,
   ChartEmptyState,
   ChartTooltipBox,
@@ -53,8 +48,6 @@ export function UnderwaterDrawdownCard({
   avgDrawdownPct,
   longestDdDays,
 }: UnderwaterDrawdownCardProps) {
-  const gradId = useId().replace(/:/g, "");
-
   const derived = useMemo(() => {
     if (chartPoints.length === 0) {
       return { maxDd: maxDrawdownPct, avgDd: avgDrawdownPct };
@@ -70,6 +63,35 @@ export function UnderwaterDrawdownCard({
       avgDd: avgDrawdownPct ?? meanNeg,
     };
   }, [avgDrawdownPct, chartPoints, maxDrawdownPct]);
+
+  const primarySeries = useMemo<LightweightPrimarySeriesSpec<EquityChartPoint>>(
+    () => ({
+      kind: "area",
+      points: chartPoints,
+      getTime: (pt) => parseToUnixSeconds(pt.tsMs),
+      getValue: (pt) => pt.drawdownPct,
+      color: CHART_COLORS.crimson,
+      topColor: "rgba(239, 68, 68, 0.04)",
+      bottomColor: "rgba(239, 68, 68, 0.38)",
+      lineWidth: 2,
+      invertFilledArea: true,
+    }),
+    [chartPoints],
+  );
+
+  const referenceLines = useMemo<ChartReferenceLine[]>(() => {
+    const lines: ChartReferenceLine[] = [
+      { value: 0, color: CHART_COLORS.reference, dashed: false },
+    ];
+    if (derived.avgDd !== null && derived.avgDd < 0) {
+      lines.push({
+        value: derived.avgDd,
+        color: CHART_COLORS.amber,
+        dashed: true,
+      });
+    }
+    return lines;
+  }, [derived.avgDd]);
 
   return (
     <Card>
@@ -109,110 +131,36 @@ export function UnderwaterDrawdownCard({
             description="At least 2 equity points are required to compute underwater drawdowns."
           />
         ) : (
-          <div className="min-w-0 w-full">
-            <ResponsiveContainer width="100%" height={250} minWidth={0}>
-              <AreaChart
-                data={chartPoints}
-                margin={{ top: 10, right: 12, left: 0, bottom: 4 }}
-              >
-                <defs>
-                  <linearGradient
-                    id={`dd-grad-${gradId}`}
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <stop
-                      offset="0%"
-                      stopColor={CHART_COLORS.crimsonDeep}
-                      stopOpacity={0.04}
-                    />
-                    <stop
-                      offset="100%"
-                      stopColor={CHART_COLORS.crimsonDeep}
-                      stopOpacity={0.38}
-                    />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  stroke={CHART_COLORS.grid}
-                  strokeDasharray="3 3"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="index"
-                  tick={AXIS_TICK_STYLE}
-                  tickLine={false}
-                  axisLine={{ stroke: CHART_COLORS.grid }}
-                  minTickGap={40}
-                  tickFormatter={(v) => chartPoints[Number(v)]?.label ?? ""}
-                />
-                <YAxis
-                  domain={["dataMin", 0]}
-                  tick={AXIS_TICK_STYLE}
-                  tickLine={false}
-                  axisLine={false}
-                  width={58}
-                  tickFormatter={(v) => `${Number(v).toFixed(1)}%`}
-                />
-                <ReferenceLine y={0} stroke={CHART_COLORS.reference} />
-                {derived.avgDd !== null && derived.avgDd < 0 && (
-                  <ReferenceLine
-                    y={derived.avgDd}
-                    stroke={CHART_COLORS.amber}
-                    strokeDasharray="4 4"
-                  />
-                )}
-                <Tooltip
-                  cursor={{
-                    stroke: "rgba(248, 113, 113, 0.35)",
-                    strokeWidth: 1,
-                  }}
-                  content={(tp) => {
-                    const pt = tp.payload?.[0]?.payload as
-                      | EquityChartPoint
-                      | undefined;
-                    if (!tp.active || !pt) return null;
-                    return (
-                      <ChartTooltipBox
-                        title={`${pt.fullTimestamp} UTC`}
-                        rows={[
-                          {
-                            label: "Drawdown",
-                            value: `${pt.drawdownPct.toFixed(2)}%`,
-                            color: CHART_COLORS.crimsonDeep,
-                            tone: pt.drawdownPct < 0 ? "negative" : "neutral",
-                          },
-                          {
-                            label: "Total Return",
-                            value: `${pt.returnPct >= 0 ? "+" : ""}${pt.returnPct.toFixed(2)}%`,
-                            tone:
-                              pt.returnPct > 0
-                                ? "positive"
-                                : pt.returnPct < 0
-                                  ? "negative"
-                                  : "neutral",
-                          },
-                        ]}
-                      />
-                    );
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="drawdownPct"
-                  name="Drawdown %"
-                  stroke={CHART_COLORS.crimson}
-                  strokeWidth={1.75}
-                  fill={`url(#dd-grad-${gradId})`}
-                  baseValue={0}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+          <LightweightTimeChart
+            height={250}
+            primarySeries={primarySeries}
+            referenceLines={referenceLines}
+            showTimeOnAxis={true}
+            formatPrice={(v) => `${v.toFixed(1)}%`}
+            renderTooltip={(pt) => (
+              <ChartTooltipBox
+                title={`${pt.fullTimestamp} UTC`}
+                rows={[
+                  {
+                    label: "Drawdown",
+                    value: `${pt.drawdownPct.toFixed(2)}%`,
+                    color: CHART_COLORS.crimsonDeep,
+                    tone: pt.drawdownPct < 0 ? "negative" : "neutral",
+                  },
+                  {
+                    label: "Total Return",
+                    value: `${pt.returnPct >= 0 ? "+" : ""}${pt.returnPct.toFixed(2)}%`,
+                    tone:
+                      pt.returnPct > 0
+                        ? "positive"
+                        : pt.returnPct < 0
+                          ? "negative"
+                          : "neutral",
+                  },
+                ]}
+              />
+            )}
+          />
         )}
       </CardContent>
     </Card>

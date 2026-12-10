@@ -1,18 +1,13 @@
-import { useId, useMemo, useState } from "react";
-import {
-  Area,
-  Brush,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ReferenceArea,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { useMemo, useState } from "react";
 import { TrendingDown, TrendingUp } from "lucide-react";
+import {
+  LightweightTimeChart,
+  parseToUnixSeconds,
+  type ChartHighlightBand,
+  type ChartReferenceLine,
+  type LightweightLineSeriesSpec,
+  type LightweightPrimarySeriesSpec,
+} from "@/components/charts/LightweightTimeChart";
 import {
   Card,
   CardContent,
@@ -33,7 +28,6 @@ import {
 } from "@/lib/backtest-analytics";
 import { cn } from "@/lib/utils";
 import {
-  AXIS_TICK_STYLE,
   CHART_COLORS,
   ChartEmptyState,
   ChartTooltipBox,
@@ -61,14 +55,14 @@ export function EquityPerformanceCard({
   returnPct,
   periodsPerYear,
 }: EquityPerformanceCardProps) {
-  const gradId = useId().replace(/:/g, "");
   const [mode, setMode] = useState<"return" | "equity">("return");
   const [scale, setScale] = useState<"linear" | "log">("linear");
   const [showBalance, setShowBalance] = useState(true);
   const [showDdBands, setShowDdBands] = useState(true);
 
+  // Plot full-resolution ticks (Lightweight Charts renders on Canvas at 60fps)
   const chartPoints = useMemo(
-    () => downsampleEquityCurve(equityCurve, 450),
+    () => downsampleEquityCurve(equityCurve, Math.max(equityCurve.length, 8)),
     [equityCurve],
   );
 
@@ -83,16 +77,11 @@ export function EquityPerformanceCard({
     [activeScale, chartPoints],
   );
 
-  const ddBands = useMemo(() => {
+  const ddBands = useMemo<ChartHighlightBand[]>(() => {
     if (!showDdBands || chartPoints.length < 3 || worstDrawdowns.length === 0) {
       return [];
     }
-    const bands: Array<{
-      id: string;
-      x1: number;
-      x2: number;
-      drawdownPct: number;
-    }> = [];
+    const bands: ChartHighlightBand[] = [];
     for (const ep of worstDrawdowns.slice(0, 3)) {
       if (ep.drawdownPct >= -0.05) continue;
       let startIdx = chartPoints.findIndex((p) => p.dateStr >= ep.started);
@@ -113,12 +102,16 @@ export function EquityPerformanceCard({
         }
       }
       if (endIdx > startIdx) {
-        bands.push({
-          id: `${ep.started}-${ep.recovered}-${bands.length}`,
-          x1: chartPoints[startIdx].index,
-          x2: chartPoints[endIdx].index,
-          drawdownPct: ep.drawdownPct,
-        });
+        const startSec = parseToUnixSeconds(chartPoints[startIdx].tsMs);
+        const endSec = parseToUnixSeconds(chartPoints[endIdx].tsMs);
+        if (startSec !== null && endSec !== null && endSec > startSec) {
+          bands.push({
+            id: `${ep.started}-${ep.recovered}-${bands.length}`,
+            startTime: startSec,
+            endTime: endSec,
+            color: "rgba(239, 68, 68, 0.11)",
+          });
+        }
       }
     }
     return bands;
@@ -126,17 +119,55 @@ export function EquityPerformanceCard({
 
   const isPositive = returnPct >= 0;
   const strokeColor = isPositive ? CHART_COLORS.emerald : CHART_COLORS.crimson;
-  const fillGradientId = `eq-grad-${gradId}`;
 
-  const primaryDataKey =
-    mode === "return"
-      ? activeScale === "log"
-        ? "growthFactor"
-        : "returnPct"
-      : "equity";
+  const primarySeries = useMemo<LightweightPrimarySeriesSpec<EquityChartPoint>>(
+    () => ({
+      kind: "area",
+      points: chartPoints,
+      getTime: (pt) => parseToUnixSeconds(pt.tsMs),
+      getValue: (pt) =>
+        mode === "return"
+          ? activeScale === "log"
+            ? pt.growthFactor
+            : pt.returnPct
+          : pt.equity,
+      color: strokeColor,
+      lineWidth: 2,
+    }),
+    [activeScale, chartPoints, mode, strokeColor],
+  );
 
-  const yDomain: [number | "auto", number | "auto"] =
-    activeScale === "log" ? ["auto", "auto"] : ["auto", "auto"];
+  const secondarySeries = useMemo<LightweightLineSeriesSpec<EquityChartPoint> | null>(
+    () =>
+      mode === "equity" && showBalance && canPlotBalanceLog
+        ? {
+            kind: "line",
+            points: chartPoints,
+            getTime: (pt) => parseToUnixSeconds(pt.tsMs),
+            getValue: (pt) => pt.balance,
+            color: CHART_COLORS.cyan,
+            lineWidth: 1,
+            dashed: true,
+          }
+        : null,
+    [canPlotBalanceLog, chartPoints, mode, showBalance],
+  );
+
+  const referenceLines = useMemo<ChartReferenceLine[]>(
+    () => [
+      {
+        value:
+          mode === "return"
+            ? activeScale === "log"
+              ? 1
+              : 0
+            : initialBalance,
+        color: CHART_COLORS.reference,
+        dashed: true,
+      },
+    ],
+    [activeScale, initialBalance, mode],
+  );
 
   return (
     <Card>
@@ -243,194 +274,67 @@ export function EquityPerformanceCard({
             description="At least 2 mark-to-market bars are needed to plot the equity performance curve."
           />
         ) : (
-          <div className="min-w-0 w-full">
-            <ResponsiveContainer width="100%" height={360} minWidth={0}>
-              <ComposedChart
-                data={chartPoints}
-                margin={{ top: 10, right: 14, left: 4, bottom: 4 }}
-              >
-                <defs>
-                  <linearGradient
-                    id={fillGradientId}
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <stop
-                      offset="0%"
-                      stopColor={strokeColor}
-                      stopOpacity={0.34}
-                    />
-                    <stop
-                      offset="95%"
-                      stopColor={strokeColor}
-                      stopOpacity={0.02}
-                    />
-                  </linearGradient>
-                </defs>
-
-                <CartesianGrid
-                  stroke={CHART_COLORS.grid}
-                  strokeDasharray="3 3"
-                  vertical={false}
-                />
-
-                {ddBands.map((band) => (
-                  <ReferenceArea
-                    key={band.id}
-                    x1={band.x1}
-                    x2={band.x2}
-                    fill={CHART_COLORS.crimsonDeep}
-                    fillOpacity={0.09}
-                    strokeOpacity={0}
-                  />
-                ))}
-
-                <XAxis
-                  dataKey="index"
-                  tick={AXIS_TICK_STYLE}
-                  tickLine={false}
-                  axisLine={{ stroke: CHART_COLORS.grid }}
-                  minTickGap={36}
-                  tickFormatter={(v) => chartPoints[Number(v)]?.label ?? ""}
-                />
-
-                <YAxis
-                  scale={activeScale}
-                  domain={yDomain}
-                  allowDataOverflow={activeScale === "log"}
-                  tick={AXIS_TICK_STYLE}
-                  tickLine={false}
-                  axisLine={false}
-                  width={68}
-                  tickFormatter={(val) => {
-                    const num = Number(val);
-                    if (!Number.isFinite(num)) return "";
-                    if (mode === "return") {
-                      const pct =
-                        activeScale === "log" ? (num - 1) * 100 : num;
-                      return `${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
-                    }
-                    return formatCompactNumber(num, 2);
-                  }}
-                />
-
-                <ReferenceLine
-                  y={
-                    mode === "return"
-                      ? activeScale === "log"
-                        ? 1
-                        : 0
-                      : initialBalance
-                  }
-                  stroke={CHART_COLORS.reference}
-                  strokeDasharray="4 4"
-                />
-
-                <Tooltip
-                  cursor={{
-                    stroke: "rgba(255,255,255,0.22)",
-                    strokeWidth: 1,
-                  }}
-                  content={(tp) => {
-                    const pt = tp.payload?.[0]?.payload as
-                      | EquityChartPoint
-                      | undefined;
-                    if (!tp.active || !pt) return null;
-                    return (
-                      <ChartTooltipBox
-                        title={`${pt.fullTimestamp} UTC`}
-                        rows={[
-                          {
-                            label: "Cumulative Return",
-                            value: formatSignedPercent(pt.returnPct, 2),
-                            color: strokeColor,
-                            tone:
-                              pt.returnPct > 0
-                                ? "positive"
-                                : pt.returnPct < 0
-                                  ? "negative"
-                                  : "neutral",
-                          },
-                          {
-                            label: "Equity",
-                            value: `${formatNumber(pt.equity, 2)} ${currency}`,
-                            color: strokeColor,
-                          },
-                          {
-                            label: "Cash Balance",
-                            value: `${formatNumber(pt.balance, 2)} ${currency}`,
-                            color: CHART_COLORS.cyan,
-                          },
-                          {
-                            label: "Unrealized PnL",
-                            value: formatSignedCurrency(
-                              pt.unrealizedPnl,
-                              currency,
-                            ),
-                            tone:
-                              pt.unrealizedPnl > 0
-                                ? "positive"
-                                : pt.unrealizedPnl < 0
-                                  ? "negative"
-                                  : "neutral",
-                          },
-                          {
-                            label: "Drawdown",
-                            value: `${pt.drawdownPct.toFixed(2)}%`,
-                            color: CHART_COLORS.crimson,
-                            tone: pt.drawdownPct < 0 ? "negative" : "neutral",
-                          },
-                        ]}
-                      />
-                    );
-                  }}
-                />
-
-                <Area
-                  type="monotone"
-                  dataKey={primaryDataKey}
-                  name={mode === "return" ? "Return" : "Equity"}
-                  stroke={strokeColor}
-                  strokeWidth={2}
-                  fill={`url(#${fillGradientId})`}
-                  dot={false}
-                  activeDot={{
-                    r: 4,
-                    fill: strokeColor,
-                    stroke: "#020617",
-                    strokeWidth: 2,
-                  }}
-                  isAnimationActive={false}
-                />
-
-                {mode === "equity" && showBalance && canPlotBalanceLog && (
-                  <Line
-                    type="monotone"
-                    dataKey="balance"
-                    name="Cash Balance"
-                    stroke={CHART_COLORS.cyan}
-                    strokeWidth={1.5}
-                    strokeDasharray="4 4"
-                    dot={false}
-                    isAnimationActive={false}
-                  />
-                )}
-
-                {chartPoints.length > 20 && (
-                  <Brush
-                    dataKey="index"
-                    height={26}
-                    stroke="rgba(34, 197, 94, 0.45)"
-                    fill="rgba(15, 23, 42, 0.72)"
-                    travellerWidth={8}
-                    tickFormatter={(v) => chartPoints[Number(v)]?.label ?? ""}
-                  />
-                )}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
+          <LightweightTimeChart
+            height={360}
+            primarySeries={primarySeries}
+            secondarySeries={secondarySeries}
+            referenceLines={referenceLines}
+            highlightBands={ddBands}
+            priceScaleMode={activeScale}
+            showTimeOnAxis={true}
+            formatPrice={(val) => {
+              if (!Number.isFinite(val)) return "";
+              if (mode === "return") {
+                const pct = activeScale === "log" ? (val - 1) * 100 : val;
+                return `${pct > 0 ? "+" : ""}${pct.toFixed(1)}%`;
+              }
+              return formatCompactNumber(val, 2);
+            }}
+            renderTooltip={(pt) => (
+              <ChartTooltipBox
+                title={`${pt.fullTimestamp} UTC`}
+                rows={[
+                  {
+                    label: "Cumulative Return",
+                    value: formatSignedPercent(pt.returnPct, 2),
+                    color: strokeColor,
+                    tone:
+                      pt.returnPct > 0
+                        ? "positive"
+                        : pt.returnPct < 0
+                          ? "negative"
+                          : "neutral",
+                  },
+                  {
+                    label: "Equity",
+                    value: `${formatNumber(pt.equity, 2)} ${currency}`,
+                    color: strokeColor,
+                  },
+                  {
+                    label: "Cash Balance",
+                    value: `${formatNumber(pt.balance, 2)} ${currency}`,
+                    color: CHART_COLORS.cyan,
+                  },
+                  {
+                    label: "Unrealized PnL",
+                    value: formatSignedCurrency(pt.unrealizedPnl, currency),
+                    tone:
+                      pt.unrealizedPnl > 0
+                        ? "positive"
+                        : pt.unrealizedPnl < 0
+                          ? "negative"
+                          : "neutral",
+                  },
+                  {
+                    label: "Drawdown",
+                    value: `${pt.drawdownPct.toFixed(2)}%`,
+                    color: CHART_COLORS.crimson,
+                    tone: pt.drawdownPct < 0 ? "negative" : "neutral",
+                  },
+                ]}
+              />
+            )}
+          />
         )}
       </CardContent>
     </Card>

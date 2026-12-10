@@ -11,6 +11,12 @@ import {
   YAxis,
 } from "recharts";
 import { BarChart2, BarChart3 } from "lucide-react";
+import {
+  LightweightTimeChart,
+  parseToUnixSeconds,
+  type ChartReferenceLine,
+  type LightweightPrimarySeriesSpec,
+} from "@/components/charts/LightweightTimeChart";
 import { Badge } from "@/components/ui/badge";
 import {
   Card,
@@ -40,6 +46,35 @@ interface PeriodReturnsCardProps {
 export function PeriodReturnsCard({ periodReturns }: PeriodReturnsCardProps) {
   const isDaily = periodReturns.granularity === "daily";
   const points = periodReturns.points;
+
+  const primarySeries = useMemo<LightweightPrimarySeriesSpec<PeriodReturnPoint>>(
+    () => ({
+      kind: "histogram",
+      points,
+      getTime: (pt) => parseToUnixSeconds(pt.fullDate),
+      getValue: (pt) => pt.returnPct,
+      getColor: (_pt, value) =>
+        value >= 0
+          ? "rgba(34, 197, 94, 0.85)"
+          : "rgba(239, 68, 68, 0.85)",
+      base: 0,
+    }),
+    [points],
+  );
+
+  const referenceLines = useMemo<ChartReferenceLine[]>(() => {
+    const lines: ChartReferenceLine[] = [
+      { value: 0, color: CHART_COLORS.reference, dashed: false },
+    ];
+    if (periodReturns.mean !== null) {
+      lines.push({
+        value: periodReturns.mean,
+        color: CHART_COLORS.cyan,
+        dashed: true,
+      });
+    }
+    return lines;
+  }, [periodReturns.mean]);
 
   return (
     <Card>
@@ -88,86 +123,34 @@ export function PeriodReturnsCard({ periodReturns }: PeriodReturnsCardProps) {
             description="At least 2 equity bars are needed to compute period returns."
           />
         ) : (
-          <div className="min-w-0 w-full">
-            <ResponsiveContainer width="100%" height={260} minWidth={0}>
-              <BarChart
-                data={points}
-                margin={{ top: 10, right: 12, left: 0, bottom: 4 }}
-              >
-                <CartesianGrid
-                  stroke={CHART_COLORS.grid}
-                  strokeDasharray="3 3"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="index"
-                  tick={AXIS_TICK_STYLE}
-                  tickLine={false}
-                  axisLine={{ stroke: CHART_COLORS.grid }}
-                  minTickGap={32}
-                  tickFormatter={(v) => points[Number(v)]?.label ?? ""}
-                />
-                <YAxis
-                  tick={AXIS_TICK_STYLE}
-                  tickLine={false}
-                  axisLine={false}
-                  width={56}
-                  tickFormatter={(v) => `${Number(v).toFixed(1)}%`}
-                />
-                <ReferenceLine y={0} stroke={CHART_COLORS.reference} />
-                {periodReturns.mean !== null && (
-                  <ReferenceLine
-                    y={periodReturns.mean}
-                    stroke={CHART_COLORS.cyan}
-                    strokeDasharray="4 4"
-                  />
-                )}
-                <Tooltip
-                  cursor={{ fill: "rgba(255,255,255,0.05)" }}
-                  content={(tp) => {
-                    const pt = tp.payload?.[0]?.payload as
-                      | PeriodReturnPoint
-                      | undefined;
-                    if (!tp.active || !pt) return null;
-                    return (
-                      <ChartTooltipBox
-                        title={pt.fullDate}
-                        rows={[
-                          {
-                            label: isDaily ? "Daily Return" : "Period Return",
-                            value: formatSignedPercent(pt.returnPct, 3),
-                            color:
-                              pt.returnPct >= 0
-                                ? CHART_COLORS.emerald
-                                : CHART_COLORS.crimsonDeep,
-                            tone:
-                              pt.returnPct > 0
-                                ? "positive"
-                                : pt.returnPct < 0
-                                  ? "negative"
-                                  : "neutral",
-                          },
-                        ]}
-                      />
-                    );
-                  }}
-                />
-                <Bar dataKey="returnPct" maxBarSize={20} isAnimationActive={false}>
-                  {points.map((pt) => (
-                    <Cell
-                      key={pt.index}
-                      fill={
-                        pt.returnPct >= 0
-                          ? CHART_COLORS.emerald
-                          : CHART_COLORS.crimsonDeep
-                      }
-                      fillOpacity={0.85}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
+          <LightweightTimeChart
+            height={260}
+            primarySeries={primarySeries}
+            referenceLines={referenceLines}
+            showTimeOnAxis={!isDaily}
+            formatPrice={(v) => `${v.toFixed(1)}%`}
+            renderTooltip={(pt) => (
+              <ChartTooltipBox
+                title={pt.fullDate}
+                rows={[
+                  {
+                    label: isDaily ? "Daily Return" : "Period Return",
+                    value: formatSignedPercent(pt.returnPct, 3),
+                    color:
+                      pt.returnPct >= 0
+                        ? CHART_COLORS.emerald
+                        : CHART_COLORS.crimsonDeep,
+                    tone:
+                      pt.returnPct > 0
+                        ? "positive"
+                        : pt.returnPct < 0
+                          ? "negative"
+                          : "neutral",
+                  },
+                ]}
+              />
+            )}
+          />
         )}
       </CardContent>
     </Card>

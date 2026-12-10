@@ -204,7 +204,7 @@ export function BacktestResultsPage() {
   );
 
   const chartPoints = useMemo(
-    () => downsampleEquityCurve(equityCurve, 450),
+    () => downsampleEquityCurve(equityCurve, Math.max(equityCurve.length, 8)),
     [equityCurve],
   );
   const periodReturns = useMemo(

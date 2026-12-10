@@ -1,23 +1,18 @@
-import { useId, useMemo, useState } from "react";
-import {
-  Area,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { useMemo, useState } from "react";
 import { TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import {
-  AXIS_TICK_STYLE,
   CHART_COLORS,
   ChartEmptyState,
   ChartTooltipBox,
   SegmentedControl,
 } from "@/components/backtests/ChartPrimitives";
+import {
+  LightweightTimeChart,
+  parseToUnixSeconds,
+  type ChartReferenceLine,
+  type LightweightLineSeriesSpec,
+  type LightweightPrimarySeriesSpec,
+} from "@/components/charts/LightweightTimeChart";
 import { TradingModeBadge } from "@/components/dashboard/shared";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -56,15 +51,6 @@ const VIEW_OPTIONS: ReadonlyArray<{ value: ChartView; label: string }> = [
   { value: "drawdown", label: "Drawdown %" },
 ];
 
-function formatAxisTime(iso: string, range: OverviewRange): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  if (range === "1h" || range === "24h") {
-    return d.toISOString().slice(11, 16);
-  }
-  return d.toISOString().slice(5, 16).replace("T", " ");
-}
-
 function formatTooltipTime(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
@@ -90,36 +76,57 @@ export function AccountEquityCard({
   range: OverviewRange;
   onChangeRange: (range: OverviewRange) => void;
 }) {
-  const gradId = useId().replace(/:/g, "");
   const [view, setView] = useState<ChartView>("equity");
 
-  const points = useMemo(
-    () =>
-      equityCurve.map((pt, index) => ({
-        ...pt,
-        index,
-        axisLabel: formatAxisTime(pt.timestamp, range),
-      })),
-    [equityCurve, range],
-  );
-
-  const isPositive =
-    view === "drawdown" ? false : equityChange >= 0;
+  const isPositive = view === "drawdown" ? false : equityChange >= 0;
   const strokeColor =
     view === "drawdown"
       ? CHART_COLORS.crimson
       : isPositive
         ? CHART_COLORS.emerald
         : CHART_COLORS.crimson;
-  const fillGradientId = `acct-eq-grad-${gradId}`;
-  const dataKey =
-    view === "equity"
-      ? "equity"
-      : view === "return"
-        ? "return_pct"
-        : "drawdown_pct";
 
-  const showBalanceLine = view === "equity" && points.length > 0;
+  const primarySeries = useMemo<LightweightPrimarySeriesSpec<AccountEquityPoint>>(
+    () => ({
+      kind: "area",
+      points: equityCurve,
+      getTime: (pt) => parseToUnixSeconds(pt.timestamp),
+      getValue: (pt) =>
+        view === "equity"
+          ? pt.equity
+          : view === "return"
+            ? pt.return_pct
+            : pt.drawdown_pct,
+      color: strokeColor,
+      invertFilledArea: view === "drawdown",
+      lineWidth: 2,
+    }),
+    [equityCurve, strokeColor, view],
+  );
+
+  const secondarySeries = useMemo<LightweightLineSeriesSpec<AccountEquityPoint> | null>(
+    () =>
+      view === "equity" && equityCurve.length > 0
+        ? {
+            kind: "line",
+            points: equityCurve,
+            getTime: (pt) => parseToUnixSeconds(pt.timestamp),
+            getValue: (pt) => pt.balance,
+            color: CHART_COLORS.cyan,
+            lineWidth: 1,
+            dashed: true,
+          }
+        : null,
+    [equityCurve, view],
+  );
+
+  const referenceLines = useMemo<ChartReferenceLine[]>(
+    () =>
+      view !== "equity"
+        ? [{ value: 0, color: CHART_COLORS.reference, dashed: true }]
+        : [],
+    [view],
+  );
 
   return (
     <Card>
@@ -172,136 +179,69 @@ export function AccountEquityCard({
       </CardHeader>
 
       <CardContent className="space-y-5 pt-0">
-        {points.length === 0 ? (
+        {equityCurve.length === 0 ? (
           <ChartEmptyState
             title="No equity snapshots yet"
             description="Deploy and run a trading node with a broker account to start recording your account equity curve."
             heightClassName="h-[260px]"
           />
         ) : (
-          <div className="h-[280px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart
-                data={points}
-                margin={{ top: 10, right: 14, left: 4, bottom: 0 }}
-              >
-                <defs>
-                  <linearGradient id={fillGradientId} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={strokeColor} stopOpacity={0.34} />
-                    <stop offset="95%" stopColor={strokeColor} stopOpacity={0.02} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  stroke={CHART_COLORS.grid}
-                  strokeDasharray="3 3"
-                  vertical={false}
-                />
-                <XAxis
-                  dataKey="axisLabel"
-                  tick={AXIS_TICK_STYLE}
-                  tickLine={false}
-                  axisLine={{ stroke: CHART_COLORS.grid }}
-                  minTickGap={36}
-                />
-                <YAxis
-                  tick={AXIS_TICK_STYLE}
-                  tickLine={false}
-                  axisLine={false}
-                  width={72}
-                  domain={["auto", "auto"]}
-                  tickFormatter={(v: number) =>
-                    view === "equity"
-                      ? formatCompactNumber(v)
-                      : `${v.toFixed(1)}%`
-                  }
-                />
-                {view !== "equity" && (
-                  <ReferenceLine
-                    y={0}
-                    stroke={CHART_COLORS.reference}
-                    strokeDasharray="4 4"
-                  />
-                )}
-                <Tooltip
-                  cursor={{ stroke: "rgba(255,255,255,0.2)", strokeWidth: 1 }}
-                  content={({ active, payload }) => {
-                    if (!active || !payload?.length) return null;
-                    const pt = payload[0]?.payload as
-                      | (AccountEquityPoint & { axisLabel: string })
-                      | undefined;
-                    if (!pt) return null;
-                    return (
-                      <ChartTooltipBox
-                        title={formatTooltipTime(pt.timestamp)}
-                        rows={[
-                          {
-                            label: "Equity",
-                            value: `${formatNumber(pt.equity, 2)} ${currency}`,
-                            color: strokeColor,
-                          },
-                          {
-                            label: "Wallet Balance",
-                            value: `${formatNumber(pt.balance, 2)} ${currency}`,
-                            color: CHART_COLORS.cyan,
-                          },
-                          {
-                            label: "Unrealized PnL",
-                            value: formatSignedCurrency(pt.unrealized_pnl, currency),
-                            tone:
-                              pt.unrealized_pnl > 0
-                                ? "positive"
-                                : pt.unrealized_pnl < 0
-                                  ? "negative"
-                                  : "neutral",
-                          },
-                          {
-                            label: "Return",
-                            value: formatSignedPercent(pt.return_pct),
-                            tone:
-                              pt.return_pct > 0
-                                ? "positive"
-                                : pt.return_pct < 0
-                                  ? "negative"
-                                  : "neutral",
-                          },
-                          {
-                            label: "Drawdown",
-                            value: formatSignedPercent(pt.drawdown_pct),
-                            tone: pt.drawdown_pct < 0 ? "negative" : "neutral",
-                          },
-                          {
-                            label: "Fleet / Open Pos",
-                            value: `${pt.running_nodes} run · ${pt.open_positions} pos`,
-                          },
-                        ]}
-                      />
-                    );
-                  }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey={dataKey}
-                  stroke={strokeColor}
-                  strokeWidth={2.2}
-                  fill={`url(#${fillGradientId})`}
-                  dot={points.length <= 2 ? { r: 3.5, fill: strokeColor } : false}
-                  activeDot={{ r: 4.5, strokeWidth: 0, fill: strokeColor }}
-                  isAnimationActive={false}
-                />
-                {showBalanceLine && (
-                  <Line
-                    type="monotone"
-                    dataKey="balance"
-                    stroke={CHART_COLORS.cyan}
-                    strokeWidth={1.4}
-                    strokeDasharray="4 4"
-                    dot={false}
-                    isAnimationActive={false}
-                  />
-                )}
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
+          <LightweightTimeChart
+            height={280}
+            primarySeries={primarySeries}
+            secondarySeries={secondarySeries}
+            referenceLines={referenceLines}
+            showTimeOnAxis={true}
+            formatPrice={(v) =>
+              view === "equity" ? formatCompactNumber(v) : `${v.toFixed(1)}%`
+            }
+            renderTooltip={(pt) => (
+              <ChartTooltipBox
+                title={formatTooltipTime(pt.timestamp)}
+                rows={[
+                  {
+                    label: "Equity",
+                    value: `${formatNumber(pt.equity, 2)} ${currency}`,
+                    color: strokeColor,
+                  },
+                  {
+                    label: "Wallet Balance",
+                    value: `${formatNumber(pt.balance, 2)} ${currency}`,
+                    color: CHART_COLORS.cyan,
+                  },
+                  {
+                    label: "Unrealized PnL",
+                    value: formatSignedCurrency(pt.unrealized_pnl, currency),
+                    tone:
+                      pt.unrealized_pnl > 0
+                        ? "positive"
+                        : pt.unrealized_pnl < 0
+                          ? "negative"
+                          : "neutral",
+                  },
+                  {
+                    label: "Return",
+                    value: formatSignedPercent(pt.return_pct),
+                    tone:
+                      pt.return_pct > 0
+                        ? "positive"
+                        : pt.return_pct < 0
+                          ? "negative"
+                          : "neutral",
+                  },
+                  {
+                    label: "Drawdown",
+                    value: formatSignedPercent(pt.drawdown_pct),
+                    tone: pt.drawdown_pct < 0 ? "negative" : "neutral",
+                  },
+                  {
+                    label: "Fleet / Open Pos",
+                    value: `${pt.running_nodes} run · ${pt.open_positions} pos`,
+                  },
+                ]}
+              />
+            )}
+          />
         )}
 
         {accounts.length > 0 && (
