@@ -17,7 +17,7 @@ This documentation is for:
 Running Nautilus in a multi-user setup usually requires managing containers or processes, securing broker credentials, isolating historical backtests, tracking per-account state, and wiring a start/stop UI. Conductor provides a **multi-tenant control plane**:
 
 1. Users authenticate to FastAPI (in-memory JWT access tokens, rotating `HttpOnly` refresh cookies, and single-use WebSocket tickets).
-2. Strategies live in a **Strategy Vault** (Postgres, with 5 bundled SYSTEM strategies plus user registration/sharing) alongside private per-user **Strategy Presets** (`strategy_presets`).
+2. Strategies live in a **Strategy Vault** (Postgres, with 8 bundled SYSTEM strategies plus user registration/sharing) alongside private per-user **Strategy Presets** (`strategy_presets`).
 3. Broker credentials live in an encrypted per-user **Broker Vault** (`broker_profiles` for **Binance**, **Bybit**, and **Interactive Brokers**).
 4. Deploying in Live or Paper mode spawns a **trading node** (Docker or subprocess) via a shared **Conductor** orchestrator with startup container reconciliation and a **per-user quota**.
 5. Submitting a Backtest queues a job consumed by `backtest-worker`, which runs an isolated `network_mode="none"` Nautilus container against `data/catalog` and persists **QuantStats** HTML reports, metrics, equity curves, trades, and fills (`backtest_reports`).

@@ -93,6 +93,70 @@ GLOBAL_STRATEGY_SEEDS.append(
     }
 )
 
+GLOBAL_STRATEGY_SEEDS.extend(
+    [
+        {
+            "slug": "macd_cross",
+            "name": "MacdCross",
+            "description": "Long-only MACD / signal-line crossover strategy.",
+            "module": "strategies.macd_cross",
+            "class_name": "MacdCross",
+            "config_class": "MacdCrossConfig",
+            "default_config": {
+                "instrument_id": "ETHUSDT-PERP.BINANCE",
+                "bar_type": "ETHUSDT-PERP.BINANCE-4-HOUR-LAST-EXTERNAL",
+                "trade_size": "0.05",
+                "fast_period": 20,
+                "slow_period": 50,
+                "signal_period": 9,
+                "request_historical_bars": True,
+                "close_positions_on_stop": True,
+            },
+            "requires_market_data": True,
+            "is_global": True,
+        },
+        {
+            "slug": "bollinger_reversion",
+            "name": "BollingerReversion",
+            "description": "Long-only Bollinger Bands mean-reversion strategy.",
+            "module": "strategies.bollinger_reversion",
+            "class_name": "BollingerReversion",
+            "config_class": "BollingerReversionConfig",
+            "default_config": {
+                "instrument_id": "ETHUSDT-PERP.BINANCE",
+                "bar_type": "ETHUSDT-PERP.BINANCE-1-HOUR-LAST-EXTERNAL",
+                "trade_size": "0.05",
+                "bb_period": 50,
+                "bb_std": 2.5,
+                "exit_at_upper": False,
+                "request_historical_bars": True,
+                "close_positions_on_stop": True,
+            },
+            "requires_market_data": True,
+            "is_global": True,
+        },
+        {
+            "slug": "donchian_breakout",
+            "name": "DonchianBreakout",
+            "description": "Long-only Donchian Channel (Turtle-style) breakout strategy.",
+            "module": "strategies.donchian_breakout",
+            "class_name": "DonchianBreakout",
+            "config_class": "DonchianBreakoutConfig",
+            "default_config": {
+                "instrument_id": "BTCUSDT-PERP.BINANCE",
+                "bar_type": "BTCUSDT-PERP.BINANCE-4-HOUR-LAST-EXTERNAL",
+                "trade_size": "0.002",
+                "entry_period": 40,
+                "exit_period": 20,
+                "request_historical_bars": True,
+                "close_positions_on_stop": True,
+            },
+            "requires_market_data": True,
+            "is_global": True,
+        },
+    ]
+)
+
 
 # Seed forms and validators use the exact same source metadata as registration.
 # This only reads Python syntax; it never imports a trading strategy.

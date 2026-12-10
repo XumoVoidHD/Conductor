@@ -104,7 +104,7 @@ FastAPI (`app/main.py`) plus the `backtest-worker` Compose service (`app/service
 
 ### Database
 
-PostgreSQL + Alembic in `backend/alembic/versions/` — migrations `001_create_users` through `011_trading_node_last_snapshot`. `backend/entrypoint.sh` automatically runs `alembic upgrade head` (with DB wait retries) before starting the API server.
+PostgreSQL + Alembic in `backend/alembic/versions/` — migrations `001_create_users` through `016_standard_strategies`. `backend/entrypoint.sh` automatically runs `alembic upgrade head` (with DB wait retries) before starting the API server.
 
 ---
 
@@ -121,7 +121,7 @@ docker compose -f conductor-core/docker-compose.yml --profile build build tradin
 docker compose -f conductor-core/docker-compose.yml up -d
 ```
 
-`backend/entrypoint.sh` applies Alembic migrations `001`–`011` automatically on `backend` startup (you can still run `docker compose -f conductor-core/docker-compose.yml run --rm backend alembic upgrade head` manually if needed).
+`backend/entrypoint.sh` applies Alembic migrations `001`–`016` automatically on `backend` startup (you can still run `docker compose -f conductor-core/docker-compose.yml run --rm backend alembic upgrade head` manually if needed).
 
 ---
 

@@ -105,6 +105,17 @@ def test_builtin_fields_come_from_config_class():
     assert "trade_size" in ema.config_schema["required"]
     hello = discover_strategy_from_file("hello_bars.py")
     assert hello.config_schema["properties"]["trade_size"]["default"] == "100000"
+    macd = discover_strategy_from_file("macd_cross.py")
+    assert macd.config_schema["properties"]["fast_period"]["default"] == 20
+    assert macd.config_schema["properties"]["slow_period"]["default"] == 50
+    assert macd.config_schema["properties"]["signal_period"]["default"] == 9
+    bb = discover_strategy_from_file("bollinger_reversion.py")
+    assert bb.config_schema["properties"]["bb_period"]["default"] == 50
+    assert bb.config_schema["properties"]["bb_std"]["default"] == 2.5
+    assert bb.config_schema["properties"]["exit_at_upper"]["default"] is False
+    dc = discover_strategy_from_file("donchian_breakout.py")
+    assert dc.config_schema["properties"]["entry_period"]["default"] == 40
+    assert dc.config_schema["properties"]["exit_period"]["default"] == 20
 
 
 def test_registration_uses_actual_constructor_config_with_aliases_and_inheritance(

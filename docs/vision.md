@@ -59,7 +59,7 @@ The vault stores **runnable** strategy identity:
 
 On deploy, the API resolves the vault row and builds a **complete** Conductor deploy payload (broker + strategy fully specified). Conductor does not invent broker fields.
 
-**Today:** Postgres vault with 5 bundled `local://strategies` SYSTEM seeds (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`), user-owned register-from-file (`local://`, `s3://`, `gs://`), sharing via `strategy_access`, and private per-user reusable `strategy_presets` (`/api/v1/strategy-presets`).
+**Today:** Postgres vault with 8 bundled `local://strategies` SYSTEM seeds (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`, `macd_cross`, `bollinger_reversion`, `donchian_breakout`), user-owned register-from-file (`local://`, `s3://`, `gs://`), sharing via `strategy_access`, and private per-user reusable `strategy_presets` (`/api/v1/strategy-presets`).
 
 **Still open:** zip/package strategy upload and strategy versioning.
 

@@ -6,7 +6,7 @@ Strategies live in the **strategy vault** (`strategies` table + Python artifact 
 
 ## Built-in strategies
 
-Five global strategies are seeded in `backend/app/catalog/strategies.py` (migrations `002_create_strategies`, `008_strategy_presets`, `009_ping_bars`):
+Eight global strategies are seeded in `backend/app/catalog/strategies.py` (migrations `002_create_strategies`, `008_strategy_presets`, `009_ping_bars`, `016_standard_strategies`):
 
 | Slug | Class | Market data | Purpose |
 |------|-------|-------------|---------|
@@ -15,6 +15,9 @@ Five global strategies are seeded in `backend/app/catalog/strategies.py` (migrat
 | `ema_cross` | `EmaCross` | Yes | Long-only fast/slow EMA crossover (`fast_ema_period < slow_ema_period`) |
 | `rsi_cross` | `RsiCross` | Yes | Long-only fast/slow RSI crossover (`fast_rsi_period < slow_rsi_period`) |
 | `ping_bars` | `PingBars` | Yes | Logs every received bar; never submits orders or takes `trade_size` |
+| `macd_cross` | `MacdCross` | Yes | Long-only MACD / signal-line EMA crossover (`fast_period < slow_period`) |
+| `bollinger_reversion` | `BollingerReversion` | Yes | Long-only Bollinger Bands mean reversion (`bb_period`, `bb_std`, `exit_at_upper`) |
+| `donchian_breakout` | `DonchianBreakout` | Yes | Long-only Donchian Channel breakout (`exit_period <= entry_period`) |
 
 ---
 

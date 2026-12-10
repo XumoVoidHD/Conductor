@@ -1,6 +1,6 @@
 # Tests, contracts, and CI
 
-Conductor’s automated test suite validates the FastAPI HTTP surface, database models and migrations (`001`–`011`), Conductor orchestration, Nautilus trading/backtest execution, frontend builds, and OpenAPI/Bruno contract coverage using isolated fixtures — without connecting to live brokers or submitting real orders.
+Conductor’s automated test suite validates the FastAPI HTTP surface, database models and migrations (`001`–`016`), Conductor orchestration, Nautilus trading/backtest execution, frontend builds, and OpenAPI/Bruno contract coverage using isolated fixtures — without connecting to live brokers or submitting real orders.
 
 ---
 

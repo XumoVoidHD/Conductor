@@ -25,14 +25,14 @@ You write standard Nautilus `Strategy` classes; Conductor owns tenancy, secrets,
 ## Key Capabilities
 
 - **Multi-Tenant Control Plane & Auth (`backend/`)**
-  - RESTful `/api/v1/*` API (with deprecated `/api/v1/dashboard/*` aliases) built on FastAPI, SQLAlchemy 2, PostgreSQL, and Alembic (`001`–`011` auto-applied on startup).
+  - RESTful `/api/v1/*` API (with deprecated `/api/v1/dashboard/*` aliases) built on FastAPI, SQLAlchemy 2, PostgreSQL, and Alembic (`001`–`016` auto-applied on startup).
   - Argon2id password hashing, short-lived in-memory access JWTs, rotating `HttpOnly` refresh cookies (`refresh_tokens` with reuse detection), and single-use 30s Redis WebSocket log tickets.
   - Redis fixed-window rate limiting, `Idempotency-Key` deploy deduplication, `X-Request-ID` correlation tracing, secret-safe JSON/text logging, and append-only PostgreSQL `audit_events`.
 - **Encrypted Broker Vault (`broker_profiles`)**
   - Per-user Fernet-encrypted credentials (`BROKER_VAULT_KEY`) with masked reads for **Binance**, **Bybit**, and **Interactive Brokers**.
   - Enforces Paper vs. Live mode compatibility and IBKR paper/live port & `DU`/`DF` account-prefix safety guards (plus optional `.env` Bybit fallback for local dev).
 - **Strategy Vault & Private Presets (`strategies`, `strategy_presets`)**
-  - Ships 5 ready-to-run SYSTEM strategies (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`).
+  - Ships 8 ready-to-run SYSTEM strategies (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`, `macd_cross`, `bollinger_reversion`, `donchian_breakout`).
   - Supports user registration via `local://`, `s3://`, or `gs://` artifact URIs, explicit `strategy_access` sharing, and private reusable `StrategyConfig` presets.
 - **Docker Orchestration & Startup Reconciliation (`conductor_node/`)**
   - Single shared Redis-driven orchestrator managing per-user quota-capped `trading-node` containers, unique TCP control ports (`9000+`), and per-correlation Redis reply queues (`conductor:reply:{correlation_id}`).
@@ -110,7 +110,7 @@ Run from the repository root:
 docker compose -f conductor-core/docker-compose.yml --profile build build trading-node
 docker compose -f conductor-core/docker-compose.yml build backend conductor frontend
 
-# Start PostgreSQL, Redis, backend (auto-runs Alembic migrations 001–011),
+# Start PostgreSQL, Redis, backend (auto-runs Alembic migrations 001–016),
 # backtest-worker, conductor orchestrator, and frontend
 docker compose -f conductor-core/docker-compose.yml up -d
 ```
@@ -186,6 +186,9 @@ See [Local development](docs/developers/local-dev.md) and [Frontend guide](docs/
 | `hello_bars` | `HelloBars` | Subscribes to bars and executes one small buy/sell round-trip |
 | `ema_cross` | `EmaCross` | Long-only fast/slow EMA crossover with optional historical warmup & close-on-stop |
 | `rsi_cross` | `RsiCross` | Long-only fast/slow RSI crossover with optional historical warmup & close-on-stop |
+| `macd_cross` | `MacdCross` | Long-only MACD / signal-line EMA crossover with optional historical warmup & close-on-stop |
+| `bollinger_reversion` | `BollingerReversion` | Long-only Bollinger Bands mean reversion (buy lower band, close middle or upper band) |
+| `donchian_breakout` | `DonchianBreakout` | Long-only Donchian Channel (Turtle-style) breakout with configurable entry/exit channels |
 
 ---
 
@@ -195,7 +198,7 @@ See [Local development](docs/developers/local-dev.md) and [Frontend guide](docs/
 Conductor/
 ├── conductor-core/
 │   └── docker-compose.yml       # Canonical Compose stack
-├── backend/                     # FastAPI API, Alembic (001–011), Bruno collection, tests
+├── backend/                     # FastAPI API, Alembic (001–016), Bruno collection, tests
 │   ├── app/
 │   │   ├── api/v1/              # auth, audit, backtests, brokers, nodes, strategies, presets, observe, logs, health
 │   │   ├── services/            # business logic, backtest_worker, node_results, conductor_client

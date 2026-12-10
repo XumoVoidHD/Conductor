@@ -63,8 +63,16 @@ async def test_db_strategy_lifecycle_snapshot_and_deploy_materialization(api, db
         db.get(User, uuid.UUID(admin["id"])).role = UserRole.ADMIN
         db.commit()
 
-    # Register copies of all 4 real trading strategies into Postgres.
-    for slug in ("ema_cross", "rsi_cross", "hello_bars", "ping_bars"):
+    # Register copies of all real trading strategies into Postgres.
+    for slug in (
+        "ema_cross",
+        "rsi_cross",
+        "hello_bars",
+        "ping_bars",
+        "macd_cross",
+        "bollinger_reversion",
+        "donchian_breakout",
+    ):
         source = (REPO_ROOT / "strategies" / f"{slug}.py").read_text(encoding="utf-8")
         resp = await client.post(
             "/api/v1/strategies",

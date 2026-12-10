@@ -162,6 +162,9 @@ async def test_broker_replace_owned_encrypted_and_guards(api, db_factory):
         ("hello_bars", {"sell_after_bars": 1}),
         ("ema_cross", {"fast_ema_period": True}),
         ("hello_bars", {"bar_type": "WRONG-1-MINUTE-LAST-EXTERNAL"}),
+        ("macd_cross", {"fast_period": 50, "slow_period": 20}),
+        ("bollinger_reversion", {"trade_size": "-1"}),
+        ("donchian_breakout", {"entry_period": 10, "exit_period": 20}),
     ],
 )
 def test_invalid_builtin_inputs(slug, patch_config):

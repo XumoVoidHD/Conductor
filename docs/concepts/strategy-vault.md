@@ -21,13 +21,16 @@ Access:
 | Owned (`created_by_user_id`) | Owner |
 | Shared (`strategy_access`) | Granted users |
 
-Global (`SYSTEM`) seeds include all 5 built-in strategies:
+Global (`SYSTEM`) seeds include all 8 built-in strategies:
 
 - `running_ping` (`RunningPing`) — smoke test, prints `"running"` every 10s; no market data or orders
 - `hello_bars` (`HelloBars`) — logs bars and places one small buy/sell round-trip
 - `ema_cross` (`EmaCross`) — long-only fast/slow EMA crossover on bars
 - `rsi_cross` (`RsiCross`) — long-only fast/slow RSI crossover on bars
 - `ping_bars` (`PingBars`) — logs every received bar; no orders
+- `macd_cross` (`MacdCross`) — long-only MACD / signal-line EMA crossover on bars
+- `bollinger_reversion` (`BollingerReversion`) — long-only Bollinger Bands mean reversion on bars
+- `donchian_breakout` (`DonchianBreakout`) — long-only Donchian Channel (Turtle-style) breakout on bars
 
 ---
 

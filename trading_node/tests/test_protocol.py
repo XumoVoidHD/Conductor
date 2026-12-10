@@ -478,6 +478,52 @@ def test_ema_and_rsi_cross_error_messages_and_fill_logging() -> None:
         fake_log.info.assert_called_once_with('Fill: BUY 0.001 @ 50000.0')
 
 
+def test_standard_strategies_validation_and_fill_logging() -> None:
+    from decimal import Decimal
+    import pytest
+    from nautilus_trader.model.enums import OrderSide
+    from strategies.bollinger_reversion import BollingerReversion, BollingerReversionConfig
+    from strategies.donchian_breakout import DonchianBreakout, DonchianBreakoutConfig
+    from strategies.macd_cross import MacdCross, MacdCrossConfig
+
+    with pytest.raises(ValueError, match='config.fast_period=30 must be less than config.slow_period=20'):
+        MacdCross(
+            MacdCrossConfig(
+                instrument_id='ETHUSDT-PERP.BINANCE',
+                bar_type='ETHUSDT-PERP.BINANCE-4-HOUR-LAST-EXTERNAL',
+                trade_size=Decimal('0.05'),
+                fast_period=30,
+                slow_period=20,
+            ),
+        )
+    with pytest.raises(ValueError, match='config.exit_period=30 must be less than or equal to config.entry_period=20'):
+        DonchianBreakout(
+            DonchianBreakoutConfig(
+                instrument_id='BTCUSDT-PERP.BINANCE',
+                bar_type='BTCUSDT-PERP.BINANCE-4-HOUR-LAST-EXTERNAL',
+                trade_size=Decimal('0.002'),
+                entry_period=20,
+                exit_period=30,
+            ),
+        )
+
+    bb = BollingerReversion(
+        BollingerReversionConfig(
+            instrument_id='ETHUSDT-PERP.BINANCE',
+            bar_type='ETHUSDT-PERP.BINANCE-1-HOUR-LAST-EXTERNAL',
+            trade_size=Decimal('0.05'),
+        ),
+    )
+    assert bb.bb.period == 50
+    assert bb.bb.k == 2.5
+
+    event = SimpleNamespace(order_side=OrderSide.BUY, last_qty='0.05', last_px='3000.0')
+    for cls in (MacdCross, BollingerReversion, DonchianBreakout):
+        fake_log = Mock()
+        cls.on_order_filled(SimpleNamespace(log=fake_log), event)
+        fake_log.info.assert_called_once_with('Fill: BUY 0.05 @ 3000.0')
+
+
 def test_snapshot_resolves_callable_unrealized_pnl_commissions_and_closed_fields() -> None:
     from nautilus_trader.common.enums import ComponentState
     from nautilus_trader.model.enums import OrderSide, OrderStatus, OrderType, PositionSide

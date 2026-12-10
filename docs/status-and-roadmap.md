@@ -11,7 +11,7 @@ Status legend: **Done** · **Partial** · **Planned**
 You can already:
 
 1. Register / log in via API, Bruno, or the **Vite + React** workspace (short-lived in-memory access JWT + rotating `HttpOnly` `Secure` refresh cookies + single-use WebSocket log tickets)
-2. Browse the 5 bundled SYSTEM strategies (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`), register strategies from `local://`, `s3://`, or `gs://` artifacts, share strategies via `strategy_access`, and save private **Strategy Presets** (`/api/v1/strategy-presets`)
+2. Browse the 8 bundled SYSTEM strategies (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`, `macd_cross`, `bollinger_reversion`, `donchian_breakout`), register strategies from `local://`, `s3://`, or `gs://` artifacts, share strategies via `strategy_access`, and save private **Strategy Presets** (`/api/v1/strategy-presets`)
 3. Store Fernet-encrypted per-user **Broker Vault** profiles (`/api/v1/brokers`) for **Binance**, **Bybit**, and **Interactive Brokers** with masked reads and environment/safety checks (plus optional `.env` Bybit fallback)
 4. Deploy a trading node in **Paper** or **Live** mode via `POST /api/v1/nodes` (with rate limiting, `Idempotency-Key`, and per-correlation Redis replies `conductor:reply:{correlation_id}`), or switch to **Backtest** mode to queue a `POST /api/v1/backtests` run
 5. Run / halt / reset / status / stop / restart / delete trading nodes while enforcing per-user **quota** — stopped nodes keep their slot (and save a final `last_snapshot`), delete frees it, missing containers soft-delete (`410` / `node_gone`) and free quota, and Conductor reconciles existing Docker containers + control ports on startup (`conductor_node/reconcile.py`)
@@ -35,7 +35,7 @@ You can already:
 | Conductor startup reconciliation | Done | `conductor_node/reconcile.py` recovers running/stopped Docker containers and syncs port reservations on startup (and retries on command loop if needed) |
 | Trading node (subprocess / Docker) | Done | Nautilus `TradingNode` + TCP control (`run`, `halt`, `reset`, `status`, `shutdown`, `kill`, `snapshot`, `summary`) |
 | Unique control ports | Done | Allocated from `CONDUCTOR_CONTROL_PORT_BASE` (default `9000`) |
-| Durable `trading_nodes` & quota | Done | Soft-delete; stopped nodes count until deleted; migrations `001`–`011` |
+| Durable `trading_nodes` & quota | Done | Soft-delete; stopped nodes count until deleted; migrations `001`–`016` |
 | Observability & immutable audit log | Done | `X-Request-ID`, secret-safe JSON/text logs, append-only `audit_events` (`GET /api/v1/audit`) |
 | Automated tests, contracts & CI | Done | `backend/tests/`, `tests/`, `trading_node/tests/`, `scripts/check_api_contract.py`, `.github/workflows/ci.yml`, `backend/bruno/` |
 | Self-service email/password & recovery | Planned | Account profile changes currently require an administrator |
@@ -45,7 +45,7 @@ You can already:
 
 | Capability | Status | Notes |
 |------------|--------|-------|
-| 5 bundled SYSTEM strategies | Done | `running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars` |
+| 8 bundled SYSTEM strategies | Done | `running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`, `macd_cross`, `bollinger_reversion`, `donchian_breakout` |
 | Artifact URIs & discovery | Done | `local://`, `s3://`, `gs://` materialization + `POST /api/v1/strategies` + `strategy_access` sharing |
 | Private Strategy Presets | Done | `strategy_presets` table + `/api/v1/strategy-presets` CRUD validated against strategy config rules |
 | Zip/package upload & versioning | Planned | Register-from-file only today |
@@ -94,7 +94,7 @@ You can already:
 
 ### Strategy vault
 
-- [x] DB model, `strategy_access` grants, and 5 bundled SYSTEM seeds (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`)
+- [x] DB model, `strategy_access` grants, and 8 bundled SYSTEM seeds (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`, `macd_cross`, `bollinger_reversion`, `donchian_breakout`)
 - [x] Artifact URIs (`local://` / `s3://` / `gs://`) + materialization + register-from-file
 - [ ] Zip/package upload & strategy versioning
 

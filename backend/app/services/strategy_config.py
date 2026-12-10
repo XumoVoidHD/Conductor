@@ -37,6 +37,9 @@ def validate_strategy_config(
         "ema_cross",
         "rsi_cross",
         "ping_bars",
+        "macd_cross",
+        "bollinger_reversion",
+        "donchian_breakout",
     }:
         instrument = config.get("instrument_id")
         bar = config.get("bar_type")
@@ -54,9 +57,17 @@ def validate_strategy_config(
             raise BadRequestError(
                 "bar_type must match instrument_id and include interval, price type and source."
             )
-    if slug in {"hello_bars", "ema_cross", "rsi_cross"} and "trade_size" not in config:
+    _sized_slugs = {
+        "hello_bars",
+        "ema_cross",
+        "rsi_cross",
+        "macd_cross",
+        "bollinger_reversion",
+        "donchian_breakout",
+    }
+    if slug in _sized_slugs and "trade_size" not in config:
         raise BadRequestError("trade_size is required.")
-    if slug in {"hello_bars", "ema_cross", "rsi_cross"} and "trade_size" in config:
+    if slug in _sized_slugs and "trade_size" in config:
         try:
             size = Decimal(str(config["trade_size"]))
             if not size.is_finite() or size <= 0:
@@ -69,6 +80,7 @@ def validate_strategy_config(
         "hello_bars": ("buy_after_bars", "sell_after_bars"),
         "ema_cross": ("fast_ema_period", "slow_ema_period"),
         "rsi_cross": ("fast_rsi_period", "slow_rsi_period"),
+        "macd_cross": ("fast_period", "slow_period"),
     }
     if slug in pairs:
         first, second = pairs[slug]
@@ -78,6 +90,13 @@ def validate_strategy_config(
                 raise BadRequestError(f"{field} must be a positive integer.")
         if config[first] >= config[second]:
             raise BadRequestError(f"{first} must be less than {second}.")
+    if slug == "donchian_breakout":
+        for field in ("entry_period", "exit_period"):
+            value = config.get(field)
+            if type(value) is not int or value <= 0:
+                raise BadRequestError(f"{field} must be a positive integer.")
+        if config["exit_period"] > config["entry_period"]:
+            raise BadRequestError("exit_period must be less than or equal to entry_period.")
     for field in (
         ("request_historical_bars", "close_positions_on_stop") if schema is None else []
     ):

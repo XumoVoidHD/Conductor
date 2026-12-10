@@ -23,10 +23,10 @@ Keep the three execution paths strictly separated:
 | HTTP API routes | `backend/app/api/v1/` | REST & WS endpoints registered in `router.py` (`dashboard.py` holds deprecated aliases only) |
 | Schemas | `backend/app/schemas/` | Pydantic request/response contracts |
 | Business logic | `backend/app/services/` | Domain services (`strategy_service.py`, `node_service.py`, `observe_service.py`, `backtest_service.py`, `broker_service.py`, `auth_service.py`), `deploy_broker.py`, `backtest_worker.py`, `node_results.py`, `strategy_config.py`, `conductor_client.py` |
-| Data layer | `backend/app/db/models/`, `backend/app/repositories/`, `backend/alembic/versions/` | SQLAlchemy 2 models, repositories, migrations (`001`–`011`) |
+| Data layer | `backend/app/db/models/`, `backend/app/repositories/`, `backend/alembic/versions/` | SQLAlchemy 2 models, repositories, migrations (`001`–`016`) |
 | Orchestrator | `conductor_node/` | Redis command loop (`service.py`, `handlers.py`), Docker lifecycle (`deploy.py`, `docker_runtime.py`), port `registry.py`, startup `reconcile.py` |
 | Trading worker & backtester | `trading_node/` | Nautilus `TradingNode` + TCP server (`runtime.py`), `snapshot.py`, `backtest.py`, `observe.py`, `brokers/` |
-| Bundled strategies | `strategies/` | Built-in Nautilus `Strategy` classes (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`) |
+| Bundled strategies | `strategies/` | Built-in Nautilus `Strategy` classes (`running_ping`, `hello_bars`, `ema_cross`, `rsi_cross`, `ping_bars`, `macd_cross`, `bollinger_reversion`, `donchian_breakout`) |
 | Shared cross-process helpers | `shared/` | `node_control.py` (TCP client), `env.py`, `observability.py`, `artifacts/` (`local://`, `s3://`, `gs://`) |
 | Frontend SPA | `frontend/src/` | Vite + React 19 + TypeScript + Tailwind + TanStack Query + React Router v7 (`App.tsx`, `pages/`, `components/`, `lib/api.ts`) |
 | Compose stack | `conductor-core/docker-compose.yml` | `postgres`, `redis`, `backend`, `backtest-worker`, `conductor`, `frontend`, and `--profile build` `trading-node` |
