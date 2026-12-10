@@ -1,6 +1,8 @@
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
   LoadingRows,
+  OrderStatusBadge,
+  PnlCell,
   SideCell,
   TRADES_PAGE_SIZE,
 } from "@/components/dashboard/shared";
@@ -295,8 +297,8 @@ export function TradesSection({
                         <TableCell className="tabular-nums">
                           {p.avg_px_open ?? "—"}
                         </TableCell>
-                        <TableCell className="tabular-nums">
-                          {p.unrealized_pnl ?? "—"}
+                        <TableCell>
+                          <PnlCell value={p.unrealized_pnl} />
                         </TableCell>
                       </TableRow>
                     ))
@@ -343,7 +345,9 @@ export function TradesSection({
                         </TableCell>
                         <TableCell>{o.order_type ?? "—"}</TableCell>
                         <TableCell>
-                          {o.status ?? o.order_bucket ?? "—"}
+                          <OrderStatusBadge
+                            status={o.status ?? o.order_bucket}
+                          />
                         </TableCell>
                         <TableCell className="tabular-nums">
                           {o.quantity ?? o.leaves_qty ?? "—"}
@@ -395,7 +399,9 @@ export function TradesSection({
                           <SideCell side={o.side} />
                         </TableCell>
                         <TableCell>{o.order_type ?? "—"}</TableCell>
-                        <TableCell>{o.status ?? "CLOSED"}</TableCell>
+                        <TableCell>
+                          <OrderStatusBadge status={o.status ?? "CLOSED"} />
+                        </TableCell>
                         <TableCell className="tabular-nums">
                           {o.filled_qty ?? o.quantity ?? "—"}
                         </TableCell>
@@ -454,8 +460,8 @@ export function TradesSection({
                         <TableCell className="tabular-nums">
                           {p.avg_px_close ?? "—"}
                         </TableCell>
-                        <TableCell className="tabular-nums">
-                          {p.realized_pnl ?? "—"}
+                        <TableCell>
+                          <PnlCell value={p.realized_pnl} />
                         </TableCell>
                       </TableRow>
                     ))
@@ -505,7 +511,9 @@ export function TradesSection({
                         <TableCell className="tabular-nums">
                           {f.avg_px ?? "—"}
                         </TableCell>
-                        <TableCell>{f.status ?? "—"}</TableCell>
+                        <TableCell>
+                          <OrderStatusBadge status={f.status} />
+                        </TableCell>
                       </TableRow>
                     ))
                   )}

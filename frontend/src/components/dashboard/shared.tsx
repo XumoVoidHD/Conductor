@@ -7,7 +7,7 @@ import {
   type BacktestListResponse,
   type TradingNode,
 } from "@/lib/api";
-import { cn, sideTone, statusTone } from "@/lib/utils";
+import { cn, pnlTone, sideTone, statusTone } from "@/lib/utils";
 
 export type NodeAction = "run" | "stop" | "restart" | "halt" | "delete";
 
@@ -35,6 +35,44 @@ export function SideCell({ side }: { side?: string }) {
 export function StatusBadge({ status }: { status?: string }) {
   const tone = statusTone(status);
   return <Badge variant={tone}>{status || "—"}</Badge>;
+}
+
+export function PnlCell({ value }: { value?: string | number | null }) {
+  const tone = pnlTone(value);
+  const text =
+    value == null || String(value).trim() === "" ? "—" : String(value);
+  return (
+    <span
+      className={cn(
+        "tabular-nums",
+        tone === "positive" && "font-medium text-success",
+        tone === "negative" && "font-medium text-destructive",
+        tone === "neutral" && "text-muted-foreground",
+      )}
+    >
+      {text}
+    </span>
+  );
+}
+
+export function OrderStatusBadge({ status }: { status?: string | null }) {
+  const raw = String(status ?? "").trim();
+  const norm = raw.toUpperCase();
+  if (!norm) {
+    return <span className="text-muted-foreground">—</span>;
+  }
+  const variant =
+    norm === "FILLED"
+      ? "running"
+      : norm === "REJECTED" || norm === "DENIED"
+        ? "destructive"
+        : norm === "CANCELED" ||
+            norm === "CANCELLED" ||
+            norm === "EXPIRED" ||
+            norm === "CLOSED"
+          ? "stopped"
+          : "pending";
+  return <Badge variant={variant}>{raw}</Badge>;
 }
 
 export function TradingModeBadge({ mode }: { mode?: string }) {
