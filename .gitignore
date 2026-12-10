@@ -6,7 +6,7 @@ __pycache__/
 *.egg-info/
 .pytest_cache/
 .mypy_cache/
-data/nodes/
+data/
 TASKS.md
 cmd.txt
 learn/
