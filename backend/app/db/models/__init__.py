@@ -1,3 +1,4 @@
+from app.db.models.account_equity_snapshot import AccountEquitySnapshot
 from app.db.models.strategy_preset import StrategyPreset
 from app.db.models.audit_event import AuditEvent
 from app.db.models.backtest_job import BacktestJob
@@ -14,6 +15,7 @@ from app.db.models.user import User
 from app.db.models.user import UserRole
 
 __all__ = [
+    "AccountEquitySnapshot",
     "BacktestJob",
     "BacktestReport",
     "BrokerProfile",

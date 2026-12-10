@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from datetime import timezone
+import math
 from types import SimpleNamespace
 from typing import Any
 
@@ -110,12 +111,26 @@ def snapshot_node_row(row: Any) -> SimpleNamespace:
     )
 
 
+def sanitize_json_value(value: Any) -> Any:
+    """Recursively replace non-finite floats (NaN/Inf) with None for Postgres JSONB."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if isinstance(value, dict):
+        return {k: sanitize_json_value(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [sanitize_json_value(item) for item in value]
+    if isinstance(value, tuple):
+        return [sanitize_json_value(item) for item in value]
+    return value
+
+
 async def persist_last_snapshot(
     session_factory: sessionmaker[Session],
     node_id: str,
     snapshot: dict[str, Any],
 ) -> None:
-    raw_ts = snapshot.get("captured_at")
+    clean_snapshot = sanitize_json_value(snapshot)
+    raw_ts = clean_snapshot.get("captured_at") if isinstance(clean_snapshot, dict) else None
     captured_at: datetime | None = None
     if isinstance(raw_ts, str) and raw_ts.strip():
         try:
@@ -131,7 +146,7 @@ async def persist_last_snapshot(
             session_factory,
             lambda db: TradingNodeRepository(db).save_last_snapshot(
                 node_id,
-                snapshot,
+                clean_snapshot,
                 captured_at=captured_at,
             ),
         )

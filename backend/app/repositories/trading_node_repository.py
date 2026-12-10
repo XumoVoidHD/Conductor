@@ -40,6 +40,14 @@ class TradingNodeRepository:
         )
         return list(self._db.scalars(stmt).all())
 
+    def list_users_with_active_nodes(self) -> list[uuid.UUID]:
+        stmt = (
+            select(TradingNode.user_id)
+            .where(TradingNode.deleted_at.is_(None))
+            .distinct()
+        )
+        return list(self._db.scalars(stmt).all())
+
     def get_by_node_id(self, node_id: str, *, include_deleted: bool = False) -> TradingNode | None:
         stmt = select(TradingNode).where(TradingNode.node_id == node_id)
         row = self._db.scalar(stmt)
