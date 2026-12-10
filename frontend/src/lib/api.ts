@@ -838,3 +838,23 @@ export interface NodeResultsResponse {
   fills: NodeResultFill[];
   balances: NodeResultBalance[];
 }
+
+export interface NodeResourceLimits {
+  min_cpu_cores: number;
+  max_cpu_cores: number;
+  step_cpu_cores: number;
+  min_memory_mb: number;
+  max_memory_mb: number;
+  step_memory_mb: number;
+  min_pids_limit: number;
+  max_pids_limit: number;
+  step_pids_limit: number;
+}
+
+export interface NodeResourcesResponse {
+  node_id: string;
+  cpu_cores: number;
+  memory_mb: number;
+  pids_limit: number;
+  limits: NodeResourceLimits;
+}

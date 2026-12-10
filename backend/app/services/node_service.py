@@ -514,12 +514,22 @@ class NodeService(TenantServiceBase):
             raise NotFoundError(f"Node '{node_id}' not found for your account.")
         return owned
 
-    async def _dispatch_node_command(self, action: str, node_id: str) -> dict[str, Any]:
+    async def _dispatch_node_command(
+        self,
+        action: str,
+        node_id: str,
+        *,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         command: dict[str, Any] = {
             "command": action,
             "user_id": self._user_id,
             "node_id": node_id,
-            "payload": {"graceful": True} if action in {"stop", "delete"} else {},
+            "payload": (
+                payload
+                if payload is not None
+                else ({"graceful": True} if action in {"stop", "delete"} else {})
+            ),
         }
         event = await self._conductor.enqueue_and_wait(command)
         if event.get("status") == "error":
@@ -627,6 +637,92 @@ class NodeService(TenantServiceBase):
 
                 await run_db(self._session_factory, _update_node_status)
         return event
+
+    def _resource_limits_dict(self) -> dict[str, Any]:
+        return {
+            "min_cpu_cores": self._settings.trading_node_min_cpu_cores,
+            "max_cpu_cores": self._settings.trading_node_max_cpu_cores,
+            "step_cpu_cores": 0.25,
+            "min_memory_mb": self._settings.trading_node_min_memory_mb,
+            "max_memory_mb": self._settings.trading_node_max_memory_mb,
+            "step_memory_mb": 128,
+            "min_pids_limit": self._settings.trading_node_min_pids_limit,
+            "max_pids_limit": self._settings.trading_node_max_pids_limit,
+            "step_pids_limit": 32,
+        }
+
+    async def get_node_resources(self, node_id: str) -> dict[str, Any]:
+        """Return current container resource limits and allowed resize bounds."""
+        import asyncio
+
+        from app.services.container_metrics import fetch_container_resource_config
+
+        def _load_owned(db: Session) -> SimpleNamespace:
+            row = self._require_owned_node(db, node_id)
+            return self._snapshot_node_row(row)
+
+        snap = await run_db(self._session_factory, _load_owned)
+        container_ref = snap.container_id or snap.container_name or f"conductor-{snap.node_id}"
+        current = await asyncio.to_thread(fetch_container_resource_config, container_ref)
+        limits = self._resource_limits_dict()
+        return {
+            "node_id": snap.node_id,
+            "cpu_cores": (current or {}).get("cpu_cores", 1.0),
+            "memory_mb": (current or {}).get("memory_mb", 1024),
+            "pids_limit": (current or {}).get("pids_limit", 256),
+            "limits": limits,
+        }
+
+    @audited("node.resize", "node")
+    async def resize_node(
+        self,
+        node_id: str,
+        *,
+        cpu_cores: float,
+        memory_mb: int,
+        pids_limit: int,
+    ) -> dict[str, Any]:
+        """Resize CPU, memory, and PIDs limits of an owned trading node container."""
+        limits = self._resource_limits_dict()
+        if not (limits["min_cpu_cores"] <= cpu_cores <= limits["max_cpu_cores"]):
+            raise BadRequestError(
+                f"cpu_cores must be between {limits['min_cpu_cores']} and {limits['max_cpu_cores']}.",
+            )
+        if not (limits["min_memory_mb"] <= memory_mb <= limits["max_memory_mb"]):
+            raise BadRequestError(
+                f"memory_mb must be between {limits['min_memory_mb']} and {limits['max_memory_mb']} MB.",
+            )
+        if not (limits["min_pids_limit"] <= pids_limit <= limits["max_pids_limit"]):
+            raise BadRequestError(
+                f"pids_limit must be between {limits['min_pids_limit']} and {limits['max_pids_limit']}.",
+            )
+
+        def _load_owned(db: Session) -> SimpleNamespace:
+            row = self._require_owned_node(db, node_id)
+            return self._snapshot_node_row(row)
+
+        await run_db(self._session_factory, _load_owned)
+        event = await self._dispatch_node_command(
+            "resize",
+            node_id,
+            payload={
+                "cpu_cores": cpu_cores,
+                "memory_mb": memory_mb,
+                "pids_limit": pids_limit,
+            },
+        )
+        applied = (event.get("data") or {}).get("resources") or {
+            "cpu_cores": cpu_cores,
+            "memory_mb": memory_mb,
+            "pids_limit": pids_limit,
+        }
+        return {
+            "node_id": node_id,
+            "cpu_cores": float(applied.get("cpu_cores", cpu_cores)),
+            "memory_mb": int(applied.get("memory_mb", memory_mb)),
+            "pids_limit": int(applied.get("pids_limit", pids_limit)),
+            "limits": limits,
+        }
 
     @staticmethod
     def _snapshot_node_row(row: Any) -> SimpleNamespace:

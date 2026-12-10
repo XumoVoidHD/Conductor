@@ -24,6 +24,36 @@ def _safe_int(value: Any, default: int = 0) -> int:
         return default
 
 
+def fetch_container_resource_config(container_ref: str) -> dict[str, Any] | None:
+    """Read current Docker HostConfig CPU, memory, and PIDs limits for one container."""
+    try:
+        import docker  # type: ignore[import-untyped]
+    except Exception:  # noqa: BLE001
+        return None
+
+    client = None
+    try:
+        client = docker.from_env()
+        container = client.containers.get(container_ref)
+        host_config = (container.attrs or {}).get("HostConfig") or {}
+        nano_cpus = _safe_int(host_config.get("NanoCpus"))
+        memory_bytes = _safe_int(host_config.get("Memory"))
+        pids_limit = _safe_int(host_config.get("PidsLimit"))
+        return {
+            "cpu_cores": round(nano_cpus / 1_000_000_000, 2) if nano_cpus > 0 else 1.0,
+            "memory_mb": max(1, memory_bytes // (1024 * 1024)) if memory_bytes > 0 else 1024,
+            "pids_limit": pids_limit if pids_limit > 0 else 256,
+        }
+    except Exception:  # noqa: BLE001
+        return None
+    finally:
+        if client is not None:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+
 def parse_docker_stats(
     raw: dict[str, Any],
     *,

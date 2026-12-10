@@ -23,6 +23,8 @@ def check():
         ('/api/v1/nodes', 'post'): ('201', 'NodeDeployResponse', 'nodes'),
         ('/api/v1/nodes', 'get'): ('200', 'NodeListResponse', 'nodes'),
         ('/api/v1/nodes/{node_id}', 'get'): ('200', 'NodeResponse', 'nodes'),
+        ('/api/v1/nodes/{node_id}/resources', 'get'): ('200', 'NodeResourcesResponse', 'nodes'),
+        ('/api/v1/nodes/{node_id}/resources', 'patch'): ('200', 'NodeResourcesResponse', 'nodes'),
         ('/api/v1/nodes/{node_id}/snapshot', 'get'): ('200', 'NodeSnapshotResponse', 'nodes'),
         ('/api/v1/strategies', 'get'): ('200', 'StrategyListResponse', 'strategies'),
         ('/api/v1/strategies', 'post'): ('201', 'StrategyResponse', 'strategies'),

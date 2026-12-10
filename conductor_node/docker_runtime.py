@@ -18,7 +18,13 @@ from conductor_node.settings import DOCKER_NETWORK
 from conductor_node.settings import DOCKER_NODES_VOLUME
 from conductor_node.settings import REDIS_URL
 from conductor_node.settings import TRADING_NODE_IMAGE
+from conductor_node.settings import TRADING_NODE_MAX_CPU_CORES
+from conductor_node.settings import TRADING_NODE_MAX_MEMORY_MB
+from conductor_node.settings import TRADING_NODE_MAX_PIDS_LIMIT
 from conductor_node.settings import TRADING_NODE_MEM_LIMIT
+from conductor_node.settings import TRADING_NODE_MIN_CPU_CORES
+from conductor_node.settings import TRADING_NODE_MIN_MEMORY_MB
+from conductor_node.settings import TRADING_NODE_MIN_PIDS_LIMIT
 from conductor_node.settings import TRADING_NODE_NANO_CPUS
 from conductor_node.settings import TRADING_NODE_PIDS_LIMIT
 
@@ -368,6 +374,61 @@ def delete_trading_node_container(
         return
     except APIError as exc:
         raise ValueError(f"docker remove failed: {exc}") from exc
+
+
+def resize_trading_node_container(
+    container_id: str,
+    *,
+    cpu_cores: float,
+    memory_mb: int,
+    pids_limit: int,
+) -> dict[str, Any]:
+    """Update CPU, memory, and PIDs limits on an existing Docker container in-place."""
+    if not (TRADING_NODE_MIN_CPU_CORES <= cpu_cores <= TRADING_NODE_MAX_CPU_CORES):
+        raise ValueError(
+            f"cpu_cores must be between {TRADING_NODE_MIN_CPU_CORES} and {TRADING_NODE_MAX_CPU_CORES}",
+        )
+    if not (TRADING_NODE_MIN_MEMORY_MB <= memory_mb <= TRADING_NODE_MAX_MEMORY_MB):
+        raise ValueError(
+            f"memory_mb must be between {TRADING_NODE_MIN_MEMORY_MB} and {TRADING_NODE_MAX_MEMORY_MB}",
+        )
+    if not (TRADING_NODE_MIN_PIDS_LIMIT <= pids_limit <= TRADING_NODE_MAX_PIDS_LIMIT):
+        raise ValueError(
+            f"pids_limit must be between {TRADING_NODE_MIN_PIDS_LIMIT} and {TRADING_NODE_MAX_PIDS_LIMIT}",
+        )
+
+    client = _client()
+    try:
+        container = client.containers.get(container_id)
+    except NotFound as exc:
+        raise ValueError(f"container {container_id} not found — redeploy the node") from exc
+
+    nano_cpus = int(round(cpu_cores * 1_000_000_000))
+    memory_bytes = int(memory_mb) * 1024 * 1024
+    update_payload = {
+        "NanoCpus": nano_cpus,
+        "Memory": memory_bytes,
+        "MemorySwap": memory_bytes,
+        "PidsLimit": int(pids_limit),
+    }
+
+    try:
+        url = client.api._url("/containers/{0}/update", container.id)
+        res = client.api._post_json(url, data=update_payload)
+        client.api._result(res, True)
+        container.reload()
+    except APIError as exc:
+        raise ValueError(f"docker update failed: {exc}") from exc
+
+    host_config = (container.attrs or {}).get("HostConfig") or {}
+    applied_nano = int(host_config.get("NanoCpus") or nano_cpus)
+    applied_mem = int(host_config.get("Memory") or memory_bytes)
+    applied_pids = int(host_config.get("PidsLimit") or pids_limit)
+    return {
+        "cpu_cores": round(applied_nano / 1_000_000_000, 2),
+        "memory_mb": max(1, applied_mem // (1024 * 1024)),
+        "pids_limit": applied_pids,
+    }
 
 
 def is_container_alive(container_id: str) -> bool:

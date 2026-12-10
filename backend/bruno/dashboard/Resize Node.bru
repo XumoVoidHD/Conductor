@@ -1,0 +1,23 @@
+meta {
+  name: Resize Node
+  type: http
+  seq: 19
+}
+
+patch {
+  url: {{baseUrl}}/api/v1/nodes/{{nodeId}}/resources
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}
+
+body:json {
+  {
+    "cpu_cores": 1.0,
+    "memory_mb": 1024,
+    "pids_limit": 256
+  }
+}

@@ -13,6 +13,7 @@ from conductor_node.docker_runtime import container_name_for
 from conductor_node.docker_runtime import delete_trading_node_container
 from conductor_node.docker_runtime import normalize_extra_hosts
 from conductor_node.docker_runtime import normalize_gateway_network
+from conductor_node.docker_runtime import resize_trading_node_container
 from conductor_node.docker_runtime import restart_trading_node_container
 from conductor_node.docker_runtime import spawn_trading_node_container
 from conductor_node.docker_runtime import start_trading_node_container
@@ -372,6 +373,30 @@ def restart_trading_node(node: RunningNode) -> None:
 
     stop_trading_node(node, graceful=True)
     start_trading_node(node, wait=False)
+
+
+def resize_trading_node(
+    node: RunningNode,
+    *,
+    cpu_cores: float,
+    memory_mb: int,
+    pids_limit: int,
+) -> dict[str, Any]:
+    """Update CPU, memory, and PIDs limits for a Docker-backed trading node."""
+    if node.runtime != "docker":
+        raise ValueError("Container resizing is only supported for Docker trading nodes")
+    from conductor_node.docker_runtime import container_exists
+
+    if not node.container_id or not container_exists(node.container_id):
+        raise ValueError(
+            f"container {node.container_id or node.node_id} not found — redeploy the node",
+        )
+    return resize_trading_node_container(
+        node.container_id,
+        cpu_cores=cpu_cores,
+        memory_mb=memory_mb,
+        pids_limit=pids_limit,
+    )
 
 
 def delete_trading_node(node: RunningNode, *, graceful: bool = True) -> None:

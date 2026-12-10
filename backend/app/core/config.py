@@ -122,6 +122,32 @@ class Settings(BaseSettings):
         alias="BYBIT_INSTRUMENT_ID",
     )
 
+    # Trading-node container resize bounds (CPU cores, RAM MB, PIDs limit)
+    trading_node_min_cpu_cores: float = Field(
+        default=0.25,
+        alias="TRADING_NODE_MIN_CPU_CORES",
+    )
+    trading_node_max_cpu_cores: float = Field(
+        default=2.0,
+        alias="TRADING_NODE_MAX_CPU_CORES",
+    )
+    trading_node_min_memory_mb: int = Field(
+        default=256,
+        alias="TRADING_NODE_MIN_MEMORY_MB",
+    )
+    trading_node_max_memory_mb: int = Field(
+        default=4096,
+        alias="TRADING_NODE_MAX_MEMORY_MB",
+    )
+    trading_node_min_pids_limit: int = Field(
+        default=64,
+        alias="TRADING_NODE_MIN_PIDS_LIMIT",
+    )
+    trading_node_max_pids_limit: int = Field(
+        default=1024,
+        alias="TRADING_NODE_MAX_PIDS_LIMIT",
+    )
+
     def bybit_credentials(self) -> tuple[str, str]:
         env = self.bybit_environment.lower()
         if env == "testnet":

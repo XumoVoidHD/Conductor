@@ -24,9 +24,11 @@ from app.schemas.node import NodeActionResponse
 from app.schemas.node import NodeDeployResponse
 from app.schemas.node import NodeListResponse
 from app.schemas.node import NodeMetricsMapResponse
+from app.schemas.node import NodeResourcesResponse
 from app.schemas.node import NodeResponse
 from app.schemas.node import NodeResultsResponse
 from app.schemas.node import NodeSnapshotResponse
+from app.schemas.node import ResizeNodeRequest
 from app.services.node_service import NodeService
 from app.services.observe_service import ObserveService
 
@@ -162,6 +164,61 @@ async def get_node(
     redis_client: aioredis.Redis = Depends(get_async_redis),
 ) -> dict[str, Any]:
     return await _service(current_user, session_factory, redis_client).get_node(node_id)
+
+
+@router.get(
+    "/{node_id}/resources",
+    summary="Get trading node container resource limits",
+    description=(
+        "Return the current CPU, memory, and PIDs limits applied to a trading "
+        "node container along with the server-enforced min/max resize bounds."
+    ),
+    response_model=NodeResourcesResponse,
+    responses=NODE_ACTION_ERROR_RESPONSES,
+)
+async def get_node_resources(
+    node_id: str,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).get_node_resources(node_id)
+
+
+@router.patch(
+    "/{node_id}/resources",
+    summary="Resize trading node container resources",
+    description=(
+        "Update CPU cores, memory (MB), and PIDs limit on a Docker trading node "
+        "container in-place within server-enforced bounds."
+    ),
+    response_model=NodeResourcesResponse,
+    responses={
+        **NODE_ACTION_ERROR_RESPONSES,
+        400: {"model": ErrorEnvelope, "description": "Requested resource limit out of bounds"},
+    },
+)
+async def resize_node_resources(
+    node_id: str,
+    payload: ResizeNodeRequest,
+    current_user: User = Depends(get_current_user),
+    session_factory: sessionmaker[Session] = Depends(get_session_factory),
+    redis_client: aioredis.Redis = Depends(get_async_redis),
+) -> dict[str, Any]:
+    return await _service(
+        current_user,
+        session_factory,
+        redis_client,
+    ).resize_node(
+        node_id,
+        cpu_cores=payload.cpu_cores,
+        memory_mb=payload.memory_mb,
+        pids_limit=payload.pids_limit,
+    )
 
 
 @router.delete(

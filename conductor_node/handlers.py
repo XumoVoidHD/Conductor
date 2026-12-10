@@ -8,6 +8,7 @@ from conductor_node.control_client import is_control_ready
 from conductor_node.control_client import send_control_command
 from conductor_node.control_client import wait_for_control
 from conductor_node.deploy import delete_trading_node
+from conductor_node.deploy import resize_trading_node
 from conductor_node.deploy import restart_trading_node
 from conductor_node.deploy import spawn_trading_node
 from conductor_node.deploy import start_trading_node
@@ -132,6 +133,8 @@ class CommandHandler:
                 return self._delete(cmd)
             if cmd.command == "restart":
                 return self._restart(cmd)
+            if cmd.command == "resize":
+                return self._resize(cmd)
             if cmd.command == "run":
                 return self._run(cmd)
             if cmd.command == "status":
@@ -146,7 +149,7 @@ class CommandHandler:
                 status="error",
                 message=(
                     f"unknown command '{cmd.command}' "
-                    "(use deploy, stop, delete, restart, list, run, halt, status, reset)"
+                    "(use deploy, stop, delete, restart, resize, list, run, halt, status, reset)"
                 ),
                 user_id=cmd.user_id,
                 node_id=cmd.node_id,
@@ -316,6 +319,45 @@ class CommandHandler:
             user_id=node.user_id,
             node_id=node.node_id,
             data=self._node_data(node),
+        )
+
+    def _resize(self, cmd: ConductorCommand) -> ConductorEvent:
+        node = self._get_owned_node(cmd, require_alive=False)
+        self._require_docker_container(node)
+        try:
+            cpu_cores = float(cmd.payload["cpu_cores"])
+            memory_mb = int(cmd.payload["memory_mb"])
+            pids_limit = int(cmd.payload["pids_limit"])
+        except (KeyError, TypeError, ValueError) as exc:
+            raise ValueError(
+                "resize requires numeric cpu_cores, memory_mb, and pids_limit",
+            ) from exc
+
+        try:
+            applied = resize_trading_node(
+                node,
+                cpu_cores=cpu_cores,
+                memory_mb=memory_mb,
+                pids_limit=pids_limit,
+            )
+        except ValueError as exc:
+            if "not found" in str(exc).lower():
+                self._drop_gone_node(node, str(exc))
+            raise
+
+        data = self._node_data(node)
+        data["resources"] = applied
+        return ConductorEvent(
+            correlation_id=cmd.correlation_id,
+            command=cmd.command,
+            status="ok",
+            message=(
+                f"trading node resized to {applied['cpu_cores']} CPU, "
+                f"{applied['memory_mb']} MB RAM, {applied['pids_limit']} PIDs"
+            ),
+            user_id=node.user_id,
+            node_id=node.node_id,
+            data=data,
         )
 
     def _run(self, cmd: ConductorCommand) -> ConductorEvent:

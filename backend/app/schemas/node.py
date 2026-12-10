@@ -224,3 +224,29 @@ class NodeResourceMetrics(BaseModel):
 class NodeMetricsMapResponse(BaseModel):
     metrics: dict[str, NodeResourceMetrics] = Field(default_factory=dict)
     captured_at: str
+
+
+class NodeResourceLimits(BaseModel):
+    min_cpu_cores: float = 0.25
+    max_cpu_cores: float = 2.0
+    step_cpu_cores: float = 0.25
+    min_memory_mb: int = 256
+    max_memory_mb: int = 4096
+    step_memory_mb: int = 128
+    min_pids_limit: int = 64
+    max_pids_limit: int = 1024
+    step_pids_limit: int = 32
+
+
+class NodeResourcesResponse(BaseModel):
+    node_id: str
+    cpu_cores: float
+    memory_mb: int
+    pids_limit: int
+    limits: NodeResourceLimits
+
+
+class ResizeNodeRequest(BaseModel):
+    cpu_cores: float = Field(..., gt=0, examples=[1.0])
+    memory_mb: int = Field(..., gt=0, examples=[1024])
+    pids_limit: int = Field(..., gt=0, examples=[256])

@@ -1,0 +1,15 @@
+meta {
+  name: Get Node Resources
+  type: http
+  seq: 18
+}
+
+get {
+  url: {{baseUrl}}/api/v1/nodes/{{nodeId}}/resources
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{accessToken}}
+}

@@ -37,6 +37,7 @@ export interface NodesSectionProps {
   onNodeAction: (action: NodeAction, nodeId: string) => void;
   onOpenResults: (nodeId: string) => void;
   onOpenLogs: (nodeId: string) => void;
+  onOpenResize: (nodeId: string) => void;
 }
 
 export function NodesSection({
@@ -50,6 +51,7 @@ export function NodesSection({
   onNodeAction,
   onOpenResults,
   onOpenLogs,
+  onOpenResize,
 }: NodesSectionProps) {
   return (
     <SectionAnchor id="nodes">
@@ -175,6 +177,7 @@ export function NodesSection({
                         <WorkerActionsMenu
                           disabled={rowBusy}
                           onAction={(action) => onNodeAction(action, n.node_id)}
+                          onResize={() => onOpenResize(n.node_id)}
                         />
                       </div>
                     </TableCell>

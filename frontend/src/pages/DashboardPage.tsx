@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { LogDialog } from "@/components/LogDialog";
 import { NodeResultsDialog } from "@/components/NodeResultsDialog";
+import { ResizeNodeDialog } from "@/components/ResizeNodeDialog";
 import { BacktestsSection } from "@/components/dashboard/BacktestsSection";
 import { DeployWorkerDialog } from "@/components/dashboard/DeployWorkerDialog";
 import { NodesSection } from "@/components/dashboard/NodesSection";
@@ -48,6 +49,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
   const [deployOpen, setDeployOpen] = useState(false);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
   const [resultsNodeId, setResultsNodeId] = useState<string | null>(null);
+  const [resizeNodeId, setResizeNodeId] = useState<string | null>(null);
   const [pendingNodeActions, setPendingNodeActions] = useState<
     Record<string, NodeAction>
   >({});
@@ -263,6 +265,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
               }
               onOpenResults={setResultsNodeId}
               onOpenLogs={setLogNodeId}
+              onOpenResize={setResizeNodeId}
             />
             <TradesSection
               tradesData={tradesQuery.data}
@@ -337,6 +340,11 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
         nodeId={resultsNodeId}
         open={!!resultsNodeId}
         onOpenChange={(o) => !o && setResultsNodeId(null)}
+      />
+      <ResizeNodeDialog
+        nodeId={resizeNodeId}
+        open={!!resizeNodeId}
+        onOpenChange={(o) => !o && setResizeNodeId(null)}
       />
     </AppShell>
   );
