@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import {
   LoadingRows,
@@ -36,6 +37,13 @@ function formatExchangeLabel(adapter?: string | null): string {
   return adapter ? adapter : "—";
 }
 
+type TradesTab =
+  | "positions"
+  | "orders"
+  | "past_orders"
+  | "closed_positions"
+  | "fills";
+
 export interface TradesSectionProps {
   tradesData?: TradesResponse;
   nodes?: TradingNode[];
@@ -67,6 +75,8 @@ export function TradesSection({
   title = "Trading activity",
   description = "Live open positions, open orders, past orders, closed positions, and fills across running trading nodes.",
 }: TradesSectionProps) {
+  const [activeTab, setActiveTab] = useState<TradesTab>("positions");
+
   const rawPositions = tradesData?.positions ?? [];
   const rawClosedPositions = tradesData?.closed_positions ?? [];
   const rawOrders = tradesData?.orders ?? [];
@@ -138,27 +148,26 @@ export function TradesSection({
     : (tradesData?.total_fills ?? fills.length);
 
   const tradesLimit = Math.max(1, tradesData?.limit ?? TRADES_PAGE_SIZE);
-  const hasMoreTrades = Boolean(tradesData?.has_more);
-  const showTradesPagination = tradesOffset > 0 || hasMoreTrades;
+  const activeTabStats: Record<TradesTab, { rows: number; total: number }> = {
+    positions: { rows: positions.length, total: totalPositions },
+    orders: { rows: orders.length, total: totalOrders },
+    past_orders: { rows: pastOrders.length, total: totalPastOrders },
+    closed_positions: {
+      rows: closedPositions.length,
+      total: totalClosedPositions,
+    },
+    fills: { rows: fills.length, total: totalFills },
+  };
+  const { rows: pageRowCount, total: activeTotalRows } =
+    activeTabStats[activeTab];
+  const hasMoreForTab =
+    !hasClientFilter && tradesOffset + tradesLimit < activeTotalRows;
+  const showTradesPagination = tradesOffset > 0 || hasMoreForTab;
   const tradesPage = Math.floor(tradesOffset / tradesLimit) + 1;
-  const pageRowCount = Math.max(
-    positions.length,
-    closedPositions.length,
-    orders.length,
-    pastOrders.length,
-    fills.length,
-  );
-  const maxTotalRows = Math.max(
-    totalPositions,
-    totalClosedPositions,
-    totalOrders,
-    totalPastOrders,
-    totalFills,
-  );
   const tradesRangeLabel = isLoading
     ? `Page ${tradesPage} · Loading rows ${tradesOffset + 1}–${tradesOffset + tradesLimit}…`
     : pageRowCount > 0
-      ? `Page ${tradesPage} · Showing ${tradesOffset + 1}–${tradesOffset + pageRowCount} of ${maxTotalRows}`
+      ? `Page ${tradesPage} · Showing ${tradesOffset + 1}–${tradesOffset + pageRowCount} of ${activeTotalRows}`
       : `Page ${tradesPage} · Offset ${tradesOffset}`;
 
   const hasAnyFilter = Boolean(
@@ -235,7 +244,15 @@ export function TradesSection({
           </div>
         </CardHeader>
         <CardContent>
-          <Tabs defaultValue="positions">
+          <Tabs
+            value={activeTab}
+            onValueChange={(next) => {
+              setActiveTab(next as TradesTab);
+              if (tradesOffset !== 0) {
+                onChangeTradesOffset(0);
+              }
+            }}
+          >
             <TabsList className="flex-wrap">
               <TabsTrigger value="positions">
                 Open Positions ({totalPositions})
@@ -544,7 +561,7 @@ export function TradesSection({
                   onClick={() =>
                     onChangeTradesOffset(tradesOffset + TRADES_PAGE_SIZE)
                   }
-                  disabled={!hasMoreTrades || isLoading}
+                  disabled={!hasMoreForTab || isLoading}
                 >
                   Next
                   <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
