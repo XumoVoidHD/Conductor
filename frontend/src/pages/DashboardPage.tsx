@@ -3,12 +3,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useLocation } from "react-router-dom";
 import { RefreshCw } from "lucide-react";
 import { toast } from "sonner";
+import { KillSwitchDialog } from "@/components/KillSwitchDialog";
 import { LogDialog } from "@/components/LogDialog";
 import { NodeResultsDialog } from "@/components/NodeResultsDialog";
 import { ResizeNodeDialog } from "@/components/ResizeNodeDialog";
 import { BacktestsSection } from "@/components/dashboard/BacktestsSection";
 import { DeployWorkerDialog } from "@/components/dashboard/DeployWorkerDialog";
 import { NodesSection } from "@/components/dashboard/NodesSection";
+import { OverviewSection } from "@/components/dashboard/OverviewSection";
 import { TradesSection } from "@/components/dashboard/TradesSection";
 import {
   fetchAllBacktests,
@@ -26,7 +28,10 @@ import { SelectMenu } from "@/components/ui/select-menu";
 import {
   api,
   ApiError,
+  type AccountOverviewResponse,
   type NodeMetricsMapResponse,
+  type OverviewMode,
+  type OverviewRange,
   type TradesResponse,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
@@ -50,6 +55,9 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
   const [resultsNodeId, setResultsNodeId] = useState<string | null>(null);
   const [resizeNodeId, setResizeNodeId] = useState<string | null>(null);
+  const [killSwitchOpen, setKillSwitchOpen] = useState(false);
+  const [overviewMode, setOverviewMode] = useState<OverviewMode>("all");
+  const [overviewRange, setOverviewRange] = useState<OverviewRange>("24h");
   const [pendingNodeActions, setPendingNodeActions] = useState<
     Record<string, NodeAction>
   >({});
@@ -104,8 +112,18 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
   const nodeMetricsQuery = useQuery({
     queryKey: ["node-metrics", user?.id],
     queryFn: () => api<NodeMetricsMapResponse>("/api/v1/nodes/metrics"),
-    enabled: activeSection === "nodes",
+    enabled: activeSection === "nodes" || activeSection === "overview",
     refetchInterval: 5_000,
+  });
+
+  const overviewQuery = useQuery({
+    queryKey: ["overview", user?.id, overviewMode, overviewRange],
+    queryFn: () =>
+      api<AccountOverviewResponse>(
+        `/api/v1/overview?mode=${encodeURIComponent(overviewMode)}&range=${encodeURIComponent(overviewRange)}`,
+      ),
+    enabled: activeSection === "overview",
+    refetchInterval: 15_000,
   });
 
   const backtestsQuery = useQuery({
@@ -157,6 +175,8 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     },
     onSettled: async () => {
       await qc.invalidateQueries({ queryKey: ["nodes"] });
+      void qc.invalidateQueries({ queryKey: ["overview"] });
+      void qc.invalidateQueries({ queryKey: ["node-metrics"] });
       void qc.invalidateQueries({ queryKey: ["trades"] });
       void qc.invalidateQueries({ queryKey: ["strategies"] });
     },
@@ -235,6 +255,7 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
           aria-label="Refresh workspace"
           onClick={() => {
             for (const key of [
+              "overview",
               "strategies",
               "nodes",
               "node-metrics",
@@ -250,6 +271,19 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
       </div>
 
       <div className="space-y-10">
+        {activeSection === "overview" && (
+          <OverviewSection
+            overview={overviewQuery.data}
+            mode={overviewMode}
+            range={overviewRange}
+            onChangeMode={setOverviewMode}
+            onChangeRange={setOverviewRange}
+            atLimit={atLimit}
+            onOpenDeploy={() => setDeployOpen(true)}
+            onOpenKillSwitch={() => setKillSwitchOpen(true)}
+          />
+        )}
+
         {activeSection === "nodes" && (
           <>
             <NodesSection
@@ -345,6 +379,12 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
         nodeId={resizeNodeId}
         open={!!resizeNodeId}
         onOpenChange={(o) => !o && setResizeNodeId(null)}
+      />
+      <KillSwitchDialog
+        open={killSwitchOpen}
+        onOpenChange={setKillSwitchOpen}
+        mode={overviewMode}
+        nodes={overviewQuery.data?.nodes ?? []}
       />
     </AppShell>
   );
