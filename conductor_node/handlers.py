@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 
 from conductor_node.control_client import is_control_ready
@@ -135,6 +136,8 @@ class CommandHandler:
                 return self._restart(cmd)
             if cmd.command == "resize":
                 return self._resize(cmd)
+            if cmd.command == "kill_switch":
+                return self._kill_switch(cmd)
             if cmd.command == "run":
                 return self._run(cmd)
             if cmd.command == "status":
@@ -149,7 +152,7 @@ class CommandHandler:
                 status="error",
                 message=(
                     f"unknown command '{cmd.command}' "
-                    "(use deploy, stop, delete, restart, resize, list, run, halt, status, reset)"
+                    "(use deploy, stop, delete, restart, resize, kill_switch, list, run, halt, status, reset)"
                 ),
                 user_id=cmd.user_id,
                 node_id=cmd.node_id,
@@ -355,6 +358,68 @@ class CommandHandler:
                 f"trading node resized to {applied['cpu_cores']} CPU, "
                 f"{applied['memory_mb']} MB RAM, {applied['pids_limit']} PIDs"
             ),
+            user_id=node.user_id,
+            node_id=node.node_id,
+            data=data,
+        )
+
+    def _kill_switch(self, cmd: ConductorCommand) -> ConductorEvent:
+        node = self._get_owned_node(cmd, require_alive=False)
+        if node.runtime == "docker":
+            self._require_docker_container(node)
+
+        close_positions = bool(cmd.payload.get("close_positions", True))
+        stop_container = bool(cmd.payload.get("stop_container", False))
+        control_reply: str | None = None
+
+        if node.is_alive() and is_control_ready(node.control_host, node.control_port):
+            tcp_cmd = "emergency_halt" if close_positions else "emergency_halt no_flatten"
+            control_reply = send_control_command(
+                node.control_host,
+                node.control_port,
+                tcp_cmd,
+                timeout_sec=5.0,
+            )
+            if control_reply.startswith("ERROR unknown command"):
+                # Backwards compatibility for older trading-node containers without emergency_halt.
+                control_reply = send_control_command(
+                    node.control_host,
+                    node.control_port,
+                    "halt",
+                    timeout_sec=5.0,
+                )
+                if control_reply.startswith("ERROR") and "already stopped" not in control_reply.lower():
+                    raise RuntimeError(control_reply)
+            elif control_reply.startswith("ERROR") and "already stopped" not in control_reply.lower():
+                raise RuntimeError(control_reply)
+
+            # Briefly wait for the strategy to reach stopped state so flatten orders flush.
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                try:
+                    status_reply = send_control_command(
+                        node.control_host,
+                        node.control_port,
+                        "status",
+                        timeout_sec=2.0,
+                    )
+                    if _parse_strategy_state(status_reply) != "running":
+                        break
+                except ConnectionError:
+                    break
+                time.sleep(0.25)
+
+        if stop_container and node.is_alive():
+            stop_trading_node(node, graceful=True)
+
+        data = self._node_data(node)
+        if control_reply is not None:
+            data["control_reply"] = control_reply
+        return ConductorEvent(
+            correlation_id=cmd.correlation_id,
+            command=cmd.command,
+            status="ok",
+            message="kill switch executed",
             user_id=node.user_id,
             node_id=node.node_id,
             data=data,

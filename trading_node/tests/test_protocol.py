@@ -735,3 +735,50 @@ def test_snapshot_collects_and_dedups_closed_position_snapshots() -> None:
     assert len(snap['positions']['closed']) == 1
     assert snap['positions']['closed_count'] == 1
     assert snap['positions']['closed'][0]['realized_pnl'] == '0.12000000 USDT'
+
+
+def test_emergency_halt_cancels_orders_closes_positions_and_stops_strategy() -> None:
+    from trading_node.runtime import _emergency_halt_strategy
+
+    primary = Mock()
+    primary.id = 'Strat-000'
+    primary.is_running = True
+
+    cache = SimpleNamespace(
+        orders_open=lambda: [
+            SimpleNamespace(instrument_id='BTCUSDT-PERP.BINANCE', strategy_id='Strat-000'),
+            SimpleNamespace(instrument_id='BTCUSDT-PERP.BINANCE', strategy_id='Strat-000'),
+        ],
+        positions_open=lambda: [
+            SimpleNamespace(instrument_id='ETHUSDT-PERP.BINANCE', strategy_id='Strat-000'),
+        ],
+    )
+    node = Mock()
+    node.trader.strategies.return_value = [primary]
+    node.cache = cache
+
+    state = WorkerState()
+    loop = Mock()
+    loop.call_soon_threadsafe.side_effect = lambda fn: fn()
+
+    with patch('trading_node.runtime._get_strategy', return_value=primary):
+        reply = _handle_command(
+            'emergency_halt',
+            loop=loop,
+            node=node,
+            strategy_id='Strat-000',
+            state=state,
+            stop_event=threading.Event(),
+        )
+    assert reply == 'OK emergency halt requested'
+    primary.cancel_all_orders.assert_called_once_with('BTCUSDT-PERP.BINANCE')
+    primary.close_all_positions.assert_called_once_with('ETHUSDT-PERP.BINANCE')
+    node.trader.stop_strategy.assert_called_once_with('Strat-000')
+
+    # Verify no_flatten skips order cancellation and position closing while still stopping.
+    primary.reset_mock()
+    node.trader.stop_strategy.reset_mock()
+    _emergency_halt_strategy(node, 'Strat-000', flatten=False)
+    primary.cancel_all_orders.assert_not_called()
+    primary.close_all_positions.assert_not_called()
+    node.trader.stop_strategy.assert_called_once_with('Strat-000')

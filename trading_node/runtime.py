@@ -34,7 +34,7 @@ from trading_node.observe import build_log_publisher
 
 GRACEFUL_STRATEGY_STOP_TIMEOUT_SEC = 10.0
 GRACEFUL_STRATEGY_POLL_SEC = 0.1
-KNOWN_COMMANDS = "run, halt, status, reset, shutdown, kill, snapshot, summary"
+KNOWN_COMMANDS = "run, halt, status, reset, shutdown, kill, emergency_halt, snapshot, summary"
 RECENT_LOG_LIMIT = 200
 
 
@@ -226,6 +226,51 @@ def _start_strategy(node: TradingNode, strategy_id: StrategyId) -> None:
 def _kill_node(node: TradingNode) -> None:
     print("KILL SWITCH: immediate node shutdown")
     node.stop()
+
+
+def _emergency_halt_strategy(
+    node: TradingNode,
+    strategy_id: StrategyId,
+    *,
+    flatten: bool = True,
+) -> None:
+    """Cancel open orders, close open positions, and stop all strategies on the node."""
+    strategies = list(node.trader.strategies() or [])
+    primary = _get_strategy(node, strategy_id)
+    if primary is not None and primary not in strategies:
+        strategies.insert(0, primary)
+
+    if flatten and strategies and getattr(node, "cache", None) is not None:
+        by_strategy_id = {s.id: s for s in strategies}
+        fallback_strategy = primary or strategies[0]
+
+        open_orders = list(node.cache.orders_open() or [])
+        seen_cancel: set[tuple[Any, Any]] = set()
+        for order in open_orders:
+            inst_id = getattr(order, "instrument_id", None)
+            if inst_id is None:
+                continue
+            target_strat = by_strategy_id.get(getattr(order, "strategy_id", None), fallback_strategy)
+            key = (target_strat.id, inst_id)
+            if key not in seen_cancel:
+                seen_cancel.add(key)
+                target_strat.cancel_all_orders(inst_id)
+
+        open_positions = list(node.cache.positions_open() or [])
+        seen_close: set[tuple[Any, Any]] = set()
+        for pos in open_positions:
+            inst_id = getattr(pos, "instrument_id", None)
+            if inst_id is None:
+                continue
+            target_strat = by_strategy_id.get(getattr(pos, "strategy_id", None), fallback_strategy)
+            key = (target_strat.id, inst_id)
+            if key not in seen_close:
+                seen_close.add(key)
+                target_strat.close_all_positions(inst_id)
+
+    for s in strategies:
+        if getattr(s, "is_running", False):
+            node.trader.stop_strategy(s.id)
 
 
 async def _graceful_shutdown(
@@ -435,6 +480,17 @@ def _handle_command(
             loop,
         )
         return "OK graceful shutdown started"
+
+    if cmd in ("emergency_halt", "emergency_halt no_flatten"):
+        flatten = cmd == "emergency_halt"
+        strategy = _get_strategy(node, strategy_id)
+        if strategy is None and not (node.trader.strategies() or []):
+            return "ERROR strategy not found"
+        loop.call_soon_threadsafe(
+            lambda: _emergency_halt_strategy(node, strategy_id, flatten=flatten),
+        )
+        state.push_log(f"command={cmd} accepted")
+        return "OK emergency halt requested"
 
     if cmd == "kill":
         with state.lock:
