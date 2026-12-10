@@ -67,8 +67,8 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
                 "flex h-5 w-5 items-center justify-center rounded-[6px] border transition-all duration-150",
                 "peer-focus-visible:ring-2 peer-focus-visible:ring-accent/50 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background",
                 isChecked
-                  ? "border-accent bg-accent text-accent-foreground shadow-glow-sm"
-                  : "border-white/20 bg-white/[0.06] text-transparent shadow-[inset_0_1px_0_hsl(0_0%_100%_/_0.05)] backdrop-blur-sm group-hover:border-white/35 group-hover:bg-white/[0.1]",
+                  ? "border-accent bg-accent text-accent-foreground "
+                  : "border-border bg-muted/40 text-transparent   group-hover:border-border group-hover:bg-muted/40",
               )}
             >
               <Check
@@ -96,7 +96,7 @@ export const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
           <div
             id={tooltipId}
             role="tooltip"
-            className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-2 w-64 translate-y-1 rounded-lg border border-white/15 bg-background/95 px-3 py-2 text-xs font-normal leading-relaxed text-foreground opacity-0 shadow-xl backdrop-blur-xl transition-all duration-150 group-hover/cb:visible group-hover/cb:translate-y-0 group-hover/cb:opacity-100 group-focus-within/cb:visible group-focus-within/cb:translate-y-0 group-focus-within/cb:opacity-100"
+            className="pointer-events-none invisible absolute bottom-full left-0 z-50 mb-2 w-64 translate-y-1 rounded-lg border border-border bg-background/95 px-3 py-2 text-xs font-normal leading-relaxed text-foreground opacity-0 shadow-xl  transition-all duration-150 group-hover/cb:visible group-hover/cb:translate-y-0 group-hover/cb:opacity-100 group-focus-within/cb:visible group-focus-within/cb:translate-y-0 group-focus-within/cb:opacity-100"
           >
             {tooltip}
           </div>

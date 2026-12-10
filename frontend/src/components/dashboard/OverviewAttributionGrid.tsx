@@ -184,7 +184,7 @@ export function OverviewAttributionGrid({
 
         <CardContent className="space-y-3 pt-0">
           {strategyRows.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-8 text-center text-sm text-muted-foreground">
               Deploy a strategy to see per-strategy PnL attribution.
             </div>
           ) : (
@@ -206,7 +206,7 @@ export function OverviewAttributionGrid({
                 return (
                   <div
                     key={row.slug}
-                    className="rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-2.5 transition-colors hover:border-white/15"
+                    className="rounded-xl border border-border bg-muted/40 px-3.5 py-2.5 transition-colors hover:border-border"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -236,7 +236,7 @@ export function OverviewAttributionGrid({
                       </span>
                     </div>
 
-                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                    <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
                       <div
                         className={cn(
                           "h-full rounded-full transition-all",
@@ -244,7 +244,7 @@ export function OverviewAttributionGrid({
                             ? "bg-success"
                             : isNegative
                               ? "bg-destructive"
-                              : "bg-white/25",
+                              : "bg-muted/40",
                         )}
                         style={{ width: `${pct}%` }}
                       />
@@ -268,7 +268,7 @@ export function OverviewAttributionGrid({
             </div>
           )}
 
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.08] pt-3 text-xs text-muted-foreground tabular-nums">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs text-muted-foreground tabular-nums">
             <span>
               Total Realized:{" "}
               <strong
@@ -322,7 +322,7 @@ export function OverviewAttributionGrid({
 
         <CardContent className="space-y-4 pt-0">
           {assetBalances.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-8 text-center text-sm text-muted-foreground">
+            <div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-8 text-center text-sm text-muted-foreground">
               No broker wallet balances reported yet.
             </div>
           ) : (
@@ -338,7 +338,7 @@ export function OverviewAttributionGrid({
                 return (
                   <div
                     key={asset.currency}
-                    className="rounded-xl border border-white/[0.08] bg-white/[0.025] px-3.5 py-2.5"
+                    className="rounded-xl border border-border bg-muted/40 px-3.5 py-2.5"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
@@ -357,7 +357,7 @@ export function OverviewAttributionGrid({
                     </div>
 
                     {sharePct !== null && (
-                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
                         <div
                           className="h-full rounded-full bg-amber-400/80 transition-all"
                           style={{ width: `${Math.max(2, sharePct)}%` }}
@@ -378,7 +378,7 @@ export function OverviewAttributionGrid({
           )}
 
           {accounts.length > 0 && (
-            <div className="space-y-2 border-t border-white/[0.08] pt-3">
+            <div className="space-y-2 border-t border-border pt-3">
               <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
                 <Layers className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Broker Accounts ({accounts.length})</span>
@@ -387,7 +387,7 @@ export function OverviewAttributionGrid({
                 {accounts.map((acct) => (
                   <div
                     key={acct.account_key}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/[0.06] bg-white/[0.02] px-3 py-2 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
                   >
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-foreground">

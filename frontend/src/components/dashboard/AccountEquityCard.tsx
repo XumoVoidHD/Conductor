@@ -245,7 +245,7 @@ export function AccountEquityCard({
         )}
 
         {accounts.length > 0 && (
-          <div className="border-t border-white/[0.08] pt-4">
+          <div className="border-t border-border pt-4">
             <div className="mb-2.5 flex items-center gap-2 text-xs font-medium uppercase tracking-wider text-muted-foreground">
               <Wallet className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
               Connected broker accounts ({accounts.length})
@@ -254,7 +254,7 @@ export function AccountEquityCard({
               {accounts.map((acc) => (
                 <div
                   key={acc.account_key}
-                  className="rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3"
+                  className="rounded-xl border border-border bg-muted/40 px-3.5 py-3"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="truncate text-sm font-medium text-foreground">
@@ -281,7 +281,7 @@ export function AccountEquityCard({
                       {acc.balances.slice(0, 4).map((b) => (
                         <span
                           key={b.currency}
-                          className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
+                          className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-muted-foreground"
                         >
                           {formatNumber(b.total, 4)} {b.currency}
                         </span>

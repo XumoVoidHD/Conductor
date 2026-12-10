@@ -279,7 +279,7 @@ export function WorstDrawdownsCard({
                       {ep.drawdownPct.toFixed(2)}%
                     </TableCell>
                     <TableCell>
-                      <div className="h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-muted/40">
                         <div
                           className="h-full rounded-full bg-gradient-to-r from-destructive/70 to-destructive"
                           style={{ width: `${widthPct}%` }}

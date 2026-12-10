@@ -7,19 +7,19 @@ const TONE_STYLES: Record<
   { fill: string; thumb: string; ring: string }
 > = {
   sky: {
-    fill: "bg-sky-400 shadow-[0_0_10px_rgba(56,189,248,0.45)]",
-    thumb: "border-sky-300 bg-sky-400 shadow-[0_0_12px_rgba(56,189,248,0.65)]",
+    fill: "bg-sky-400 ",
+    thumb: "border-sky-300 bg-sky-400 ",
     ring: "peer-focus-visible:ring-sky-400/50",
   },
   amber: {
-    fill: "bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.45)]",
-    thumb: "border-amber-300 bg-amber-400 shadow-[0_0_12px_rgba(251,191,36,0.65)]",
+    fill: "bg-amber-400 ",
+    thumb: "border-amber-300 bg-amber-400 ",
     ring: "peer-focus-visible:ring-amber-400/50",
   },
   emerald: {
-    fill: "bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.45)]",
+    fill: "bg-emerald-400 ",
     thumb:
-      "border-emerald-300 bg-emerald-400 shadow-[0_0_12px_rgba(52,211,153,0.65)]",
+      "border-emerald-300 bg-emerald-400 ",
     ring: "peer-focus-visible:ring-emerald-400/50",
   },
 };
@@ -62,7 +62,7 @@ export function Slider({
         className,
       )}
     >
-      <div className="relative h-2 w-full overflow-hidden rounded-full border border-white/10 bg-white/[0.06]">
+      <div className="relative h-2 w-full overflow-hidden rounded-full border border-border bg-muted/40">
         <div
           className={cn("h-full rounded-full transition-[width] duration-75", styles.fill)}
           style={{ width: `${pct}%` }}

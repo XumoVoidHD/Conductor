@@ -71,7 +71,7 @@ export function OverviewSection({
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="font-heading text-2xl font-bold tracking-tight">
-            <span className="gradient-text">Account Overview</span>
+            <span>Account Overview</span>
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Live account equity, running strategies, and emergency fleet
@@ -83,7 +83,7 @@ export function OverviewSection({
           <div
             role="group"
             aria-label="Filter overview by trading mode"
-            className="inline-flex items-center gap-0.5 rounded-xl border border-white/10 bg-white/[0.04] p-1"
+            className="inline-flex items-center gap-0.5 rounded-xl border border-border bg-muted/40 p-1"
           >
             {(
               [
@@ -124,7 +124,7 @@ export function OverviewSection({
             variant="destructive"
             disabled={activeForKillSwitch === 0}
             onClick={onOpenKillSwitch}
-            className="shadow-[0_0_20px_rgba(239,68,68,0.28)]"
+            className=""
           >
             <OctagonAlert className="h-3.5 w-3.5" aria-hidden="true" />
             Kill Switch ({activeForKillSwitch})
@@ -213,7 +213,7 @@ export function OverviewSection({
             </span>
           </div>
           <div className="mt-2.5 space-y-1.5">
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-white/[0.08]">
+            <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
               <div
                 className="h-full rounded-full bg-accent transition-all"
                 style={{ width: `${quotaPct}%` }}

@@ -149,7 +149,7 @@ export function NodeResultsDialog({
                 Trading Results
                 {data ? (
                   data.reachable ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-success">
+                    <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
                       <span
                         className="h-1.5 w-1.5 animate-pulse rounded-full bg-success"
                         aria-hidden="true"
@@ -166,7 +166,7 @@ export function NodeResultsDialog({
               <DialogDescription>
                 {nodeId ? (
                   <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <code className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-xs text-accent">
+                    <code className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-accent">
                       {nodeId}
                     </code>
                     {data ? (
@@ -335,19 +335,19 @@ export function NodeResultsDialog({
               </div>
 
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
+                <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
                   <p className="field-label">Avg Win</p>
                   <p className="mt-1 text-sm font-semibold text-success tabular-nums">
                     {formatSignedCurrency(m.avg_win, currency)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
+                <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
                   <p className="field-label">Avg Loss</p>
                   <p className="mt-1 text-sm font-semibold text-destructive tabular-nums">
                     {formatSignedCurrency(m.avg_loss, currency)}
                   </p>
                 </div>
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
+                <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
                   <p className="field-label">Largest Win / Loss</p>
                   <p className="mt-1 text-xs font-semibold tabular-nums">
                     <span className="text-success">
@@ -359,7 +359,7 @@ export function NodeResultsDialog({
                     </span>
                   </p>
                 </div>
-                <div className="rounded-xl border border-white/[0.08] bg-white/[0.03] px-4 py-3">
+                <div className="rounded-xl border border-border bg-muted/40 px-4 py-3">
                   <p className="field-label">Streaks & Avg Duration</p>
                   <p className="mt-1 text-sm font-semibold text-foreground tabular-nums">
                     {m.max_win_streak}W / {m.max_loss_streak}L

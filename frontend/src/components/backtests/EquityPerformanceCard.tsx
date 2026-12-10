@@ -242,7 +242,7 @@ export function EquityPerformanceCard({
                 "rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
                 showBalance
                   ? "border-sky-400/40 bg-sky-400/15 text-sky-300"
-                  : "border-white/10 bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                  : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
               )}
             >
               Cash Balance
@@ -257,7 +257,7 @@ export function EquityPerformanceCard({
                 "rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer",
                 showDdBands
                   ? "border-destructive/40 bg-destructive/15 text-destructive"
-                  : "border-white/10 bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                  : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
               )}
             >
               DD Bands

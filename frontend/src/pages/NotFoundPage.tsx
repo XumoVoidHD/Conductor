@@ -34,7 +34,7 @@ export function NotFoundPage() {
             </h1>
             <p className="text-sm text-muted-foreground">
               No route matches{" "}
-              <code className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-xs text-foreground">
+              <code className="rounded bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-foreground">
                 {location.pathname}
               </code>
               .

@@ -372,7 +372,7 @@ export function BacktestResultsPage() {
                 <h1 className="font-heading text-2xl font-bold tracking-tight text-foreground">
                   {job.strategy_name || job.strategy_slug}
                 </h1>
-                <code className="rounded-md border border-white/10 bg-white/[0.05] px-2 py-0.5 text-xs font-medium text-foreground">
+                <code className="rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs font-medium text-foreground">
                   {job.symbol}
                 </code>
                 <Badge variant="secondary">{job.timeframe}</Badge>
@@ -636,7 +636,7 @@ export function BacktestResultsPage() {
                     : "No closed trades"}
                 </p>
                 {totalWinsLosses > 0 && (
-                  <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-white/[0.06]">
+                  <div className="mt-2 flex h-1.5 w-full overflow-hidden rounded-full bg-muted/40">
                     <div
                       className="bg-success/85"
                       style={{ width: `${winBarPct}%` }}
@@ -725,7 +725,7 @@ export function BacktestResultsPage() {
                     </CardHeader>
                     <CardContent>
                       {highlightItems.length === 0 ? (
-                        <div className="flex h-[250px] items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-6 text-center text-xs text-muted-foreground">
+                        <div className="flex h-[250px] items-center justify-center rounded-xl border border-dashed border-border bg-muted/40 px-6 text-center text-xs text-muted-foreground">
                           No detailed tearsheet highlights are available for this run yet.
                         </div>
                       ) : (
@@ -733,7 +733,7 @@ export function BacktestResultsPage() {
                           {highlightItems.map((item) => (
                             <div
                               key={item.key}
-                              className="rounded-lg border border-white/[0.07] bg-white/[0.03] px-3 py-2.5"
+                              className="rounded-lg border border-border bg-muted/40 px-3 py-2.5"
                             >
                               <p
                                 className="truncate text-[11px] font-medium text-muted-foreground"

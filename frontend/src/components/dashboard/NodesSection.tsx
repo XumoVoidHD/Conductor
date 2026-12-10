@@ -100,7 +100,7 @@ export function NodesSection({
                   return (
                   <TableRow key={n.node_id}>
                     <TableCell>
-                      <code className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-accent">
+                      <code className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-accent">
                         {n.node_id}
                       </code>
                     </TableCell>

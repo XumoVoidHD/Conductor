@@ -42,7 +42,7 @@ function JsonInput({
         id={id}
         rows={4}
         required={required}
-        className="w-full rounded-lg border border-white/10 bg-background p-3 font-mono text-xs"
+        className="w-full rounded-lg border border-border bg-background p-3 font-mono text-xs"
         ref={inputRef}
         value={text}
         aria-invalid={!!error}

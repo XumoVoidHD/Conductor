@@ -539,7 +539,7 @@ export function TradesSection({
             </TabsContent>
           </Tabs>
           {showTradesPagination ? (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4 text-xs text-muted-foreground">
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs text-muted-foreground">
               <span className="tabular-nums">{tradesRangeLabel}</span>
               <div className="flex items-center gap-2">
                 <Button

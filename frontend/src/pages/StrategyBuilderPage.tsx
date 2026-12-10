@@ -609,19 +609,19 @@ export function StrategyBuilderPage() {
                   <DropdownMenu.Content
                     align="start"
                     sideOffset={6}
-                    className="z-50 min-w-44 rounded-xl border border-white/15 bg-surface-elevated/95 p-1.5 text-foreground shadow-2xl backdrop-blur-xl"
+                    className="z-50 min-w-44 rounded-xl border border-border bg-surface-elevated p-1.5 text-foreground shadow-2xl "
                   >
                     <DropdownMenu.Item
                       onSelect={() => {
                         setRenameValue(name);
                         requestAnimationFrame(() => setRenameDialogOpen(true));
                       }}
-                      className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium outline-none transition-colors hover:bg-white/10 focus:bg-white/10"
+                      className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-xs font-medium outline-none transition-colors hover:bg-muted/40 focus:bg-muted/40"
                     >
                       <Pencil className="h-3.5 w-3.5 text-muted-foreground" />
                       Rename draft
                     </DropdownMenu.Item>
-                    <DropdownMenu.Separator className="my-1 h-px bg-white/[0.08]" />
+                    <DropdownMenu.Separator className="my-1 h-px bg-muted/40" />
                     <DropdownMenu.Item
                       disabled={deleteDraft.isPending}
                       onSelect={() => deleteDraft.mutate(activeDraft.id)}
@@ -723,7 +723,7 @@ export function StrategyBuilderPage() {
         <div className="grid gap-5 lg:grid-cols-[360px_1fr]">
           {/* Left Pane: Stub Chat Window (No AI) */}
           <Card className="flex h-[680px] flex-col">
-            <CardHeader className="border-b border-white/[0.06] pb-3">
+            <CardHeader className="border-b border-border pb-3">
               <div className="flex items-center justify-between gap-2">
                 <CardTitle className="flex items-center gap-2 text-base">
                   <MessageSquare className="h-4 w-4 text-accent" />
@@ -737,7 +737,7 @@ export function StrategyBuilderPage() {
             </CardHeader>
             <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-4">
               {isViewingReadonly ? (
-                <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/10 p-6 text-center text-xs text-muted-foreground">
+                <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted-foreground">
                   <Lock className="mb-2 h-5 w-5 text-muted-foreground/70" />
                   <p className="font-medium text-foreground">
                     Default strategy (read-only)
@@ -751,7 +751,7 @@ export function StrategyBuilderPage() {
                 <>
                   <div className="flex-1 space-y-3 overflow-y-auto pr-1">
                     {!activeDraft || activeDraft.messages.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-white/10 p-4 text-xs text-muted-foreground">
+                      <p className="rounded-xl border border-dashed border-border p-4 text-xs text-muted-foreground">
                         Write strategy notes or prompts here. In the next phase,
                         an AI assistant will read this thread and update the
                         code on the right.
@@ -763,10 +763,10 @@ export function StrategyBuilderPage() {
                           className={
                             msg.role === "user"
                               ? "ml-6 rounded-xl border border-accent/25 bg-accent/10 p-3 text-xs"
-                              : "mr-6 rounded-xl border border-white/10 bg-white/[0.04] p-3 text-xs text-muted-foreground"
+                              : "mr-6 rounded-xl border border-border bg-muted/40 p-3 text-xs text-muted-foreground"
                           }
                         >
-                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider opacity-70">
+                          <div className="mb-1 text-[11px] font-medium opacity-70">
                             {msg.role === "user"
                               ? user?.username || "You"
                               : "Assistant"}
@@ -871,7 +871,7 @@ export function StrategyBuilderPage() {
                     </span>
                   </div>
 
-                  <div className="overflow-hidden rounded-xl border border-white/10">
+                  <div className="overflow-hidden rounded-xl border border-border">
                     <CodeMirror
                       id="strategy-source-editor"
                       aria-label="Strategy Python Source"
@@ -959,7 +959,7 @@ export function StrategyBuilderPage() {
                       />
                     </>
                   ) : (
-                    <div className="rounded-xl border border-dashed border-white/15 p-6 text-sm text-muted-foreground">
+                    <div className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
                       Click <strong>Validate</strong> on a valid strategy first
                       to preview its generated config parameters.
                     </div>
@@ -968,7 +968,7 @@ export function StrategyBuilderPage() {
 
                 <TabsContent value="backtest" className="space-y-5">
                   {isViewingReadonly ? (
-                    <div className="rounded-xl border border-dashed border-white/15 p-6 text-sm text-muted-foreground">
+                    <div className="rounded-xl border border-dashed border-border p-6 text-sm text-muted-foreground">
                       Built-in default strategies cannot be published from the
                       Builder. Run backtests for{" "}
                       <code className="font-mono text-foreground">
@@ -1054,8 +1054,8 @@ export function StrategyBuilderPage() {
                     </Button>
                   </div>
 
-                  <div className="space-y-2 border-t border-white/[0.06] pt-4">
-                    <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  <div className="space-y-2 border-t border-border pt-4">
+                    <div className="flex items-center gap-2 text-xs font-mediumr text-muted-foreground">
                       <FlaskConical className="h-3.5 w-3.5" />
                       Recent Draft Backtests
                     </div>
@@ -1068,7 +1068,7 @@ export function StrategyBuilderPage() {
                         {draftJobs.slice(0, 8).map((job) => (
                           <div
                             key={job.id}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.02] px-3 py-2 text-xs"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
                           >
                             <div className="flex items-center gap-2">
                               <BacktestStatusBadge status={job.status} />
@@ -1128,7 +1128,7 @@ export function StrategyBuilderPage() {
             </div>
 
             {newScaffold && (
-              <div className="rounded-xl border border-white/10 bg-white/[0.03] p-4 text-xs">
+              <div className="rounded-xl border border-border bg-muted/40 p-4 text-xs">
                 <p className="field-label mb-2.5">Generated scaffold</p>
                 <dl className="grid grid-cols-2 gap-y-2 font-mono text-[11px]">
                   <dt className="text-muted-foreground">Config class</dt>
@@ -1145,7 +1145,7 @@ export function StrategyBuilderPage() {
               </div>
             )}
 
-            <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
               <Button
                 type="button"
                 variant="outline"
@@ -1231,7 +1231,7 @@ export function StrategyBuilderPage() {
                       "rounded-xl border p-3.5 text-left transition-all cursor-pointer",
                       !isPublic
                         ? "border-accent/50 bg-accent/10"
-                        : "border-white/10 bg-white/[0.03] hover:border-white/20",
+                        : "border-border bg-muted/40 hover:border-border",
                     )}
                   >
                     <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -1250,7 +1250,7 @@ export function StrategyBuilderPage() {
                       "rounded-xl border p-3.5 text-left transition-all cursor-pointer",
                       isPublic
                         ? "border-accent/50 bg-accent/10"
-                        : "border-white/10 bg-white/[0.03] hover:border-white/20",
+                        : "border-border bg-muted/40 hover:border-border",
                     )}
                   >
                     <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -1264,7 +1264,7 @@ export function StrategyBuilderPage() {
                   </button>
                 </div>
 
-                <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3.5">
+                <div className="rounded-xl border border-border bg-muted/40 p-3.5">
                   <Checkbox
                     checked={isPublic && allowSourceView}
                     disabled={!isPublic}
@@ -1283,13 +1283,13 @@ export function StrategyBuilderPage() {
                 </div>
               </div>
             ) : (
-              <div className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3 text-xs text-muted-foreground">
+              <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/40 px-3.5 py-3 text-xs text-muted-foreground">
                 <Lock className="h-3.5 w-3.5 shrink-0 text-accent" />
                 This strategy will be published privately to your account.
               </div>
             )}
 
-            <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
               <Button
                 type="button"
                 variant="outline"
@@ -1331,7 +1331,7 @@ export function StrategyBuilderPage() {
                 onChange={(e) => setRenameValue(e.target.value)}
               />
             </div>
-            <div className="flex justify-end gap-2 border-t border-white/[0.08] pt-4">
+            <div className="flex justify-end gap-2 border-t border-border pt-4">
               <Button
                 type="button"
                 variant="outline"

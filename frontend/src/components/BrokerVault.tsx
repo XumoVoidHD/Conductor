@@ -345,7 +345,7 @@ export function BrokerVault() {
           {(showForm || editingId) && (
             <form
               onSubmit={handleCreateBroker}
-              className="space-y-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5"
+              className="space-y-4 rounded-xl border border-border bg-muted/40 p-5"
             >
               <div className="grid gap-4 sm:grid-cols-3">
                 <div>
@@ -579,7 +579,7 @@ export function BrokerVault() {
                         placeholder="USD"
                       />
                     </div>
-                    <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-white/10 bg-white/[0.04] px-3 text-xs text-muted-foreground">
+                    <label className="flex h-11 cursor-pointer items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 text-xs text-muted-foreground">
                       <input
                         type="checkbox"
                         checked={ibUseRth}
@@ -602,7 +602,7 @@ export function BrokerVault() {
                 <textarea
                   id="broker-metadata"
                   rows={4}
-                  className="w-full rounded-lg border border-white/10 bg-background p-3 font-mono text-xs"
+                  className="w-full rounded-lg border border-border bg-background p-3 font-mono text-xs"
                   value={advancedMetadata}
                   onChange={(e) => setAdvancedMetadata(e.target.value)}
                   placeholder={
@@ -728,7 +728,7 @@ export function BrokerVault() {
                             {maskedEntries.map(([k, v]) => (
                               <code
                                 key={k}
-                                className="rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 font-mono text-[11px] text-foreground/90"
+                                className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-foreground/90"
                               >
                                 {k}: {String(v)}
                               </code>

@@ -4,194 +4,93 @@
 
 @layer base {
   :root {
-    /* Black + green OLED */
-    --background: 222 47% 4%;
-    --foreground: 210 40% 98%;
-    --card: 228 35% 8%;
-    --card-foreground: 210 40% 98%;
-    --surface: 228 30% 9%;
-    --surface-elevated: 228 28% 11%;
-    --muted: 228 25% 14%;
-    --muted-foreground: 215 16% 62%;
-    --border: 0 0% 100%;
-    --primary: 222 47% 11%;
-    --primary-foreground: 210 40% 98%;
-    --secondary: 228 25% 12%;
-    --secondary-foreground: 215 16% 78%;
-    --accent: 142 71% 45%;
-    --accent-foreground: 222 47% 6%;
-    --success: 142 71% 45%;
-    --success-foreground: 142 80% 92%;
-    --destructive: 0 72% 58%;
-    --destructive-foreground: 0 0% 100%;
-    --ring: 142 71% 45%;
-    --radius: 0.875rem;
-    --glass-bg: 0 0% 100% / 0.06;
-    --glass-border: 0 0% 100% / 0.1;
-    --glass-highlight: 0 0% 100% / 0.04;
+    --background: 222 25% 8%;
+    --foreground: 216 24% 93%;
+    --card: 222 23% 11%;
+    --card-foreground: 216 24% 93%;
+    --surface: 222 26% 9%;
+    --surface-elevated: 220 22% 15%;
+    --muted: 220 20% 18%;
+    --muted-foreground: 216 14% 65%;
+    --border: 219 19% 23%;
+    --primary: 222 67% 76%;
+    --primary-foreground: 224 35% 13%;
+    --secondary: 220 20% 18%;
+    --secondary-foreground: 216 24% 93%;
+    --accent: 222 67% 76%;
+    --accent-foreground: 224 35% 13%;
+    --success: 159 49% 63%;
+    --success-foreground: 159 49% 92%;
+    --destructive: 355 72% 73%;
+    --destructive-foreground: 355 45% 12%;
+    --ring: 222 67% 76%;
+    --radius: 0.5rem;
   }
 
-  * {
-    @apply border-border/10;
+  * { @apply border-border; }
+  html { color-scheme: dark; scroll-padding-top: 5rem; }
+  body { @apply min-h-screen bg-background font-sans text-sm leading-relaxed text-foreground antialiased; }
+  h1, h2, h3, h4 { @apply font-heading tracking-tight; text-wrap: balance; }
+  button, input, select, textarea { font: inherit; }
+  button, a, input, select, textarea, summary { -webkit-tap-highlight-color: transparent; }
+  :where(button, a, input, select, textarea, summary):focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 3px;
   }
-
-  html {
-    @apply scroll-smooth;
-    color-scheme: dark;
+  input, textarea { caret-color: hsl(var(--accent)); }
+  input[aria-invalid="true"], textarea[aria-invalid="true"], button[aria-invalid="true"] {
+    border-color: hsl(var(--destructive));
   }
-
-  body {
-    @apply min-h-screen bg-background font-sans text-[15px] leading-relaxed text-foreground antialiased;
-    background-image:
-      radial-gradient(ellipse 70% 45% at 50% -15%, hsl(142 71% 25% / 0.2), transparent),
-      radial-gradient(ellipse 50% 35% at 100% 60%, hsl(142 60% 20% / 0.1), transparent),
-      radial-gradient(ellipse 40% 30% at 0% 80%, hsl(142 50% 15% / 0.08), transparent);
-  }
-
-  select,
-  select option {
-    background-color: hsl(228 35% 9%);
-    color: hsl(var(--foreground));
-  }
-
-  select option:checked {
-    background-color: hsl(228 30% 13%);
-    color: hsl(var(--foreground));
-  }
-
-  h1,
-  h2,
-  h3,
-  h4 {
-    @apply font-heading tracking-tight;
-  }
-
-  code,
-  .font-data {
-    @apply font-mono text-[0.8125rem];
-  }
-
-  ::selection {
-    background: hsl(var(--accent) / 0.25);
-    color: hsl(var(--foreground));
-  }
-
-  /* Custom OLED glass channel scrollbar */
-  *::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-
-  *::-webkit-scrollbar-track {
-    background: hsl(0 0% 100% / 0.035);
-  }
-
-  *::-webkit-scrollbar-track:vertical {
-    border-left: 1px solid hsl(0 0% 100% / 0.07);
-  }
-
-  *::-webkit-scrollbar-track:horizontal {
-    border-top: 1px solid hsl(0 0% 100% / 0.07);
-  }
-
-  *::-webkit-scrollbar-corner {
-    background: hsl(0 0% 100% / 0.035);
-  }
-
-  *::-webkit-scrollbar-thumb {
-    border: 2px solid transparent;
-    border-radius: 9999px;
-    background-color: hsl(0 0% 100% / 0.22);
-    background-clip: content-box;
-  }
-
-  *::-webkit-scrollbar-thumb:hover {
-    background-color: hsl(0 0% 100% / 0.42);
-  }
-
-  *::-webkit-scrollbar-thumb:active {
-    background-color: hsl(0 0% 100% / 0.56);
-  }
-
-  @supports not selector(::-webkit-scrollbar) {
-    * {
-      scrollbar-width: thin;
-      scrollbar-color: hsl(0 0% 100% / 0.24) hsl(0 0% 100% / 0.035);
-    }
-  }
+  select, select option { background: hsl(var(--surface-elevated)); color: hsl(var(--foreground)); }
+  code, .font-data { @apply font-mono text-[0.8125rem]; }
+  ::selection { background: hsl(var(--accent) / 0.25); color: hsl(var(--foreground)); }
+  * { scrollbar-width: thin; scrollbar-color: hsl(var(--border)) transparent; }
 }
 
 @layer components {
-  .glass {
-    @apply rounded-xl border border-white/10 bg-white/[0.06] shadow-glass backdrop-blur-glass;
-  }
-
-  .glass-strong {
-    @apply rounded-xl border border-white/[0.12] bg-white/[0.09] shadow-glass backdrop-blur-glass;
-  }
-
-  .glass-subtle {
-    @apply rounded-lg border border-white/[0.08] bg-white/[0.04] backdrop-blur-md;
-  }
-
+  .panel { @apply rounded-xl border border-border/80 bg-card text-card-foreground; }
+  .panel-header { @apply flex flex-wrap items-start justify-between gap-3 border-b border-border/60 px-5 py-4 sm:px-6; }
+  .panel-body { @apply p-5 sm:p-6; }
+  /* Compatibility names keep existing feature components on the same surface system. */
+  .glass { @apply rounded-xl border border-border/80 bg-card; }
+  .glass-strong { @apply rounded-xl border border-border bg-surface-elevated shadow-overlay; }
+  .glass-subtle { @apply rounded-lg border border-border/60 bg-surface; }
   .glass-input {
-    @apply rounded-lg border border-white/10 bg-white/[0.05] text-foreground shadow-[inset_0_1px_0_hsl(0_0%_100%_/_0.04)] backdrop-blur-sm transition-[border-color,background-color,box-shadow] duration-200 placeholder:text-muted-foreground/60 focus-visible:border-accent/40 focus-visible:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/30;
+    @apply rounded-md border border-border bg-background/60 text-foreground transition-colors duration-150 placeholder:text-muted-foreground hover:border-muted-foreground/50 focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/20 disabled:cursor-not-allowed disabled:opacity-50;
   }
-
-  .panel {
-    @apply glass text-card-foreground;
-  }
-
-  .panel-header {
-    @apply flex flex-wrap items-start justify-between gap-3 border-b border-white/[0.08] px-6 py-5;
-  }
-
-  .panel-body {
-    @apply p-6;
-  }
-
-  .field-label {
-    @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground;
-  }
-
-  .data-cell {
-    @apply font-mono text-[0.8125rem] text-foreground/90;
-  }
-
-  .brand-mark {
-    @apply font-heading text-xl font-bold tracking-[-0.03em] text-foreground;
-  }
-
-  .brand-mark span {
-    @apply text-accent;
-  }
-
-  .gradient-text {
-    @apply bg-gradient-to-r from-foreground via-foreground to-muted-foreground bg-clip-text text-transparent;
-  }
-
+  .field-label { @apply text-xs font-medium leading-5 text-secondary-foreground; }
+  .data-cell { @apply font-mono text-xs tabular-nums text-foreground/90; }
+  .brand-mark { @apply font-heading text-lg font-semibold tracking-[-0.035em] text-foreground; }
+  .brand-mark span { @apply text-foreground; }
   .nav-pill {
-    @apply inline-flex h-9 items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.04] px-4 text-xs font-medium text-muted-foreground backdrop-blur-sm transition-all duration-200 hover:border-white/15 hover:bg-white/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40;
+    @apply inline-flex min-h-9 items-center gap-2 rounded-md border border-transparent px-3 text-sm font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted/50 hover:text-foreground;
   }
-
-  .stat-glass {
-    @apply glass-subtle relative overflow-hidden px-5 py-4 transition-all duration-300 hover:border-white/15 hover:bg-white/[0.06];
+  .nav-pill[aria-current="page"] { @apply border-border bg-surface-elevated text-foreground; }
+  .stat-glass { @apply rounded-xl border border-border/80 bg-card px-5 py-4; }
+  .workspace-link {
+    @apply flex min-h-10 items-center gap-3 rounded-md px-3 py-2 text-[13px] font-medium text-muted-foreground transition-colors duration-150 hover:bg-muted/50 hover:text-foreground;
   }
-
-  .stat-glass::before {
-    content: "";
-    @apply pointer-events-none absolute inset-0 bg-gradient-to-br from-white/[0.06] to-transparent opacity-0 transition-opacity duration-300;
-  }
-
-  .stat-glass:hover::before {
-    @apply opacity-100;
-  }
+  .workspace-link[aria-current="page"] { @apply bg-accent/10 text-accent; }
+  .workspace-link svg { @apply h-[18px] w-[18px] shrink-0; }
+  .page-heading { @apply text-2xl font-semibold leading-tight tracking-[-0.025em] sm:text-[28px]; }
+  .page-description { @apply mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground; }
+  .page-toolbar { @apply mb-6 flex flex-wrap items-center justify-between gap-3; }
+  .segmented-control { @apply inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-border/70 bg-background/60 p-1; }
+  .segmented-item { @apply inline-flex min-h-8 items-center justify-center gap-1.5 rounded-md px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50; }
+  .segmented-item[aria-pressed="true"] { @apply bg-muted text-foreground; }
+  .empty-state { @apply flex min-h-44 flex-col items-center justify-center gap-3 px-6 py-10 text-center; }
+  .empty-state-icon { @apply flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-muted/40 text-muted-foreground; }
+  .metric-strip { @apply grid gap-px overflow-hidden rounded-xl border border-border/80 bg-border/60 sm:grid-cols-2 xl:grid-cols-4; }
+  .metric-strip > div { @apply min-w-0 bg-card p-5; }
+  .metric-value { @apply mt-3 text-[26px] font-semibold leading-tight tabular-nums tracking-[-0.025em]; }
+  .code-workspace .cm-editor { @apply bg-background text-[13px]; }
+  .code-workspace .cm-gutters { @apply border-r border-border/60 bg-surface text-muted-foreground; }
+  .code-workspace .cm-activeLine, .code-workspace .cm-activeLineGutter { @apply bg-muted/30; }
+  .skip-link { @apply fixed left-4 top-4 z-[100] -translate-y-24 rounded-md bg-accent px-4 py-2 font-medium text-accent-foreground focus:translate-y-0; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  *, *::before, *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;

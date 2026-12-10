@@ -120,7 +120,7 @@ export function MetricsBreakdownTab({
                 "rounded-full border px-3 py-1 text-xs font-medium transition-all cursor-pointer",
                 selectedCategory === "all"
                   ? "border-accent/40 bg-accent/15 text-accent"
-                  : "border-white/10 bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                  : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
               )}
             >
               All ({totalMetricCount})
@@ -135,7 +135,7 @@ export function MetricsBreakdownTab({
                   "rounded-full border px-3 py-1 text-xs font-medium transition-all cursor-pointer",
                   selectedCategory === cat.id
                     ? "border-accent/40 bg-accent/15 text-accent"
-                    : "border-white/10 bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                    : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
                 )}
               >
                 {cat.title} ({cat.items.length})
@@ -225,7 +225,7 @@ export function MetricsBreakdownTab({
               {configEntries.map(([k, v]) => (
                 <div
                   key={k}
-                  className="rounded-lg border border-white/[0.08] bg-white/[0.03] px-3.5 py-2.5"
+                  className="rounded-lg border border-border bg-muted/40 px-3.5 py-2.5"
                 >
                   <p className="field-label truncate" title={k}>
                     {k}

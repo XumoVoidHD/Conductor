@@ -30,7 +30,7 @@ createRoot(document.getElementById("root")!).render(
             toastOptions={{
               classNames: {
                 toast:
-                  "rounded-xl border border-white/10 bg-white/[0.08] text-foreground shadow-glass backdrop-blur-xl font-sans",
+                  "rounded-lg border border-border bg-surface-elevated text-foreground shadow-overlay font-sans",
               },
             }}
           />

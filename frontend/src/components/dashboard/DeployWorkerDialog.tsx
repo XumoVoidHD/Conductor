@@ -347,7 +347,7 @@ export function DeployWorkerDialog({
               <div className="mt-3 flex items-center justify-between gap-3">
                 <Label className="mb-0">Environment</Label>
                 <div
-                  className="inline-flex rounded-full border border-white/10 bg-white/[0.05] p-1 backdrop-blur-md"
+                  className="inline-flex rounded-full border border-border bg-muted/40 p-1 "
                   role="tablist"
                   aria-label="Trading mode"
                 >
@@ -364,11 +364,11 @@ export function DeployWorkerDialog({
                       aria-selected={mode === item.id}
                       onClick={() => onChangeMode(item.id)}
                       className={cn(
-                        "min-w-[5rem] rounded-full px-3.5 py-1.5 text-[11px] font-semibold uppercase tracking-wide transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
+                        "min-w-[5rem] rounded-full px-3.5 py-1.5 text-xs font-medium transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40",
                         mode === item.id
                           ? item.id === "live"
-                            ? "bg-amber-400 text-zinc-950 shadow-glow-sm"
-                            : "bg-accent text-accent-foreground shadow-glow-sm"
+                            ? "bg-amber-400 text-zinc-950 "
+                            : "bg-accent text-accent-foreground "
                           : "text-muted-foreground hover:text-foreground",
                       )}
                     >
@@ -379,7 +379,7 @@ export function DeployWorkerDialog({
               </div>
 
               {/* 1. Strategy selection */}
-              <div className="mt-4 flex flex-col gap-1.5 border-t border-white/[0.06] pt-3">
+              <div className="mt-4 flex flex-col gap-1.5 border-t border-border pt-3">
                 <Label htmlFor="deploy-strategy-select" className="mb-0">
                   Strategy
                 </Label>
@@ -402,7 +402,7 @@ export function DeployWorkerDialog({
               </div>
 
               {/* 2. Strategy configuration */}
-              <div className="mt-4 border-t border-white/[0.06] pt-3">
+              <div className="mt-4 border-t border-border pt-3">
                 <DeploymentConfig
                   strategy={selectedStrategy}
                   value={
@@ -417,7 +417,7 @@ export function DeployWorkerDialog({
               </div>
 
               {/* 3. Broker profile */}
-              <div className="mt-4 flex flex-col gap-1.5 border-t border-white/[0.06] pt-3">
+              <div className="mt-4 flex flex-col gap-1.5 border-t border-border pt-3">
                 <Label htmlFor="deploy-broker-select" className="mb-0">
                   Broker profile
                 </Label>
@@ -473,7 +473,7 @@ export function DeployWorkerDialog({
               )}
 
               {/* 4. Actions: Cancel, Deploy, Deploy & Run */}
-              <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.06] pt-4">
+              <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
                 <Button
                   type="button"
                   size="sm"

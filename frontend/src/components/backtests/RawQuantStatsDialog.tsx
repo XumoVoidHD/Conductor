@@ -55,7 +55,7 @@ export function RawQuantStatsDialog({
 
         <div className="min-h-0 flex-1 overflow-hidden p-4">
           {quantstatsHtml ? (
-            <div className="h-full w-full overflow-hidden rounded-xl border border-white/15 bg-white">
+            <div className="h-full w-full overflow-hidden rounded-xl border border-border bg-white">
               <iframe
                 title="Raw QuantStats HTML Tearsheet"
                 srcDoc={quantstatsHtml}
@@ -64,7 +64,7 @@ export function RawQuantStatsDialog({
               />
             </div>
           ) : (
-            <div className="flex h-full items-center justify-center rounded-xl border border-white/10 bg-white/[0.03] text-sm text-muted-foreground">
+            <div className="flex h-full items-center justify-center rounded-xl border border-border bg-muted/40 text-sm text-muted-foreground">
               No raw QuantStats HTML report is stored for this backtest.
             </div>
           )}

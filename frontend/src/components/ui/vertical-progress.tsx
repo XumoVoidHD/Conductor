@@ -21,7 +21,7 @@ export const VerticalProgress = React.forwardRef<
       value={clamped}
       max={safeMax}
       className={cn(
-        "relative h-7 w-1.5 shrink-0 overflow-hidden rounded-full border border-white/[0.08] bg-white/[0.06]",
+        "relative h-7 w-1.5 shrink-0 overflow-hidden rounded-full border border-border bg-muted/40",
         className,
       )}
       {...props}

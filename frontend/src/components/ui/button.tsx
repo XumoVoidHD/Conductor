@@ -4,25 +4,20 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-40 cursor-pointer select-none",
+  "inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-md text-[13px] font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-40 cursor-pointer select-none [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "border border-accent/30 bg-accent/90 text-accent-foreground shadow-glow-sm hover:border-accent/50 hover:bg-accent hover:shadow-glow active:scale-[0.98]",
-        secondary:
-          "border border-white/10 bg-white/[0.06] text-foreground backdrop-blur-sm hover:border-white/20 hover:bg-white/[0.1] active:scale-[0.98]",
-        outline:
-          "border border-white/15 bg-transparent text-foreground hover:border-white/25 hover:bg-white/[0.06] active:scale-[0.98]",
-        ghost:
-          "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground active:scale-[0.98]",
-        destructive:
-          "border border-destructive/30 bg-destructive/80 text-destructive-foreground hover:bg-destructive active:scale-[0.98]",
+        default: "border border-transparent bg-accent text-accent-foreground hover:bg-accent/85 active:bg-accent/75",
+        secondary: "border border-border bg-secondary text-secondary-foreground hover:bg-muted active:bg-muted/70",
+        outline: "border border-border bg-transparent text-foreground hover:bg-muted/50 active:bg-muted/70",
+        ghost: "border border-transparent text-muted-foreground hover:bg-muted/50 hover:text-foreground active:bg-muted/70",
+        destructive: "border border-destructive/25 bg-destructive/10 text-destructive hover:bg-destructive/20 active:bg-destructive/25",
       },
       size: {
         default: "h-10 px-4 py-2",
         sm: "h-8 px-3 text-xs",
-        lg: "h-11 px-6 text-base",
+        lg: "h-11 px-5 text-sm",
         icon: "h-9 w-9",
       },
     },

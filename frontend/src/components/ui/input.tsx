@@ -6,7 +6,7 @@ export function Input({ className, type, ...props }: React.InputHTMLAttributes<H
   return (
     <input
       type={type}
-      className={cn("glass-input flex h-11 w-full px-4 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50", className)}
+      className={cn("glass-input flex h-11 w-full px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-50", className)}
       {...props}
     />
   );
@@ -24,7 +24,7 @@ export const Select = React.forwardRef<HTMLSelectElement, SelectProps>(
       <select
         ref={ref}
         className={cn(
-          "scheme-dark glass-input h-10 min-w-[10rem] cursor-pointer appearance-none px-3 pr-9 text-sm disabled:cursor-not-allowed disabled:opacity-50",
+          "glass-input h-10 min-w-[10rem] cursor-pointer appearance-none px-3 pr-9 text-sm disabled:cursor-not-allowed disabled:opacity-50",
           className,
         )}
         {...props}

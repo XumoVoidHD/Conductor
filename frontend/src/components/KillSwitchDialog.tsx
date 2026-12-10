@@ -120,7 +120,7 @@ export function KillSwitchDialog({
                   className={
                     targetMode === m
                       ? "rounded-lg border border-destructive/40 bg-destructive/15 px-3 py-1.5 text-xs font-medium text-destructive transition-colors cursor-pointer"
-                      : "rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-foreground cursor-pointer"
+                      : "rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 hover:text-foreground cursor-pointer"
                   }
                 >
                   {label}
@@ -129,7 +129,7 @@ export function KillSwitchDialog({
             </div>
           </div>
 
-          <div className="space-y-3 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+          <div className="space-y-3 rounded-xl border border-border bg-muted/40 p-4">
             <Checkbox
               checked={closePositions}
               disabled={killMutation.isPending}
@@ -157,7 +157,7 @@ export function KillSwitchDialog({
               )}
             </div>
             {affectedNodes.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-4 py-4 text-center text-xs text-muted-foreground">
+              <div className="rounded-xl border border-dashed border-border bg-muted/40 px-4 py-4 text-center text-xs text-muted-foreground">
                 No active deployments match{" "}
                 <span className="font-medium text-foreground">
                   {targetMode === "all" ? "any mode" : `${targetMode} mode`}
@@ -169,7 +169,7 @@ export function KillSwitchDialog({
                 {affectedNodes.map((n) => (
                   <div
                     key={n.node_id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2 text-xs"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs"
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <code className="shrink-0 font-mono text-[11px] text-accent">
@@ -195,7 +195,7 @@ export function KillSwitchDialog({
           </div>
         </div>
 
-        <div className="flex items-center justify-end gap-2 border-t border-white/[0.08] bg-white/[0.02] px-6 py-4">
+        <div className="flex items-center justify-end gap-2 border-t border-border bg-muted/40 px-6 py-4">
           <Button
             type="button"
             variant="outline"

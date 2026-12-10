@@ -153,7 +153,7 @@ export function ResizeNodeDialog({
             <div className="flex flex-wrap items-center gap-2">
               <DialogTitle>Resize container</DialogTitle>
               {nodeId && (
-                <code className="rounded-md border border-white/10 bg-white/[0.05] px-2 py-0.5 font-mono text-[11px] text-accent">
+                <code className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-[11px] text-accent">
                   {nodeId}
                 </code>
               )}
@@ -197,7 +197,7 @@ export function ResizeNodeDialog({
                         className={
                           active
                             ? "rounded-lg border border-accent/40 bg-accent/15 px-2.5 py-1 text-xs font-medium text-accent transition-colors"
-                            : "rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-white/20 hover:bg-white/[0.08] hover:text-foreground disabled:opacity-40"
+                            : "rounded-lg border border-border bg-muted/40 px-2.5 py-1 text-xs font-medium text-muted-foreground transition-colors hover:border-border hover:bg-muted/40 hover:text-foreground disabled:opacity-40"
                         }
                       >
                         {preset.label}
@@ -208,7 +208,7 @@ export function ResizeNodeDialog({
               </div>
 
               {/* CPU Slider */}
-              <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+              <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <label
                     htmlFor="resize-cpu-slider"
@@ -246,7 +246,7 @@ export function ResizeNodeDialog({
               </div>
 
               {/* Memory Slider */}
-              <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+              <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <label
                     htmlFor="resize-memory-slider"
@@ -287,7 +287,7 @@ export function ResizeNodeDialog({
               </div>
 
               {/* PIDs Slider */}
-              <div className="space-y-2.5 rounded-xl border border-white/10 bg-white/[0.03] p-4">
+              <div className="space-y-2.5 rounded-xl border border-border bg-muted/40 p-4">
                 <div className="flex items-center justify-between gap-3">
                   <label
                     htmlFor="resize-pids-slider"
@@ -330,7 +330,7 @@ export function ResizeNodeDialog({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-white/[0.08] bg-white/[0.02] px-6 py-4">
+        <div className="flex items-center justify-between gap-2 border-t border-border bg-muted/40 px-6 py-4">
           <Button
             type="button"
             variant="ghost"

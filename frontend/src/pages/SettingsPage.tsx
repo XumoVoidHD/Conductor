@@ -200,7 +200,7 @@ function StrategySettings() {
           )}
           {presets.data?.map((p) => (
             <article
-              className="space-y-3 rounded-xl border border-white/10 p-4"
+              className="space-y-3 rounded-xl border border-border p-4"
               key={p.id}
             >
               <div className="font-medium">

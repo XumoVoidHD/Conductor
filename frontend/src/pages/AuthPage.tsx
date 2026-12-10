@@ -44,7 +44,7 @@ export function AuthPage() {
     <div className="relative flex min-h-screen items-center justify-center px-4 py-10">
       <AmbientBackground />
 
-      <div className="relative z-10 w-full max-w-[420px] animate-slide-up">
+      <div className="relative z-10 w-full max-w-[420px] ">
         <div className="glass-strong p-8 sm:p-10">
           <p className="brand-mark mb-8 text-center text-3xl">
             Con<span>ductor</span>
@@ -91,7 +91,7 @@ export function AuthPage() {
                   {loading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
                   Sign in
                 </Button>
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-white/10 bg-white/[0.03] px-3.5 py-2.5 text-xs text-muted-foreground">
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-muted/40 px-3.5 py-2.5 text-xs text-muted-foreground">
                   <div className="space-y-0.5">
                     <p className="font-medium text-foreground/90">Demo credentials</p>
                     <p>

@@ -140,7 +140,7 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
           <DialogTitle className="flex items-center gap-2">
             Node logs
             {streaming ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/15 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-success">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-success/30 bg-success/15 px-2 py-0.5 text-[11px] font-medium text-success">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" aria-hidden="true" />
                 Live
               </span>
@@ -150,10 +150,10 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
             <span>
               {nodeId ? (
                 <>
-                  <code className="rounded-md border border-white/10 bg-white/[0.05] px-1.5 py-0.5 font-mono text-xs text-accent">
+                  <code className="rounded-md border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-xs text-accent">
                     {nodeId}
                   </code>
-                  <span className="mx-2 text-white/20">·</span>
+                  <span className="mx-2 text-muted-foreground/40">·</span>
                   {status}
                 </>
               ) : (
@@ -182,7 +182,7 @@ export function LogDialog({ nodeId, open, onOpenChange }: LogDialogProps) {
         </DialogHeader>
         <pre
           ref={bodyRef}
-          className="max-h-[60vh] overflow-auto border-t border-white/[0.08] bg-black/30 px-6 py-5 font-mono text-[11px] leading-relaxed text-foreground/85 backdrop-blur-sm"
+          className="max-h-[60vh] overflow-auto border-t border-border bg-black/30 px-6 py-5 font-mono text-[11px] leading-relaxed text-foreground/85 "
         >
           {lines.length ? (
             lines.map((entry, idx) => (

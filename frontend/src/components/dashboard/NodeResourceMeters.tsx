@@ -118,7 +118,7 @@ export function NodeResourceMeters({
       >
         <VerticalProgress
           value={cpuFill}
-          indicatorClassName="bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.45)]"
+          indicatorClassName="bg-sky-400 "
           aria-label={`CPU usage ${cpuLabel}`}
         />
         <Cpu className="h-3.5 w-3.5 shrink-0 text-sky-400" aria-hidden="true" />
@@ -130,7 +130,7 @@ export function NodeResourceMeters({
       <div className="flex items-center gap-1.5" title={memTooltip}>
         <VerticalProgress
           value={memFill}
-          indicatorClassName="bg-amber-400 shadow-[0_0_8px_rgba(251,191,36,0.45)]"
+          indicatorClassName="bg-amber-400 "
           aria-label={`Memory usage ${memLabel}`}
         />
         <MemoryStick
@@ -145,7 +145,7 @@ export function NodeResourceMeters({
       <div className="flex items-center gap-1.5" title={netTooltip}>
         <VerticalProgress
           value={netFill}
-          indicatorClassName="bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.45)]"
+          indicatorClassName="bg-emerald-400 "
           aria-label={`Network usage ${netLabel}`}
         />
         <Network

@@ -38,13 +38,13 @@ export function WorkerActionsMenu({
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 min-w-44 rounded-xl border border-white/15 bg-surface-elevated p-1.5 text-foreground shadow-glass"
+          className="z-50 min-w-44 rounded-xl border border-border bg-surface-elevated p-1.5 text-foreground shadow-glass"
         >
           {onResize && (
             <DropdownMenu.Item
               disabled={disabled}
               onSelect={onResize}
-              className="flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-40 data-[highlighted]:bg-white/[0.08]"
+              className="flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-40 data-[highlighted]:bg-muted/40"
             >
               <SlidersHorizontal className="h-3.5 w-3.5 text-accent" aria-hidden="true" />
               Resize
@@ -62,8 +62,8 @@ export function WorkerActionsMenu({
               className={cn(
                 "flex cursor-pointer select-none items-center gap-2.5 rounded-lg px-3 py-2.5 text-sm outline-none transition-colors data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
                 action === "delete"
-                  ? "mt-1 border-t border-white/10 text-destructive data-[highlighted]:bg-destructive/10"
-                  : "data-[highlighted]:bg-white/[0.08]",
+                  ? "mt-1 border-t border-border text-destructive data-[highlighted]:bg-destructive/10"
+                  : "data-[highlighted]:bg-muted/40",
               )}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />

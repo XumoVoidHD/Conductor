@@ -3,15 +3,15 @@ import { cn } from "@/lib/utils";
 
 export function Table({ className, ...props }: React.HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="relative w-full overflow-auto rounded-xl border border-white/[0.08] bg-white/[0.02] backdrop-blur-sm">
-      <table className={cn("w-full caption-bottom text-sm", className)} {...props} />
+    <div className="relative w-full overflow-auto rounded-lg border border-border/60 bg-transparent ">
+      <table className={cn("w-full caption-bottom text-sm tabular-nums", className)} {...props} />
     </div>
   );
 }
 
 export function TableHeader({ className, ...props }: React.HTMLAttributes<HTMLTableSectionElement>) {
   return (
-    <thead className={cn("[&_tr]:border-b [&_tr]:border-white/[0.08] bg-white/[0.04]", className)} {...props} />
+    <thead className={cn("[&_tr]:border-b [&_tr]:border-border/70 bg-surface", className)} {...props} />
   );
 }
 
@@ -23,7 +23,7 @@ export function TableRow({ className, ...props }: React.HTMLAttributes<HTMLTable
   return (
     <tr
       className={cn(
-        "border-b border-white/[0.05] transition-colors hover:bg-white/[0.04] data-[state=selected]:bg-white/[0.06]",
+        "border-b border-border/50 transition-colors hover:bg-muted/25 data-[state=selected]:bg-accent/10",
         className,
       )}
       {...props}
@@ -35,7 +35,7 @@ export function TableHead({ className, ...props }: React.ThHTMLAttributes<HTMLTa
   return (
     <th
       className={cn(
-        "h-11 px-4 text-left align-middle text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground",
+        "h-11 whitespace-nowrap px-4 text-left align-middle text-xs font-medium text-muted-foreground",
         className,
       )}
       {...props}
@@ -44,13 +44,13 @@ export function TableHead({ className, ...props }: React.ThHTMLAttributes<HTMLTa
 }
 
 export function TableCell({ className, ...props }: React.TdHTMLAttributes<HTMLTableCellElement>) {
-  return <td className={cn("px-4 py-3 align-middle text-sm", className)} {...props} />;
+  return <td className={cn("px-4 py-3.5 align-middle text-[13px]", className)} {...props} />;
 }
 
 export function TableEmpty({ colSpan, children }: { colSpan: number; children: React.ReactNode }) {
   return (
     <TableRow>
-      <TableCell colSpan={colSpan} className="h-32 text-center">
+      <TableCell colSpan={colSpan} className="h-44 text-center">
         <div className="flex flex-col items-center justify-center gap-2 text-muted-foreground">
           <p className="text-sm">{children}</p>
         </div>

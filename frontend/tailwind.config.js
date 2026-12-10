@@ -5,9 +5,9 @@ export default {
   theme: {
     extend: {
       fontFamily: {
-        sans: ["Plus Jakarta Sans", "system-ui", "sans-serif"],
-        heading: ["Plus Jakarta Sans", "system-ui", "sans-serif"],
-        mono: ["JetBrains Mono", "ui-monospace", "monospace"],
+        sans: ["Geist", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
+        heading: ["Geist", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
+        mono: ["ui-monospace", "SFMono-Regular", "Consolas", "monospace"],
       },
       colors: {
         background: "hsl(var(--background))",
@@ -55,12 +55,8 @@ export default {
         "2xl": "calc(var(--radius) + 8px)",
       },
       boxShadow: {
-        glass: "0 8px 32px hsl(222 47% 2% / 0.45), inset 0 1px 0 hsl(0 0% 100% / 0.06)",
-        glow: "0 0 40px hsl(var(--accent) / 0.15)",
-        "glow-sm": "0 0 20px hsl(var(--accent) / 0.12)",
-      },
-      backdropBlur: {
-        glass: "20px",
+        overlay: "0 20px 60px -12px rgb(0 0 0 / 0.5)",
+        glass: "0 12px 32px -8px rgb(0 0 0 / 0.35)",
       },
       animation: {
         "fade-in": "fade-in 0.5s ease-out",

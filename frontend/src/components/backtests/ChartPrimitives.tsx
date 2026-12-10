@@ -38,9 +38,9 @@ interface ChartTooltipBoxProps {
 export function ChartTooltipBox({ title, rows }: ChartTooltipBoxProps) {
   if (rows.length === 0) return null;
   return (
-    <div className="min-w-[180px] rounded-xl border border-white/15 bg-slate-950/95 px-3.5 py-2.5 text-xs shadow-xl backdrop-blur-xl">
+    <div className="min-w-[180px] rounded-xl border border-border bg-surface-elevated px-3.5 py-2.5 text-xs shadow-xl ">
       {title && (
-        <p className="mb-1.5 border-b border-white/10 pb-1 font-mono text-[11px] font-medium text-muted-foreground">
+        <p className="mb-1.5 border-b border-border pb-1 font-mono text-[11px] font-medium text-muted-foreground">
           {title}
         </p>
       )}
@@ -104,7 +104,7 @@ export function SegmentedControl<T extends string>({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-white/[0.04] p-0.5 backdrop-blur-sm",
+        "inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5 ",
         className,
       )}
     >
@@ -121,7 +121,7 @@ export function SegmentedControl<T extends string>({
             className={cn(
               "rounded-md px-2.5 py-1 text-[11px] font-semibold tracking-wide transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-40",
               active
-                ? "bg-white/[0.12] text-foreground shadow-sm border border-white/10"
+                ? "bg-muted/40 text-foreground shadow-sm border border-border"
                 : "text-muted-foreground hover:text-foreground border border-transparent",
             )}
           >
@@ -149,7 +149,7 @@ export function ChartEmptyState({
   return (
     <div
       className={cn(
-        "flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/10 bg-white/[0.02] px-6 text-center",
+        "flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-muted/40 px-6 text-center",
         heightClassName,
       )}
     >

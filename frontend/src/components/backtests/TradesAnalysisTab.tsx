@@ -220,7 +220,7 @@ export function TradesAnalysisTab({
               </div>
             </div>
 
-            <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.06]">
+            <div className="flex h-2 w-full overflow-hidden rounded-full bg-muted/40">
               <div
                 className="bg-success/80 transition-all"
                 style={{ width: `${longRatioPct}%` }}
@@ -537,7 +537,7 @@ export function TradesAnalysisTab({
                         "rounded-full border px-3 py-1 text-xs font-medium transition-all cursor-pointer",
                         tradeFilter === val
                           ? "border-accent/40 bg-accent/15 text-accent"
-                          : "border-white/10 bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                          : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
                       )}
                     >
                       {label}
@@ -678,7 +678,7 @@ export function TradesAnalysisTab({
                         "rounded-full border px-3 py-1 text-xs font-medium transition-all cursor-pointer",
                         fillFilter === val
                           ? "border-accent/40 bg-accent/15 text-accent"
-                          : "border-white/10 bg-white/[0.04] text-muted-foreground hover:text-foreground",
+                          : "border-border bg-muted/40 text-muted-foreground hover:text-foreground",
                       )}
                     >
                       {label}

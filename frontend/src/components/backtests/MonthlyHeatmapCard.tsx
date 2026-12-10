@@ -77,11 +77,11 @@ export function MonthlyHeatmapCard({
         <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
           <span>Loss</span>
           <div className="flex items-center gap-1" aria-hidden="true">
-            <span className="h-3 w-3 rounded bg-destructive/40 border border-white/10" />
-            <span className="h-3 w-3 rounded bg-destructive/20 border border-white/10" />
-            <span className="h-3 w-3 rounded bg-white/[0.05] border border-white/10" />
-            <span className="h-3 w-3 rounded bg-success/20 border border-white/10" />
-            <span className="h-3 w-3 rounded bg-success/40 border border-white/10" />
+            <span className="h-3 w-3 rounded bg-destructive/40 border border-border" />
+            <span className="h-3 w-3 rounded bg-destructive/20 border border-border" />
+            <span className="h-3 w-3 rounded bg-muted/40 border border-border" />
+            <span className="h-3 w-3 rounded bg-success/20 border border-border" />
+            <span className="h-3 w-3 rounded bg-success/40 border border-border" />
           </div>
           <span>Gain</span>
         </div>
@@ -95,17 +95,17 @@ export function MonthlyHeatmapCard({
             description="At least 2 equity points with valid UTC timestamps are required to build the calendar heatmap."
           />
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-white/[0.08] bg-white/[0.02]">
+          <div className="overflow-x-auto rounded-xl border border-border bg-muted/40">
             <table className="w-full min-w-[760px] border-collapse text-xs tabular-nums">
               <thead>
-                <tr className="border-b border-white/[0.08] bg-white/[0.04] text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <tr className="border-b border-border bg-muted/40 text-[11px] font-medium text-muted-foreground">
                   <th className="px-3 py-2.5 text-left">Year</th>
                   {MONTH_LABELS.map((mon) => (
                     <th key={mon} className="px-2 py-2.5 text-center">
                       {mon}
                     </th>
                   ))}
-                  <th className="border-l border-white/[0.08] px-3 py-2.5 text-right">
+                  <th className="border-l border-border px-3 py-2.5 text-right">
                     YTD
                   </th>
                 </tr>
@@ -114,7 +114,7 @@ export function MonthlyHeatmapCard({
                 {heatmap.years.map((row) => (
                   <tr
                     key={row.year}
-                    className="border-b border-white/[0.05] last:border-b-0"
+                    className="border-b border-border last:border-b-0"
                   >
                     <td className="px-3 py-2.5 font-mono font-semibold text-foreground">
                       {row.year}
@@ -124,32 +124,32 @@ export function MonthlyHeatmapCard({
                         <div
                           style={heatCellStyle(val, maxScale)}
                           className={cn(
-                            "flex h-8 items-center justify-center rounded-md border border-white/[0.05] px-1.5 font-mono text-[11px] font-medium transition-all hover:border-white/25",
+                            "flex h-8 items-center justify-center rounded-md border border-border px-1.5 font-mono text-[11px] font-medium transition-all hover:border-border",
                             val === null
                               ? "bg-transparent border-transparent text-muted-foreground/35"
                               : val > 0
                                 ? "text-success"
                                 : val < 0
                                   ? "text-destructive"
-                                  : "bg-white/[0.04] text-muted-foreground",
+                                  : "bg-muted/40 text-muted-foreground",
                           )}
                         >
                           {val === null ? "—" : formatSignedPercent(val, 2)}
                         </div>
                       </td>
                     ))}
-                    <td className="border-l border-white/[0.08] p-1">
+                    <td className="border-l border-border p-1">
                       <div
                         style={heatCellStyle(row.ytdPct, maxScale)}
                         className={cn(
-                          "flex h-8 items-center justify-end rounded-md border border-white/[0.08] px-2.5 font-mono text-xs font-semibold",
+                          "flex h-8 items-center justify-end rounded-md border border-border px-2.5 font-mono text-xs font-semibold",
                           row.ytdPct === null
                             ? "text-muted-foreground/40"
                             : row.ytdPct > 0
                               ? "text-success"
                               : row.ytdPct < 0
                                 ? "text-destructive"
-                                : "bg-white/[0.04] text-foreground",
+                                : "bg-muted/40 text-foreground",
                         )}
                       >
                         {row.ytdPct === null
@@ -165,7 +165,7 @@ export function MonthlyHeatmapCard({
         )}
 
         {hasEoyChart && (
-          <div className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
+          <div className="rounded-xl border border-border bg-muted/40 p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <p className="field-label">EOY Returns & Cumulative Growth</p>
               <div className="flex items-center gap-4 text-[11px] text-muted-foreground">

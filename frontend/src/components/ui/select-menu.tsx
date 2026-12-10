@@ -47,7 +47,7 @@ export function SelectMenu({
           aria-invalid={ariaInvalid || undefined}
           aria-describedby={ariaDescribedBy}
           className={cn(
-            "group glass-input flex h-10 w-full items-center justify-between gap-2 px-3.5 text-left text-sm transition-colors hover:border-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer data-[state=open]:border-accent/40 data-[state=open]:bg-white/[0.08]",
+            "group glass-input flex h-10 w-full items-center justify-between gap-2 px-3.5 text-left text-sm transition-colors hover:border-border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer data-[state=open]:border-accent/40 data-[state=open]:bg-muted/40",
             className,
           )}
         >
@@ -71,7 +71,7 @@ export function SelectMenu({
           align="start"
           sideOffset={6}
           collisionPadding={12}
-          className="z-[60] max-h-64 w-[var(--radix-dropdown-menu-trigger-width)] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto rounded-xl border border-white/15 bg-surface-elevated/95 p-1.5 text-foreground shadow-2xl backdrop-blur-xl"
+          className="z-[60] max-h-64 w-[var(--radix-dropdown-menu-trigger-width)] min-w-[var(--radix-dropdown-menu-trigger-width)] overflow-y-auto rounded-xl border border-border bg-surface-elevated p-1.5 text-foreground shadow-2xl "
         >
           {options.length === 0 ? (
             <div className="px-3 py-2 text-xs text-muted-foreground">
@@ -86,7 +86,7 @@ export function SelectMenu({
                   disabled={opt.disabled}
                   onSelect={() => onValueChange(opt.value)}
                   className={cn(
-                    "flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm outline-none transition-colors data-[highlighted]:bg-white/10 hover:bg-white/10 data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
+                    "flex cursor-pointer select-none items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm outline-none transition-colors data-[highlighted]:bg-muted/40 hover:bg-muted/40 data-[disabled]:pointer-events-none data-[disabled]:opacity-40",
                     isSelected
                       ? "bg-accent/15 text-accent"
                       : "text-foreground",

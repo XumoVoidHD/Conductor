@@ -160,7 +160,7 @@ export function RollingMetricsCard({
             <div
               role="group"
               aria-label="Rolling window size"
-              className="inline-flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-white/[0.04] p-0.5"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-border bg-muted/40 p-0.5"
             >
               {rolling.availableWindows.map((w) => {
                 const active = w === rolling.window;
@@ -173,7 +173,7 @@ export function RollingMetricsCard({
                     className={cn(
                       "rounded-md px-2 py-1 font-mono text-[11px] font-semibold transition-all cursor-pointer",
                       active
-                        ? "border border-white/10 bg-white/[0.12] text-foreground shadow-sm"
+                        ? "border border-border bg-muted/40 text-foreground shadow-sm"
                         : "border border-transparent text-muted-foreground hover:text-foreground",
                     )}
                   >

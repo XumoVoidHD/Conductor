@@ -243,7 +243,7 @@ export function BacktestsSection({
           <form
             noValidate
             onSubmit={handleRunBacktestForm}
-            className="grid items-end gap-4 rounded-xl border border-white/[0.08] bg-white/[0.03] p-5 sm:grid-cols-2 lg:grid-cols-6"
+            className="grid items-end gap-4 rounded-xl border border-border bg-muted/40 p-5 sm:grid-cols-2 lg:grid-cols-6"
           >
             <div className="flex flex-col">
               <Label htmlFor="bt-strategy">Strategy</Label>
@@ -459,7 +459,7 @@ export function BacktestsSection({
                         ) : hasStandardSummary ? (
                           <div className="flex flex-wrap gap-1.5">
                             {(balanceChange != null || returnPct != null) && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">
                                 <span className="text-muted-foreground">
                                   PnL:
                                 </span>
@@ -483,7 +483,7 @@ export function BacktestsSection({
                               </span>
                             )}
                             {endingVal != null && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">
                                 <span className="text-muted-foreground">
                                   Ending:
                                 </span>
@@ -493,7 +493,7 @@ export function BacktestsSection({
                               </span>
                             )}
                             {tradesCount != null && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">
                                 <span className="text-muted-foreground">
                                   Trades:
                                 </span>
@@ -503,7 +503,7 @@ export function BacktestsSection({
                               </span>
                             )}
                             {sharpe != null && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">
                                 <span className="text-muted-foreground">
                                   Sharpe:
                                 </span>
@@ -513,7 +513,7 @@ export function BacktestsSection({
                               </span>
                             )}
                             {maxDd != null && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">
                                 <span className="text-muted-foreground">
                                   Max DD:
                                 </span>
@@ -530,7 +530,7 @@ export function BacktestsSection({
                               </span>
                             )}
                             {barsProcessed != null && (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums">
+                              <span className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums">
                                 <span className="text-muted-foreground">
                                   Bars:
                                 </span>
@@ -545,7 +545,7 @@ export function BacktestsSection({
                             {summaryEntries.map(([key, val]) => (
                               <span
                                 key={key}
-                                className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/[0.04] px-2 py-0.5 text-xs tabular-nums"
+                                className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/40 px-2 py-0.5 text-xs tabular-nums"
                               >
                                 <span className="text-muted-foreground">
                                   {formatMetricLabel(key)}:
