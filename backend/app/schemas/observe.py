@@ -54,13 +54,19 @@ class TradeOverviewResponse(BaseModel):
     status: str = "ok"
     message: str
     positions: list[TradeRowItem]
+    closed_positions: list[TradeRowItem] = Field(default_factory=list)
     orders: list[TradeRowItem]
+    past_orders: list[TradeRowItem] = Field(default_factory=list)
     fills: list[TradeRowItem]
     position_count: int
+    closed_position_count: int = 0
     order_count: int
+    past_order_count: int = 0
     fill_count: int
     total_positions: int
+    total_closed_positions: int = 0
     total_orders: int
+    total_past_orders: int = 0
     total_fills: int
     node_count: int
     limit: int

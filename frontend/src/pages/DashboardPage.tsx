@@ -42,6 +42,8 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
     section ?? getDashboardSection(pathname) ?? "nodes";
   const qc = useQueryClient();
   const [filterNode, setFilterNode] = useState("");
+  const [filterExchange, setFilterExchange] = useState("");
+  const [filterInstrument, setFilterInstrument] = useState("");
   const [tradesOffset, setTradesOffset] = useState(0);
   const [deployOpen, setDeployOpen] = useState(false);
   const [logNodeId, setLogNodeId] = useState<string | null>(null);
@@ -58,6 +60,16 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
 
   function handleFilterNodeChange(value: string) {
     setFilterNode(value);
+    setTradesOffset(0);
+  }
+
+  function handleFilterExchangeChange(value: string) {
+    setFilterExchange(value);
+    setTradesOffset(0);
+  }
+
+  function handleFilterInstrumentChange(value: string) {
+    setFilterInstrument(value);
     setTradesOffset(0);
   }
 
@@ -109,16 +121,17 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
   });
 
   const tradesQuery = useQuery({
-    queryKey: ["trades", user?.id, tradesOffset, filterNode],
+    queryKey: ["trades", user?.id, tradesOffset, filterNode, filterExchange],
     queryFn: () => {
       const params = new URLSearchParams({
         limit: String(TRADES_PAGE_SIZE),
         offset: String(tradesOffset),
       });
       if (filterNode) params.set("node_id", filterNode);
+      if (filterExchange) params.set("broker", filterExchange);
       return api<TradesResponse>(`/api/v1/trades?${params.toString()}`);
     },
-    refetchInterval: 15_000,
+    refetchInterval: 10_000,
   });
 
   const nodeAction = useMutation({
@@ -236,20 +249,37 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
 
       <div className="space-y-10">
         {activeSection === "nodes" && (
-          <NodesSection
-            nodes={filteredNodes}
-            nodeMetrics={nodeMetricsQuery.data?.metrics ?? {}}
-            isLoading={nodesQuery.isLoading}
-            filterNode={filterNode}
-            pendingActions={pendingNodeActions}
-            atLimit={atLimit}
-            onOpenDeploy={() => setDeployOpen(true)}
-            onNodeAction={(action, nodeId) =>
-              void handleNodeAction(action, nodeId)
-            }
-            onOpenResults={setResultsNodeId}
-            onOpenLogs={setLogNodeId}
-          />
+          <>
+            <NodesSection
+              nodes={filteredNodes}
+              nodeMetrics={nodeMetricsQuery.data?.metrics ?? {}}
+              isLoading={nodesQuery.isLoading}
+              filterNode={filterNode}
+              pendingActions={pendingNodeActions}
+              atLimit={atLimit}
+              onOpenDeploy={() => setDeployOpen(true)}
+              onNodeAction={(action, nodeId) =>
+                void handleNodeAction(action, nodeId)
+              }
+              onOpenResults={setResultsNodeId}
+              onOpenLogs={setLogNodeId}
+            />
+            <TradesSection
+              tradesData={tradesQuery.data}
+              nodes={nodes}
+              isLoading={tradesQuery.isLoading}
+              filterNode={filterNode}
+              filterExchange={filterExchange}
+              filterInstrument={filterInstrument}
+              onChangeFilterNode={handleFilterNodeChange}
+              onChangeFilterExchange={handleFilterExchangeChange}
+              onChangeFilterInstrument={handleFilterInstrumentChange}
+              tradesOffset={tradesOffset}
+              onChangeTradesOffset={setTradesOffset}
+              title="Live positions & orders"
+              description="Current open positions, open orders, past orders, closed positions, and fills across all running trading nodes."
+            />
+          </>
         )}
 
         {activeSection === "backtests" && (
@@ -265,8 +295,14 @@ export function DashboardPage({ section }: { section?: DashboardSection }) {
         {activeSection === "trades" && (
           <TradesSection
             tradesData={tradesQuery.data}
+            nodes={nodes}
             isLoading={tradesQuery.isLoading}
             filterNode={filterNode}
+            filterExchange={filterExchange}
+            filterInstrument={filterInstrument}
+            onChangeFilterNode={handleFilterNodeChange}
+            onChangeFilterExchange={handleFilterExchangeChange}
+            onChangeFilterInstrument={handleFilterInstrumentChange}
             tradesOffset={tradesOffset}
             onChangeTradesOffset={setTradesOffset}
           />

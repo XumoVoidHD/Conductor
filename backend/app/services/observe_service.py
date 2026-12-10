@@ -294,6 +294,7 @@ class ObserveService(TenantServiceBase):
         offset: int = 0,
         node_id: str | None = None,
         broker: str | None = None,
+        instrument: str | None = None,
         side: str | None = None,
         status_filter: str | None = None,
     ) -> dict[str, Any]:
@@ -315,13 +316,19 @@ class ObserveService(TenantServiceBase):
                 "status": "ok",
                 "message": "0 node(s)",
                 "positions": [],
+                "closed_positions": [],
                 "orders": [],
+                "past_orders": [],
                 "fills": [],
                 "position_count": 0,
+                "closed_position_count": 0,
                 "order_count": 0,
+                "past_order_count": 0,
                 "fill_count": 0,
                 "total_positions": 0,
+                "total_closed_positions": 0,
                 "total_orders": 0,
+                "total_past_orders": 0,
                 "total_fills": 0,
                 "node_count": 0,
                 "limit": limit,
@@ -364,7 +371,9 @@ class ObserveService(TenantServiceBase):
                         "node_id": item.node_id,
                         "reachable": False,
                         "positions": [],
+                        "closed_positions": [],
                         "orders": [],
+                        "past_orders": [],
                         "fills": [],
                     }
 
@@ -373,38 +382,59 @@ class ObserveService(TenantServiceBase):
             orders_block = snapshot.get("orders") or {}
 
             positions = [{**meta, **pos} for pos in (positions_block.get("open") or [])]
+            closed_positions = [
+                {**meta, **pos} for pos in (positions_block.get("closed") or [])
+            ]
             orders: list[dict[str, Any]] = []
             for bucket in ("open", "inflight"):
                 for order in orders_block.get(bucket) or []:
                     orders.append({**meta, **order, "order_bucket": bucket})
+            past_orders = [
+                {**meta, **order, "order_bucket": "closed"}
+                for order in (orders_block.get("closed") or [])
+            ]
             fills = [{**meta, **fill} for fill in (snapshot.get("fills") or [])]
 
             return {
                 "node_id": item.node_id,
                 "reachable": True,
                 "positions": positions,
+                "closed_positions": closed_positions,
                 "orders": orders,
+                "past_orders": past_orders,
                 "fills": fills,
             }
 
         chunks = await asyncio.gather(*[_probe_with_sem(item) for item in items])
 
         positions: list[dict[str, Any]] = []
+        closed_positions: list[dict[str, Any]] = []
         orders: list[dict[str, Any]] = []
+        past_orders: list[dict[str, Any]] = []
         fills: list[dict[str, Any]] = []
         for chunk in chunks:
             positions.extend(chunk.get("positions") or [])
+            closed_positions.extend(chunk.get("closed_positions") or [])
             orders.extend(chunk.get("orders") or [])
+            past_orders.extend(chunk.get("past_orders") or [])
             fills.extend(chunk.get("fills") or [])
 
         positions.sort(key=timestamp_sort_key, reverse=True)
+        closed_positions.sort(key=timestamp_sort_key, reverse=True)
+        past_orders.sort(key=timestamp_sort_key, reverse=True)
         fills.sort(key=timestamp_sort_key, reverse=True)
 
+        instrument_norm = norm_lower(instrument)
         side_norm = norm_lower(side)
         status_norm = norm_lower(status_filter)
-        if side_norm is not None or status_norm is not None:
+        if instrument_norm is not None or side_norm is not None or status_norm is not None:
 
             def _matches_row(row: dict[str, Any]) -> bool:
+                if (
+                    instrument_norm is not None
+                    and str(row.get("instrument_id") or "").lower() != instrument_norm
+                ):
+                    return False
                 if (
                     side_norm is not None
                     and str(row.get("side") or "").lower() != side_norm
@@ -417,37 +447,57 @@ class ObserveService(TenantServiceBase):
                 return True
 
             positions = [row for row in positions if _matches_row(row)]
+            closed_positions = [row for row in closed_positions if _matches_row(row)]
             orders = [row for row in orders if _matches_row(row)]
+            past_orders = [row for row in past_orders if _matches_row(row)]
             fills = [row for row in fills if _matches_row(row)]
 
         total_positions = len(positions)
+        total_closed_positions = len(closed_positions)
         total_orders = len(orders)
+        total_past_orders = len(past_orders)
         total_fills = len(fills)
 
         pos_page = positions[offset : offset + limit]
+        closed_pos_page = closed_positions[offset : offset + limit]
         ord_page = orders[offset : offset + limit]
+        past_ord_page = past_orders[offset : offset + limit]
         fill_page = fills[offset : offset + limit]
 
         return {
             "status": "ok",
             "message": (
                 f"{len(pos_page)} position(s), {len(ord_page)} order(s), "
-                f"{len(fill_page)} fill(s) across {len(items)} node(s)"
+                f"{len(past_ord_page)} past order(s), {len(fill_page)} fill(s) "
+                f"across {len(items)} node(s)"
             ),
             "positions": pos_page,
+            "closed_positions": closed_pos_page,
             "orders": ord_page,
+            "past_orders": past_ord_page,
             "fills": fill_page,
             "position_count": len(pos_page),
+            "closed_position_count": len(closed_pos_page),
             "order_count": len(ord_page),
+            "past_order_count": len(past_ord_page),
             "fill_count": len(fill_page),
             "total_positions": total_positions,
+            "total_closed_positions": total_closed_positions,
             "total_orders": total_orders,
+            "total_past_orders": total_past_orders,
             "total_fills": total_fills,
             "node_count": len(items),
             "limit": limit,
             "offset": offset,
             "has_more": any(
-                offset + limit < t for t in (total_positions, total_orders, total_fills)
+                offset + limit < t
+                for t in (
+                    total_positions,
+                    total_closed_positions,
+                    total_orders,
+                    total_past_orders,
+                    total_fills,
+                )
             ),
             "captured_at": datetime.now(timezone.utc).isoformat(),
         }

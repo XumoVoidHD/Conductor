@@ -108,6 +108,7 @@ async def list_trades(
     offset: int = Query(0, ge=0),
     node_id: str | None = Query(default=None),
     broker: str | None = Query(default=None),
+    instrument: str | None = Query(default=None),
     side: str | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
     current_user: User = Depends(get_current_user),
@@ -119,6 +120,7 @@ async def list_trades(
         offset=offset,
         node_id=node_id,
         broker=broker,
+        instrument=instrument,
         side=side,
         status_filter=status_filter,
     )

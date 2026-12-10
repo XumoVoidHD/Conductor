@@ -476,7 +476,9 @@ export interface TradeRow {
   side?: string;
   quantity?: string;
   avg_px_open?: string;
+  avg_px_close?: string;
   unrealized_pnl?: string;
+  realized_pnl?: string;
   order_type?: string;
   status?: string;
   order_bucket?: string;
@@ -489,13 +491,19 @@ export interface TradeRow {
 
 export interface TradesResponse {
   positions: TradeRow[];
+  closed_positions?: TradeRow[];
   orders: TradeRow[];
+  past_orders?: TradeRow[];
   fills: TradeRow[];
   position_count?: number;
+  closed_position_count?: number;
   order_count?: number;
+  past_order_count?: number;
   fill_count?: number;
   total_positions?: number;
+  total_closed_positions?: number;
   total_orders?: number;
+  total_past_orders?: number;
   total_fills?: number;
   node_count?: number;
   limit?: number;
