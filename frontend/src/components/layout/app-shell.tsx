@@ -68,28 +68,39 @@ export function AppShell({
 
   const pingQuery = useQuery({
     queryKey: ["backend-ping"],
-    queryFn: async () => {
-      const start = performance.now();
-      const res = await fetch("/api/v1/health/live", {
-        method: "GET",
-        cache: "no-store",
-      });
-      if (!res.ok) {
-        throw new Error(`HTTP ${res.status}`);
+    queryFn: async ({ signal }) => {
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 5_000);
+      const onParentAbort = () => controller.abort();
+      signal.addEventListener("abort", onParentAbort, { once: true });
+      try {
+        const start = performance.now();
+        const res = await fetch("/api/v1/health/live", {
+          method: "GET",
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        await res.text();
+        return Math.max(1, Math.round(performance.now() - start));
+      } finally {
+        window.clearTimeout(timeoutId);
+        signal.removeEventListener("abort", onParentAbort);
       }
-      await res.text();
-      return Math.max(1, Math.round(performance.now() - start));
     },
-    refetchInterval: 5000,
+    refetchInterval: 30_000,
     refetchIntervalInBackground: false,
     retry: false,
+    staleTime: 0,
   });
 
   const latencyMs = pingQuery.data;
-  const isOffline = pingQuery.isError;
-  const isDegraded = !isOffline && redisOk === false;
+  const isDisconnected = pingQuery.isError;
+  const isDegraded = !isDisconnected && redisOk === false;
 
-  const pingVariant = isOffline
+  const pingVariant = isDisconnected
     ? "destructive"
     : isDegraded
       ? "pending"
@@ -101,20 +112,20 @@ export function AppShell({
             ? "pending"
             : "destructive";
 
-  const pingLabel = isOffline
-    ? "Offline"
+  const pingLabel = isDisconnected
+    ? "Disconnected"
     : latencyMs == null
       ? "— ms"
       : isDegraded
         ? `${latencyMs} ms · Degraded`
         : `${latencyMs} ms`;
 
-  const pingTitle = isOffline
-    ? "Backend unreachable — click to retry"
+  const pingTitle = isDisconnected
+    ? "No reply from backend (auto-checks every 30s)"
     : isDegraded
-      ? `Backend latency: ${latencyMs} ms (Redis degraded) — click to ping`
+      ? `Backend latency: ${latencyMs} ms (Redis degraded · auto-checks every 30s)`
       : latencyMs != null
-        ? `Backend round-trip latency: ${latencyMs} ms — click to ping`
+        ? `Backend round-trip latency: ${latencyMs} ms (auto-checks every 30s)`
         : "Measuring backend latency…";
   return (
     <div className="relative min-h-screen">
@@ -130,20 +141,14 @@ export function AppShell({
             </div>
 
             <div className="flex items-center justify-end gap-2 sm:gap-3">
-              <button
-                type="button"
-                onClick={() => void pingQuery.refetch()}
+              <Badge
+                variant={pingVariant}
                 title={pingTitle}
-                className="hidden cursor-pointer sm:inline-flex"
+                className="hidden font-mono tabular-nums sm:inline-flex"
               >
-                <Badge
-                  variant={pingVariant}
-                  className="font-mono tabular-nums"
-                >
-                  <Activity className="mr-1.5 h-3 w-3" aria-hidden="true" />
-                  {pingLabel}
-                </Badge>
-              </button>
+                <Activity className="mr-1.5 h-3 w-3" aria-hidden="true" />
+                {pingLabel}
+              </Badge>
               <details
                 className="relative"
                 onKeyDown={(e) => {
