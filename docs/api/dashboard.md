@@ -152,7 +152,7 @@ Historical Nautilus backtest jobs executed asynchronously by `backtest-worker`.
 
 | Method | Path | Purpose | Status |
 |--------|------|---------|--------|
-| `GET` | `/api/v1/backtests` | List owned backtest jobs (`limit` `1..200` default `50`, `offset` default `0`) | `200` |
+| `GET` | `/api/v1/backtests` | List owned backtest jobs (`limit` `1..200` default `50`, `cursor` or `offset`, mutually exclusive) | `200` |
 | `POST` | `/api/v1/backtests` | Queue a new backtest job | `201` |
 | `GET` | `/api/v1/backtests/{job_id}` | Get one backtest job (`BacktestJobResponse`) | `200` |
 | `GET` | `/api/v1/backtests/{job_id}/report` | Get QuantStats tearsheet, metrics, equity curve, trades, and fills | `200` |
@@ -172,7 +172,7 @@ Create body (`BacktestCreateRequest`):
 ```
 
 - `end_date` must be after `start_date` (`422` otherwise). `strategy_id` accepts a slug or UUID accessible to the user (`404` if not found).
-- List response (`BacktestListResponse`): `status`, `message`, `backtests`, `items`, `total`, `limit`, `offset`, `has_more`.
+- List response (`BacktestListResponse`): `status`, `message`, `backtests`, `items`, `total`, `limit`, `offset`, `has_more`, `next_cursor`.
 - Report response (`BacktestReportResponse`): `job`, `has_report`, `quantstats_html`, `metrics`, `equity_curve`, `trades`, `fills`, `report_error`, `created_at`.
 
 ---
@@ -181,9 +181,9 @@ Create body (`BacktestCreateRequest`):
 
 `GET /api/v1/audit` — **200 OK**
 
-- Query params: `limit` (`1..200`, default `50`), `offset` (`>= 0`, default `0`).
+- Query params: `limit` (`1..200`, default `50`), optional `cursor` (opaque keyset cursor from `next_cursor`) or `offset` (`>= 0`, mutually exclusive with `cursor`).
 - Actor-scoped: `USER` sees only their own events; `ADMIN` sees all events, ordered by `(created_at, id)`.
-- Response: `{"items": [{"id", "user_id", "action", "resource_type", "resource_id", "outcome", "request_id", "created_at"}], "total", "limit", "offset"}`.
+- Response: `{"items": [{"id", "user_id", "action", "resource_type", "resource_id", "outcome", "request_id", "created_at"}], "total", "limit", "offset", "has_more", "next_cursor"}`.
 - Audited actions: `auth.login`, `strategy.register`, `strategy.grant_access`, `node.deploy`, `node.run`, `node.halt`, `node.stop`, `node.delete`.
 
 ---

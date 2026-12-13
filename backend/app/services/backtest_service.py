@@ -15,6 +15,8 @@ from app.core.database import run_db
 from app.core.errors import BadRequestError
 from app.core.errors import NotFoundError
 from app.core.logging import get_logger
+from app.core.pagination import encode_cursor
+from app.core.pagination import validate_pagination_params
 from app.db.models.strategy import DB_STRATEGY_SOURCE_URL
 from app.db.models.strategy import Strategy
 from app.db.models.strategy import StrategyAccess
@@ -75,20 +77,33 @@ class BacktestService:
         self,
         *,
         limit: int = 50,
-        offset: int = 0,
+        offset: int | None = None,
+        cursor: str | None = None,
     ) -> dict[str, Any]:
-        def _load(db: Session) -> list[BacktestJobResponse]:
+        decoded_cursor = validate_pagination_params(cursor=cursor, offset=offset)
+        effective_offset = offset or 0
+
+        def _load(db: Session) -> tuple[list[BacktestJobResponse], int, bool, str | None]:
             repo = BacktestRepository(db)
-            rows = repo.list_for_user(self._user_pk)
+            rows, total, has_more = repo.list_page_for_user(
+                self._user_pk,
+                limit=limit,
+                offset=effective_offset,
+                cursor=decoded_cursor,
+            )
             report_ids = repo.report_ids_for_jobs([row.id for row in rows])
-            return [
+            page = [
                 BacktestJobResponse.from_model(row, has_report=row.id in report_ids)
                 for row in rows
             ]
+            next_cursor = (
+                encode_cursor(rows[-1].created_at, rows[-1].id)
+                if has_more and rows
+                else None
+            )
+            return page, total, has_more, next_cursor
 
-        items = await run_db(self._session_factory, _load)
-        total = len(items)
-        page = items[offset : offset + limit]
+        page, total, has_more, next_cursor = await run_db(self._session_factory, _load)
         return {
             "status": "ok",
             "message": f"{total} backtest(s)",
@@ -96,8 +111,9 @@ class BacktestService:
             "items": page,
             "total": total,
             "limit": limit,
-            "offset": offset,
-            "has_more": offset + len(page) < total,
+            "offset": effective_offset,
+            "has_more": has_more,
+            "next_cursor": next_cursor,
         }
 
     async def create_backtest(

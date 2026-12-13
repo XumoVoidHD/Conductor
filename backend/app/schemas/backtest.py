@@ -115,3 +115,4 @@ class BacktestListResponse(BaseModel):
     limit: int
     offset: int
     has_more: bool
+    next_cursor: str | None = None

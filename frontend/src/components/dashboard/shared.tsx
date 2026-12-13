@@ -159,17 +159,19 @@ export async function fetchAllBacktests(): Promise<{
   total: number;
 }> {
   const all: BacktestJob[] = [];
-  let offset = 0;
+  let cursor: string | null = null;
   let total = 0;
   for (let pageIdx = 0; pageIdx < MAX_LIST_PAGES; pageIdx += 1) {
+    const qs = new URLSearchParams({ limit: String(BACKTESTS_PAGE_SIZE) });
+    if (cursor) qs.set("cursor", cursor);
     const page = await api<BacktestListResponse>(
-      `/api/v1/backtests?limit=${BACKTESTS_PAGE_SIZE}&offset=${offset}`,
+      `/api/v1/backtests?${qs.toString()}`,
     );
     const items = page.backtests ?? page.items ?? [];
     all.push(...items);
     total = page.total ?? all.length;
-    if (!page.has_more || items.length === 0) break;
-    offset += items.length;
+    if (!page.has_more || !page.next_cursor || items.length === 0) break;
+    cursor = page.next_cursor;
   }
   return { jobs: all, total };
 }

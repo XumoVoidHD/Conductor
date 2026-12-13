@@ -40,16 +40,24 @@ def _service(
     summary="List backtest jobs",
     description="List historical backtest jobs owned by the authenticated user.",
     response_model=BacktestListResponse,
+    responses={
+        400: {"model": ErrorEnvelope, "description": "Invalid pagination parameters"},
+    },
 )
 async def list_backtests(
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: int | None = Query(None, ge=0),
+    cursor: str | None = Query(
+        None,
+        description="Opaque keyset cursor returned as next_cursor by a previous page (mutually exclusive with offset).",
+    ),
     current_user: User = Depends(get_current_user),
     session_factory: sessionmaker[Session] = Depends(get_session_factory),
 ) -> dict[str, Any]:
     return await _service(current_user, session_factory).list_backtests(
         limit=limit,
         offset=offset,
+        cursor=cursor,
     )
 
 

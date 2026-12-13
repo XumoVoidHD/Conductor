@@ -5,7 +5,9 @@ import uuid
 from datetime import datetime
 from typing import Any
 
+from sqlalchemy import func
 from sqlalchemy import select
+from sqlalchemy import tuple_
 from sqlalchemy.orm import Session
 
 from app.db.models.backtest_job import BacktestJob
@@ -22,9 +24,37 @@ class BacktestRepository:
         stmt = (
             select(BacktestJob)
             .where(BacktestJob.user_id == user_id)
-            .order_by(BacktestJob.created_at.desc())
+            .order_by(BacktestJob.created_at.desc(), BacktestJob.id.desc())
         )
         return list(self._db.scalars(stmt).all())
+
+    def list_page_for_user(
+        self,
+        user_id: uuid.UUID,
+        *,
+        limit: int = 50,
+        offset: int = 0,
+        cursor: tuple[datetime, uuid.UUID] | None = None,
+    ) -> tuple[list[BacktestJob], int, bool]:
+        base_filters = [BacktestJob.user_id == user_id]
+        total = int(
+            self._db.scalar(
+                select(func.count()).select_from(BacktestJob).where(*base_filters)
+            )
+            or 0
+        )
+        stmt = select(BacktestJob).where(*base_filters)
+        if cursor is not None:
+            cursor_ts, cursor_id = cursor
+            stmt = stmt.where(
+                tuple_(BacktestJob.created_at, BacktestJob.id) < (cursor_ts, cursor_id)
+            )
+        stmt = stmt.order_by(BacktestJob.created_at.desc(), BacktestJob.id.desc())
+        if cursor is None and offset > 0:
+            stmt = stmt.offset(offset)
+        fetched = list(self._db.scalars(stmt.limit(limit + 1)).all())
+        has_more = len(fetched) > limit
+        return fetched[:limit], total, has_more
 
     def get_owned(
         self,

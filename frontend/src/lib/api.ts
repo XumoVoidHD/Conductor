@@ -465,6 +465,7 @@ export interface BacktestListResponse {
   limit: number;
   offset: number;
   has_more: boolean;
+  next_cursor?: string | null;
 }
 
 export interface TradeRow {
