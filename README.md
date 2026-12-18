@@ -10,7 +10,7 @@
 ![React](https://img.shields.io/badge/React-19%20%2B%20TypeScript-61DAFB?logo=react&logoColor=111111)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
 
-[Documentation](docs/README.md) · [Architecture](docs/architecture/architecture.md) · [Quickstart](docs/getting-started/quickstart.md) · [API Reference](docs/api/dashboard.md) · [Status & Roadmap](docs/status-and-roadmap.md)
+[Live Deployment](https://conductor.dpdns.org) · [Documentation](docs/README.md) · [Architecture](docs/architecture/architecture.md) · [Quickstart](docs/getting-started/quickstart.md) · [API Reference](docs/api/dashboard.md) · [Status & Roadmap](docs/status-and-roadmap.md)
 
 </div>
 
@@ -19,6 +19,8 @@
 **Conductor** turns single-node [Nautilus Trader](https://nautilustrader.io/) deployments into a multi-tenant platform with user isolation, encrypted broker credential management, reusable strategy presets, Docker worker orchestration, deterministic catalog backtesting with QuantStats reports, and a modern React workspace.
 
 You write standard Nautilus `Strategy` classes; Conductor owns tenancy, secrets, lifecycle, quotas, and observability.
+
+> **Live Deployment (Open Access):** [https://conductor.dpdns.org](https://conductor.dpdns.org) — sign in with the built-in demo credentials (`admin` / `admin`, via the **Fill** button on the login card) or register a new account.
 
 ---
 
